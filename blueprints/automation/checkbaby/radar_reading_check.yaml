@@ -1,0 +1,289 @@
+# CheckBaby blueprint: radar reading check (MR60BHA2 or similar)
+#
+# NOT A MEDICAL DEVICE. The breathing rate of a radar module built for adults
+# is an estimate. Nobody knows yet whether it is plausible for an infant. A
+# rate outside your range is a hint to look at the sensor and the child, not
+# a diagnosis.
+#
+# UNTESTED ON A REAL INSTALLATION: this file was loaded into the automated test
+# environment of Home Assistant 2026.2, where simulated sensor values raised
+# and cleared both hints. It has never been imported into a real Home
+# Assistant and never run against a real radar.
+#
+# Install: copy this file to config/blueprints/automation/checkbaby/ or use
+# Settings -> Automations & scenes -> Blueprints -> Import blueprint.
+
+blueprint:
+  name: "CheckBaby: radar reading check"
+  description: >-
+    Two hints about a radar sensor such as the Seeed MR60BHA2:
+
+
+    - **No reading:** the breathing rate is unavailable, unknown or not a
+    number, or the sensor has not reported a value, for the time you set. A
+    sensor that has gone silent is never "all fine". Checked on every change
+    and once a minute.
+
+    - **Outside your range:** the estimated rate is above 0 but outside the
+    range you set, without a break, for the time you set. A rate of 0 is not
+    handled here; use the blueprint "radar shows no breathing movement".
+
+
+    Each hint is sent once and taken off the phone when it ends. Short
+    excursions do not count: the rate must stay outside the range for the whole
+    time, and a new hint for the same cause needs it to come back inside first.
+
+
+    The range is not a medical reference. The module is built for adults; a
+    newborn breathes 30 to 60 times a minute and whether the module reports
+    that is unknown. Look at the rates it reports for a few nights before you
+    choose the range. CheckBaby is not a medical device.
+
+
+    It starts in record-only mode, like every alarm of CheckBaby: it writes to
+    the logbook and tells nobody until you switch that off.
+  domain: automation
+  author: CheckBaby
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    sensors:
+      name: Radar
+      icon: mdi:radar
+      input:
+        breathing_rate:
+          name: Breathing rate sensor
+          description: >-
+            On the MR60BHA2 kit with Seeed's firmware it is called "Real-time
+            respiratory rate".
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+        presence:
+          name: Presence sensor (optional)
+          description: >-
+            If set, the range is only checked while it is on. On the MR60BHA2
+            kit it is called "Person Information".
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        enable_entity:
+          name: Enable switch (optional)
+          description: If set, hints are only sent while this entity is on.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain:
+                    - input_boolean
+                    - switch
+                    - binary_sensor
+                    - schedule
+    missing:
+      name: No reading
+      icon: mdi:lan-disconnect
+      input:
+        missing_time:
+          name: No reading for
+          description: >-
+            The CheckBaby integration uses 120 seconds. The check runs at most
+            once a minute while the value does not change, so the hint can
+            come up to a minute later than this.
+          default: 120
+          selector:
+            number:
+              min: 60
+              max: 3600
+              step: 30
+              unit_of_measurement: s
+              mode: box
+    range:
+      name: Range
+      icon: mdi:arrow-expand-horizontal
+      input:
+        range_enabled:
+          name: Check the range
+          default: true
+          selector:
+            boolean: {}
+        low:
+          name: Lowest rate
+          default: 15
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "/min"
+              mode: box
+        high:
+          name: Highest rate
+          default: 80
+          selector:
+            number:
+              min: 10
+              max: 150
+              unit_of_measurement: "/min"
+              mode: box
+        range_time:
+          name: Outside the range for
+          description: Debounce. Single outliers of the radar do not count.
+          default: 60
+          selector:
+            number:
+              min: 10
+              max: 900
+              step: 5
+              unit_of_measurement: s
+              mode: box
+    notify:
+      name: Who is told
+      icon: mdi:cellphone-message
+      input:
+        record_only:
+          name: Record only (shadow mode)
+          default: true
+          selector:
+            boolean: {}
+        notify_targets:
+          name: Notify services
+          description: One per line, for example notify.mobile_app_pixel_8.
+          default: []
+          selector:
+            text:
+              multiple: true
+        language:
+          name: Language of the messages
+          default: de
+          selector:
+            select:
+              options:
+                - label: Deutsch
+                  value: de
+                - label: English
+                  value: en
+        child_name:
+          name: Name of the child or the bed
+          default: Baby
+          selector:
+            text: {}
+
+mode: parallel
+max: 4
+
+trigger_variables:
+  rate_entity: !input breathing_rate
+  missing_s: !input missing_time
+  low: !input low
+  high: !input high
+
+triggers:
+  - trigger: template
+    id: missing
+    value_template: &missing >-
+      {% set s = states[rate_entity] %}
+      {{ s is none
+         or (now() - s.last_reported).total_seconds() > missing_s
+         or (not is_number(s.state) and (now() - s.last_changed).total_seconds() > missing_s) }}
+  - trigger: template
+    id: range
+    value_template: &outside >-
+      {% set r = states(rate_entity) %}
+      {{ is_number(r) and r | float > 0 and (r | float < low or r | float > high) }}
+    for:
+      seconds: !input range_time
+  # A template trigger fires only when it turns true. A sensor that is already
+  # silent when Home Assistant starts is caught here.
+  - trigger: homeassistant
+    event: start
+    id: start
+
+variables:
+  presence_entity: !input presence
+  enable_entity: !input enable_entity
+  range_enabled: !input range_enabled
+  record_only: !input record_only
+  targets: !input notify_targets
+  language: !input language
+  child: !input child_name
+  kind: "{{ 'range' if trigger.id == 'range' else 'missing' }}"
+  tag: "checkbaby_radar_{{ kind }}_{{ this.entity_id | replace('automation.', '') }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ enable_entity == '' or is_state(enable_entity, 'on') }}"
+  - condition: template
+    value_template: >-
+      {{ trigger.id != 'range'
+         or (range_enabled and (presence_entity == '' or is_state(presence_entity, 'on'))) }}
+
+actions:
+  - if:
+      - condition: trigger
+        id: start
+    then:
+      # Give the radar time to connect after the start.
+      - delay:
+          seconds: "{{ missing_s }}"
+      - condition: template
+        value_template: *missing
+  - variables:
+      rate: "{{ states(rate_entity) }}"
+      title: >-
+        {% if language == 'de' %}{{ child }}: {{ 'Radar ohne Messwert' if kind == 'missing' else 'Atemrate (Schätzung) außerhalb des Bereichs' }}{% else %}{{ child }}: {{ 'radar has no reading' if kind == 'missing' else 'breathing rate (estimate) outside the range' }}{% endif %}
+      message: >-
+        {% if kind == 'missing' %}{% if language == 'de' %}Das Radar liefert seit mindestens {{ (missing_s / 60) | round(1) }} min keinen brauchbaren Wert (zuletzt: {{ rate }}). Bis es wieder misst, gibt es keinen Atembewegungs-Hinweis. Prüfe Strom und WLAN des Sensors.{% else %}The radar has had no usable value for at least {{ (missing_s / 60) | round(1) }} min (last: {{ rate }}). Until it measures again there is no breathing-movement hint. Check the sensor's power and Wi-Fi.{% endif %}{% else %}{% if language == 'de' %}Das Radar schätzt {{ rate }}/min, außerhalb von {{ low }} bis {{ high }}/min. Das ist keine Diagnose: Sieh nach dem Kind und prüfe Abstand und Lage des Sensors. Kein Medizinprodukt.{% else %}The radar estimates {{ rate }}/min, outside {{ low }} to {{ high }}/min. This is not a diagnosis: look in on the child and check the distance and position of the sensor. Not a medical device.{% endif %}{% endif %}
+  - action: logbook.log
+    data:
+      name: "CheckBaby radar"
+      entity_id: "{{ rate_entity }}"
+      message: >-
+        {{ ('(nur aufzeichnen) ' if language == 'de' else '(record only) ') if record_only else '' }}{{ message }}
+  - if:
+      - condition: template
+        value_template: "{{ not record_only }}"
+    then:
+      - repeat:
+          for_each: "{{ targets }}"
+          sequence:
+            - action: >-
+                {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
+              continue_on_error: true
+              data:
+                title: "{{ title }}"
+                message: "{{ message }}"
+                data:
+                  tag: "{{ tag }}"
+                  ttl: 0
+                  priority: high
+                  importance: high
+                  channel: CheckBaby
+                  push:
+                    interruption-level: time-sensitive
+  # Wait until the cause has ended, then take the hint off the phones.
+  - wait_template: >-
+      {% if kind == 'missing' %}{% set s = states[rate_entity] %}{{ s is not none and is_number(s.state) and (now() - s.last_reported).total_seconds() <= missing_s }}{% else %}{% set r = states(rate_entity) %}{{ not (is_number(r) and r | float > 0 and (r | float < low or r | float > high)) }}{% endif %}
+    timeout: "12:00:00"
+    continue_on_timeout: false
+  - action: logbook.log
+    data:
+      name: "CheckBaby radar"
+      entity_id: "{{ rate_entity }}"
+      message: >-
+        {% if language == 'de' %}{{ 'Radar misst wieder' if kind == 'missing' else 'Atemrate (Schätzung) wieder im Bereich' }}{% else %}{{ 'radar measures again' if kind == 'missing' else 'breathing rate (estimate) back in range' }}{% endif %}
+  - if:
+      - condition: template
+        value_template: "{{ not record_only }}"
+    then:
+      - repeat:
+          for_each: "{{ targets }}"
+          sequence:
+            - action: >-
+                {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
+              continue_on_error: true
+              data:
+                message: clear_notification
+                data:
+                  tag: "{{ tag }}"

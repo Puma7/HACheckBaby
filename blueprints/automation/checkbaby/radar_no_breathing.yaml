@@ -1,0 +1,369 @@
+# CheckBaby blueprint: radar shows no breathing movement (MR60BHA2 or similar)
+#
+# NOT A MEDICAL DEVICE. This is a breathing-movement hint from a radar module
+# built for adults. It is not validated on infants, it can miss a real pause
+# and it can raise false alarms. No monitor has been shown to prevent sudden
+# infant death. Keep to the rules for safe sleep and look in on your child.
+#
+# UNTESTED ON A REAL INSTALLATION: this file was loaded into the automated test
+# environment of Home Assistant 2026.2, where simulated sensor values started
+# and ended an alarm. It has never been imported into a real Home Assistant and
+# never run against a real radar.
+#
+# Who this is for: people who want to try the radar without the CheckBaby
+# integration, or before they enter the radar in a CheckBaby sleep place. If
+# the radar is already entered there, CheckBaby applies the same rule itself
+# (see docs/en/vital-sources.md); do not let both notify you, or every alarm
+# arrives twice.
+#
+# Install: copy this file to config/blueprints/automation/checkbaby/ or use
+# Settings -> Automations & scenes -> Blueprints -> Import blueprint.
+
+blueprint:
+  name: "CheckBaby: radar shows no breathing movement"
+  description: >-
+    Raises an alarm when a radar sensor such as the Seeed MR60BHA2 has seen
+    breathing movement and then reports a breathing rate of 0 for the time you
+    set, while its presence sensor says someone is in bed.
+
+
+    **This is a breathing-movement hint, not a medical measurement.** The
+    module is built for adults at 0.5 to 1.5 m and is not validated on infants.
+    It can miss a real pause and it can raise false alarms. CheckBaby is not a
+    medical device.
+
+
+    **It starts in record-only mode.** Then it writes to the logbook and tells
+    nobody. Leave it like that for at least two weeks of nights, read the
+    logbook every morning, and count how often it fired while all was well.
+
+
+    Rules against false alarms (the same as in the CheckBaby integration):
+
+    - Silence only counts after the radar reported a rate above 0 just before
+    it dropped to 0. A rate that comes back from "unavailable" as 0 never
+    counts, because the radar has not seen breathing since.
+
+    - The presence sensor must have been on for at least 10 seconds before the
+    rate dropped. Lifting the child out is a large movement followed by an
+    empty bed, and a radar cannot tell that from something worse.
+
+    - Every sign of life you add (camera motion, crying, a door contact, a
+    "someone is with the child" switch) blocks the alarm while it is on and for
+    10 seconds after it last changed.
+
+    - The time cannot be set below 20 seconds: pauses of up to about ten
+    seconds are part of normal newborn breathing.
+
+
+    The alarm repeats until the rate is above 0 again, the presence sensor goes
+    off, a sign of life turns on or the enable switch goes off. A radar that
+    becomes unavailable during the alarm does not end it. A radar that is
+    unavailable or silent before is not reported here; use the blueprint
+    "radar reading check" for that.
+  domain: automation
+  author: CheckBaby
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    sensors:
+      name: Radar
+      icon: mdi:radar
+      input:
+        breathing_rate:
+          name: Breathing rate sensor
+          description: >-
+            The breathing rate of the radar. On the MR60BHA2 kit with Seeed's
+            firmware it is called "Real-time respiratory rate".
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+        presence:
+          name: Presence sensor
+          description: >-
+            Whether the radar sees someone. On the MR60BHA2 kit it is called
+            "Person Information". Required: without it an empty bed looks the
+            same as a child that does not move.
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+        signs_of_life:
+          name: Signs of life (optional)
+          description: >-
+            Binary sensors that mean "the child moves or someone is there":
+            camera motion, crying detected, a door contact, an
+            input_boolean you switch on while you are with the child.
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                - domain:
+                    - binary_sensor
+                    - input_boolean
+                    - switch
+        enable_entity:
+          name: Enable switch (optional)
+          description: >-
+            If set, the alarm is only raised while this entity is on, for
+            example an input_boolean "Baby monitor on" or a schedule for the
+            night.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain:
+                    - input_boolean
+                    - switch
+                    - binary_sensor
+                    - schedule
+    timing:
+      name: Timing
+      icon: mdi:timer-outline
+      input:
+        silence_time:
+          name: No breathing movement until the alarm
+          description: >-
+            How long the rate must stay at 0. Not below 20 seconds. The radar
+            itself also needs some seconds before it reports 0.
+          default: 20
+          selector:
+            number:
+              min: 20
+              max: 120
+              step: 5
+              unit_of_measurement: s
+              mode: slider
+        repeat_interval:
+          name: Repeat the notification every
+          default: 30
+          selector:
+            number:
+              min: 15
+              max: 300
+              step: 5
+              unit_of_measurement: s
+        max_repeats:
+          name: Notifications at most
+          description: How many notifications one alarm sends at most.
+          default: 20
+          selector:
+            number:
+              min: 1
+              max: 100
+              mode: box
+    notify:
+      name: Who is told
+      icon: mdi:cellphone-message
+      input:
+        record_only:
+          name: Record only (shadow mode)
+          description: >-
+            On: write to the logbook, tell nobody. Switch it off only after you
+            have read at least two weeks of nights.
+          default: true
+          selector:
+            boolean: {}
+        notify_targets:
+          name: Notify services
+          description: >-
+            One per line, for example notify.mobile_app_pixel_8. You find the
+            names under Developer tools -> Actions by typing "notify.".
+          default: []
+          selector:
+            text:
+              multiple: true
+        critical:
+          name: Sound through silent mode
+          description: >-
+            Sends the phone app's critical alert (iOS) or uses the alarm
+            channel (Android). Other notify services ignore it.
+          default: true
+          selector:
+            boolean: {}
+        language:
+          name: Language of the messages
+          default: de
+          selector:
+            select:
+              options:
+                - label: Deutsch
+                  value: de
+                - label: English
+                  value: en
+        child_name:
+          name: Name of the child or the bed
+          default: Baby
+          selector:
+            text: {}
+        extra_actions:
+          name: Additional actions (optional)
+          description: >-
+            Run once when the alarm starts and is not in record-only mode,
+            for example a siren or a light. The variables "title" and
+            "message" hold the text of the notification.
+          default: []
+          selector:
+            action: {}
+
+mode: single
+max_exceeded: silent
+
+trigger_variables:
+  rate_entity: !input breathing_rate
+
+triggers:
+  - trigger: template
+    value_template: >-
+      {{ is_number(states(rate_entity)) and states(rate_entity) | float == 0 }}
+    for:
+      seconds: !input silence_time
+
+variables:
+  rate_entity: !input breathing_rate
+  presence_entity: !input presence
+  signs: !input signs_of_life
+  enable_entity: !input enable_entity
+  record_only: !input record_only
+  targets: !input notify_targets
+  critical: !input critical
+  language: !input language
+  child: !input child_name
+  repeat_interval: !input repeat_interval
+  max_repeats: !input max_repeats
+  silence_time: !input silence_time
+  tag: "checkbaby_radar_no_breathing_{{ this.entity_id | replace('automation.', '') }}"
+  title: >-
+    {{ ('⚠️ ' ~ child ~ ': keine Atembewegung') if language == 'de'
+       else ('⚠️ ' ~ child ~ ': no breathing movement') }}
+  message: >-
+    {% if language == 'de' %}Das Radar meldet seit {{ silence_time | int }} s keine Atembewegung, obwohl es jemanden im Bett sieht. Bitte sofort nachsehen. Kein Medizinprodukt.{% else %}The radar has reported no breathing movement for {{ silence_time | int }} s while it sees someone in bed. Look in on the child now. Not a medical device.{% endif %}
+
+conditions:
+  # Breathing was seen right before the silence.
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none
+         and is_number(trigger.from_state.state)
+         and trigger.from_state.state | float > 0 }}
+  # Someone has been in bed since at least 10 s before the drop.
+  - condition: template
+    value_template: >-
+      {% set drop = trigger.to_state.last_changed %}
+      {% set p = states[presence_entity] %}
+      {{ p is not none and p.state == 'on'
+         and (drop - p.last_changed).total_seconds() >= 10 }}
+  # No sign of life is on, and none changed in the 10 s before the drop or since.
+  - condition: template
+    value_template: >-
+      {% set drop = trigger.to_state.last_changed %}
+      {% set ns = namespace(ok=true) %}
+      {% for e in signs %}
+        {% set s = states[e] %}
+        {% if s is not none and (s.state == 'on' or (drop - s.last_changed).total_seconds() < 10) %}
+          {% set ns.ok = false %}
+        {% endif %}
+      {% endfor %}
+      {{ ns.ok }}
+  - condition: template
+    value_template: "{{ enable_entity == '' or is_state(enable_entity, 'on') }}"
+
+actions:
+  - if:
+      - condition: template
+        value_template: "{{ record_only }}"
+    then:
+      - action: logbook.log
+        data:
+          name: "CheckBaby radar"
+          entity_id: "{{ rate_entity }}"
+          message: >-
+            {{ 'würde Alarm auslösen (nur aufzeichnen): ' if language == 'de'
+               else 'would raise an alarm (record only): ' }}{{ message }}
+      # What ends the alarm. A radar or presence sensor that becomes
+      # unavailable does not.
+      - wait_template: &resolved >-
+          {% set r = states(rate_entity) %}
+          {{ (is_number(r) and r | float > 0)
+             or is_state(presence_entity, 'off')
+             or (signs | select('is_state', 'on') | list | count > 0)
+             or (enable_entity != '' and is_state(enable_entity, 'off')) }}
+        timeout: "01:00:00"
+        continue_on_timeout: true
+      - action: logbook.log
+        data:
+          name: "CheckBaby radar"
+          entity_id: "{{ rate_entity }}"
+          message: >-
+            {% if wait.completed %}{{ 'Lage beendet (nur aufzeichnen)' if language == 'de' else 'ended (record only)' }}{% else %}{{ 'nach einer Stunde nicht beendet (nur aufzeichnen)' if language == 'de' else 'not ended after one hour (record only)' }}{% endif %}
+    else:
+      - repeat:
+          sequence:
+            - repeat:
+                for_each: "{{ targets }}"
+                sequence:
+                  - action: >-
+                      {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
+                    continue_on_error: true
+                    data:
+                      title: "{{ title }}"
+                      message: "{{ message }}"
+                      data: >-
+                        {% set d = {'tag': tag, 'ttl': 0, 'priority': 'high', 'importance': 'high'} %}
+                        {% if critical %}
+                        {{ dict(d, push={'sound': {'name': 'default', 'critical': 1, 'volume': 1.0}}, channel='alarm_stream') }}
+                        {% else %}
+                        {{ dict(d, push={'interruption-level': 'time-sensitive'}, channel='CheckBaby') }}
+                        {% endif %}
+            - if:
+                - condition: template
+                  value_template: "{{ repeat.index == 1 }}"
+              then:
+                - action: logbook.log
+                  data:
+                    name: "CheckBaby radar"
+                    entity_id: "{{ rate_entity }}"
+                    message: "{{ message }}"
+                - choose: []
+                  default: !input extra_actions
+            - wait_template: *resolved
+              timeout:
+                seconds: "{{ repeat_interval }}"
+              continue_on_timeout: true
+          until:
+            - condition: or
+              conditions:
+                - condition: template
+                  value_template: *resolved
+                - condition: template
+                  value_template: "{{ repeat.index >= max_repeats }}"
+      # The alarm ended: take it off the phones and say why.
+      - if:
+          - condition: template
+            value_template: *resolved
+        then:
+          - repeat:
+              for_each: "{{ targets }}"
+              sequence:
+                - action: >-
+                    {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
+                  continue_on_error: true
+                  data:
+                    message: clear_notification
+                    data:
+                      tag: "{{ tag }}"
+                - action: >-
+                    {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
+                  continue_on_error: true
+                  data:
+                    title: "{{ child }}"
+                    message: >-
+                      {% set r = states(rate_entity) %}
+                      {% if language == 'de' %}{% if is_number(r) and r | float > 0 %}Das Radar sieht wieder Atembewegung.{% elif is_state(presence_entity, 'off') %}Das Radar sieht niemanden mehr im Bett.{% else %}Lebenszeichen gemeldet oder Überwachung aus.{% endif %}{% else %}{% if is_number(r) and r | float > 0 %}The radar sees breathing movement again.{% elif is_state(presence_entity, 'off') %}The radar no longer sees anyone in bed.{% else %}A sign of life was reported, or monitoring is off.{% endif %}{% endif %}
+          - action: logbook.log
+            data:
+              name: "CheckBaby radar"
+              entity_id: "{{ rate_entity }}"
+              message: "{{ 'Alarm beendet' if language == 'de' else 'alarm ended' }}"

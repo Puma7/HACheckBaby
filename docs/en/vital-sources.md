@@ -166,6 +166,22 @@ From the same guide, for radar firmware 1.6.12 and later; none of it has been me
 - Seeed calls the number of targets experimental.
 - The firmware of the radar module itself can only be updated over USB inside the case with a program from Seeed, not through ESPHome.
 
+#### Blueprints for the radar
+
+Three blueprints in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/) work directly with the radar's entities, even without the CheckBaby integration. They are meant for the pre-test and for anyone who wants to try the radar on its own first. None of them has run on a real device; they were only played through in Home Assistant 2026.2's test environment with simulated values (`tests/test_blueprints.py`).
+
+| Blueprint | What it does |
+|---|---|
+| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Alarm when, after breathing movement, the breathing rate stays at 0 for the time you set (at least 20 seconds) while "Person Information" is on. Repeats the notification until breathing movement is reported again, the bed is empty or a sign of life comes, then takes it off the phone. |
+| [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Hint when the radar has no usable value for the time you set, and when the estimated rate stays outside a range you choose without a break. |
+| [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Notification or your own actions when "Person Information" has been on or off for the time you set. |
+
+The "no breathing movement" blueprint follows the same rules as the integration: silence only counts right after a reported rate above 0, never after "unavailable"; the presence sensor must have been on 10 seconds before the drop; every sign of life you add (camera motion, crying, a door contact, an "I am with the child" switch) blocks the alarm while it is on and for 10 seconds after it last changed. A radar that drops out during the alarm does not end it.
+
+The first two start in **record-only mode**: they write to the logbook and tell nobody. Read the logbook for at least two weeks before you switch notifications on. The breathing-rate range is not a medical reference; look at which rates the module reports for your child at all first.
+
+**If the radar is already entered in a CheckBaby sleep place, the integration applies the rule itself.** Do not let the "no breathing movement" blueprint notify you as well, or every alarm arrives twice.
+
 ### Aqara FP2
 
 The FP2 reports presence and zones locally through HomeKit. Its breathing rate, heart rate and sleep stage exist only in Aqara's cloud; a community add-on (SleepRadar) reads them from there.

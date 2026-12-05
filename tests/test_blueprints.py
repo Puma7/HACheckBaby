@@ -1,0 +1,345 @@
+"""The automation blueprints, run against simulated sensors.
+
+These load each blueprint into a real automation and drive it with states set
+by hand. They prove that the files are valid and that the rules in them hold
+for these sequences; they say nothing about how a real radar behaves.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from pathlib import Path
+import asyncio
+import shutil
+from typing import Any
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components import automation
+from homeassistant.components.blueprint import BLUEPRINT_SCHEMA
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from homeassistant.util.yaml import load_yaml
+import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service
+
+
+BLUEPRINTS = Path(__file__).parent.parent / "blueprints" / "automation" / "checkbaby"
+RATE = "sensor.bed_radar_breathing_rate"
+PRESENCE = "binary_sensor.bed_radar_target_present"
+MOTION = "binary_sensor.nursery_motion"
+PHONE = "mobile_app_parent_a"
+
+
+@pytest.mark.parametrize("path", sorted(BLUEPRINTS.glob("*.yaml")), ids=lambda p: p.name)
+def test_blueprint_schema(path: Path) -> None:
+    """Every blueprint file passes Home Assistant's blueprint schema."""
+    BLUEPRINT_SCHEMA(load_yaml(path))
+
+
+@pytest.fixture
+async def calls(hass: HomeAssistant, tmp_path: Path) -> AsyncGenerator[dict[str, list[ServiceCall]]]:
+    """A config folder holding the blueprints, and mocked notify and logbook services."""
+    hass.config.config_dir = str(tmp_path)
+    target = tmp_path / "blueprints" / "automation" / "checkbaby"
+    target.mkdir(parents=True)
+    for path in BLUEPRINTS.glob("*.yaml"):
+        shutil.copy(path, target / path.name)
+    yield {
+        "push": async_mock_service(hass, "notify", PHONE),
+        "log": async_mock_service(hass, "logbook", "log"),
+        "siren": async_mock_service(hass, "siren", "turn_on"),
+    }
+    # Stop runs that still wait and the template triggers that check once a
+    # minute, so that no timer outlives the test.
+    if hass.services.has_service(automation.DOMAIN, "turn_off"):
+        await hass.services.async_call(automation.DOMAIN, "turn_off", {"entity_id": "all"}, blocking=True)
+    await settle()
+
+
+async def use(hass: HomeAssistant, name: str, inputs: dict[str, Any]) -> None:
+    """Set up one automation from a blueprint."""
+    assert await async_setup_component(
+        hass,
+        automation.DOMAIN,
+        {
+            automation.DOMAIN: {
+                "id": "radar",
+                "alias": "radar",
+                "use_blueprint": {"path": f"checkbaby/{name}", "input": inputs},
+            }
+        },
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("automation.radar") is not None, "automation not created"
+
+
+async def settle() -> None:
+    """Let callbacks and short tasks run.
+
+    async_block_till_done would wait for the automation run itself, which sits
+    in a wait for as long as an alarm lasts.
+    """
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+async def advance(hass: HomeAssistant, freezer: FrozenDateTimeFactory, seconds: float, step: float = 1.0) -> None:
+    """Let time pass in steps; timers of the event loop that are due run too."""
+    remaining = seconds
+    while remaining > 0:
+        delta = min(step, remaining)
+        freezer.tick(delta)
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await settle()
+        remaining -= delta
+
+
+def alarms(calls: list[ServiceCall]) -> list[ServiceCall]:
+    return [c for c in calls if c.data.get("message") != "clear_notification" and "title" in c.data]
+
+
+def clears(calls: list[ServiceCall]) -> list[ServiceCall]:
+    return [c for c in calls if c.data.get("message") == "clear_notification"]
+
+
+async def breathe(hass: HomeAssistant, freezer: FrozenDateTimeFactory, seconds: float, rate: str = "32") -> None:
+    """The radar keeps reporting a rate (the same value again counts as a report)."""
+    remaining = seconds
+    while remaining > 0:
+        hass.states.async_set(RATE, rate)
+        await advance(hass, freezer, 2)
+        remaining -= 2
+
+
+NO_BREATHING = {
+    "breathing_rate": RATE,
+    "presence": PRESENCE,
+    "signs_of_life": [MOTION],
+    "record_only": False,
+    "notify_targets": [f"notify.{PHONE}"],
+    "extra_actions": [{"action": "siren.turn_on", "target": {"entity_id": "siren.bedroom"}}],
+}
+
+
+async def test_no_breathing_alarm_repeats_and_ends(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Rate drops to 0 after breathing, child in bed: critical push, repeat, clear when breathing returns."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+
+    hass.states.async_set(RATE, "0")
+    await advance(hass, freezer, 18)
+    assert alarms(calls["push"]) == []
+    await advance(hass, freezer, 4)
+    pushed = alarms(calls["push"])
+    assert len(pushed) == 1
+    assert pushed[0].data["data"]["push"]["sound"]["critical"] == 1
+    assert "Kein Medizinprodukt" in pushed[0].data["message"]
+    assert len(calls["siren"]) == 1
+
+    await advance(hass, freezer, 32)
+    assert len(alarms(calls["push"])) == 2
+    assert len(calls["siren"]) == 1
+
+    hass.states.async_set(RATE, "28")
+    await advance(hass, freezer, 2)
+    assert len(clears(calls["push"])) == 1
+    assert "wieder Atembewegung" in calls["push"][-1].data["message"]
+
+
+async def test_no_breathing_unavailable_does_not_end_alarm(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A radar that drops out during the alarm keeps it going."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+    hass.states.async_set(RATE, "0")
+    await advance(hass, freezer, 22)
+    hass.states.async_set(RATE, "unavailable")
+    await advance(hass, freezer, 32)
+    assert len(alarms(calls["push"])) == 2
+    assert clears(calls["push"]) == []
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["from_unavailable", "bed_empty", "presence_just_came", "motion_just_ended", "motion_on"],
+)
+async def test_no_breathing_stays_silent(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]], scenario: str
+) -> None:
+    """The cases that must never count as 'no breathing movement'."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+
+    if scenario == "from_unavailable":
+        hass.states.async_set(RATE, "unavailable")
+        await advance(hass, freezer, 10)
+    elif scenario == "bed_empty":
+        hass.states.async_set(PRESENCE, "off")
+    elif scenario == "presence_just_came":
+        hass.states.async_set(PRESENCE, "off")
+        await advance(hass, freezer, 4)
+        hass.states.async_set(PRESENCE, "on")
+        await breathe(hass, freezer, 4)
+    elif scenario == "motion_just_ended":
+        hass.states.async_set(MOTION, "on")
+        await breathe(hass, freezer, 4)
+        hass.states.async_set(MOTION, "off")
+        await breathe(hass, freezer, 4)
+    elif scenario == "motion_on":
+        hass.states.async_set(MOTION, "on")
+    hass.states.async_set(RATE, "0")
+    await advance(hass, freezer, 60)
+    assert alarms(calls["push"]) == []
+    assert calls["log"] == []
+
+
+async def test_no_breathing_record_only(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """In record-only mode the logbook gets the entry and nobody is told."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "record_only": True})
+    await breathe(hass, freezer, 30)
+    hass.states.async_set(RATE, "0")
+    await advance(hass, freezer, 22)
+    assert calls["push"] == []
+    assert calls["siren"] == []
+    assert len(calls["log"]) == 1
+    hass.states.async_set(PRESENCE, "off")
+    await advance(hass, freezer, 2)
+    assert len(calls["log"]) == 2
+
+
+READING = {
+    "breathing_rate": RATE,
+    "presence": PRESENCE,
+    "record_only": False,
+    "notify_targets": [PHONE],
+    "low": 20,
+    "high": 60,
+    "range_time": 60,
+    "missing_time": 120,
+}
+
+
+async def test_range_is_debounced(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Short excursions do not count; a long one sends one hint, cleared when back in range."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 10)
+
+    await breathe(hass, freezer, 40, rate="75")
+    await breathe(hass, freezer, 4, rate="40")
+    await breathe(hass, freezer, 40, rate="75")
+    assert alarms(calls["push"]) == []
+
+    await breathe(hass, freezer, 30, rate="75")
+    assert len(alarms(calls["push"])) == 1
+    assert "außerhalb" in alarms(calls["push"])[0].data["title"]
+    await breathe(hass, freezer, 120, rate="76")
+    assert len(alarms(calls["push"])) == 1
+
+    await breathe(hass, freezer, 4, rate="40")
+    assert len(clears(calls["push"])) == 1
+
+
+async def test_range_ignores_zero_and_empty_bed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """0 belongs to the other blueprint; with nobody in bed the range is not checked."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 90, rate="0")
+    hass.states.async_set(PRESENCE, "off")
+    await breathe(hass, freezer, 90, rate="10")
+    assert alarms(calls["push"]) == []
+
+
+async def test_missing_reading(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Unavailable, and a sensor that stops reporting, are both reported, and cleared when it measures again."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 10)
+
+    hass.states.async_set(RATE, "unavailable")
+    await advance(hass, freezer, 100)
+    assert alarms(calls["push"]) == []
+    await advance(hass, freezer, 90)
+    assert len(alarms(calls["push"])) == 1
+    assert "ohne Messwert" in alarms(calls["push"])[0].data["title"]
+
+    await breathe(hass, freezer, 4)
+    assert len(clears(calls["push"])) == 1
+
+    # Stuck on one value without reporting it again.
+    hass.states.async_set(RATE, "31")
+    await advance(hass, freezer, 200)
+    assert len(alarms(calls["push"])) == 2
+
+
+async def test_missing_at_start(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A radar that is already silent when Home Assistant starts is reported too."""
+    hass.states.async_set(RATE, "unavailable")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await advance(hass, freezer, 200)
+    hass.bus.async_fire("homeassistant_start")
+    await advance(hass, freezer, 130)
+    assert len(alarms(calls["push"])) >= 1
+
+
+PRESENCE_INPUTS = {
+    "presence": PRESENCE,
+    "notify_targets": [PHONE],
+    "notify_enter": True,
+    "leave_actions": [{"action": "siren.turn_on", "target": {"entity_id": "siren.bedroom"}}],
+}
+
+
+async def test_presence_debounced(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Only changes that hold for the set time count; unavailable never counts."""
+    hass.states.async_set(PRESENCE, "off")
+    await use(hass, "radar_bed_presence.yaml", PRESENCE_INPUTS)
+
+    hass.states.async_set(PRESENCE, "on")
+    await advance(hass, freezer, 10)
+    hass.states.async_set(PRESENCE, "off")
+    await advance(hass, freezer, 10)
+    hass.states.async_set(PRESENCE, "on")
+    await advance(hass, freezer, 32)
+    assert [c.data["message"] for c in calls["push"]] == ["Radar: jemand liegt im Bett."]
+
+    hass.states.async_set(PRESENCE, "unavailable")
+    await advance(hass, freezer, 60)
+    hass.states.async_set(PRESENCE, "on")
+    await advance(hass, freezer, 60)
+    assert len(calls["push"]) == 1
+
+    hass.states.async_set(PRESENCE, "off")
+    await advance(hass, freezer, 32)
+    assert calls["push"][-1].data["message"] == "Radar: das Bett ist leer."
+    assert len(calls["siren"]) == 1
