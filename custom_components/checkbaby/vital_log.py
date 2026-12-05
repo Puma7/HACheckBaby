@@ -28,6 +28,15 @@ class _Source:
     # [start, end] of the sleep this source was watched in.
     watched: list[list[float | None]] = field(default_factory=list[list[float | None]])
 
+    def mark(self, ok: bool, now: float) -> None:
+        """Open or end a gap as the reading turns unusable or usable."""
+        in_gap = bool(self.gaps) and self.gaps[-1][1] is None
+        if not ok and not in_gap:
+            self.gaps.append([now, None])
+            del self.gaps[:-MAX_ENTRIES]
+        elif ok and in_gap:
+            self.gaps[-1][1] = now
+
     def close(self, now: float) -> None:
         for intervals in (self.gaps, self.watched):
             if intervals and intervals[-1][1] is None:
@@ -42,25 +51,33 @@ class VitalLog:
         self._sources: dict[str, _Source] = {}
         # [moment, shadow] of every breathing-movement alert that was raised.
         self.hints: list[tuple[float, bool]] = []
+        # The latest update; after a restart the time since then is a gap.
+        self._last: float | None = None
 
-    def update(self, sleeping: bool, usable: dict[str, bool], now: float) -> None:
-        """Feed whether the child sleeps and which vital sources are usable right now."""
+    def update(self, sleeping: bool | None, usable: dict[str, bool], now: float) -> None:
+        """Feed whether the child sleeps and which vital sources are usable right now.
+
+        `sleeping` None means the state is not known (just after a restart):
+        stretches that are open stay open and only their gaps follow the
+        readings, none is started or ended.
+        """
+        self._last = now
         for name, source in self._sources.items():
-            if not sleeping or name not in usable:
+            if sleeping is False or name not in usable:
                 source.close(now)
         if not sleeping:
+            if sleeping is None:
+                for name, ok in usable.items():
+                    known = self._sources.get(name)
+                    if known is not None and known.watched and known.watched[-1][1] is None:
+                        known.mark(ok, now)
             return
         for name, ok in usable.items():
             source = self._sources.setdefault(name, _Source())
             if not source.watched or source.watched[-1][1] is not None:
                 source.watched.append([now, None])
                 del source.watched[:-MAX_ENTRIES]
-            in_gap = bool(source.gaps) and source.gaps[-1][1] is None
-            if not ok and not in_gap:
-                source.gaps.append([now, None])
-                del source.gaps[:-MAX_ENTRIES]
-            elif ok and in_gap:
-                source.gaps[-1][1] = now
+            source.mark(ok, now)
 
     def hint(self, now: float, *, shadow: bool) -> None:
         """A breathing-movement alert was raised (or only recorded, in shadow mode)."""
@@ -102,29 +119,38 @@ class VitalLog:
                 name: {"gaps": source.gaps, "watched": source.watched} for name, source in self._sources.items()
             },
             "hints": [[moment, shadow] for moment, shadow in self.hints],
+            "last": self._last,
         }
 
     def restore(self, raw: dict[str, Any] | None) -> None:
         """Take over stored data; malformed entries are dropped.
 
         A stretch that was open stays open: while Home Assistant was down no
-        source had a usable reading, and the next update ends it if the child
+        source had a usable reading, so a gap is opened at the last update
+        (if none is open), and the next update ends the stretch if the child
         is no longer asleep.
         """
         if not isinstance(raw, dict):
             return
+        last = raw.get("last")
+        last = float(last) if isinstance(last, (int, float)) else None
         sources = raw.get("sources")
         for name, item in (sources if isinstance(sources, dict) else {}).items():
             source = _Source()
             for target, key in ((source.gaps, "gaps"), (source.watched, "watched")):
-                for interval in item.get(key, []) if isinstance(item, dict) else []:
+                stored = item.get(key) if isinstance(item, dict) else None
+                for interval in stored if isinstance(stored, list) else []:
                     try:
                         start, end = interval
                         target.append([float(start), None if end is None else float(end)])
                     except (TypeError, ValueError):
                         continue
+            if last is not None and source.watched and source.watched[-1][1] is None:
+                source.mark(False, last)
             self._sources[str(name)] = source
-        for entry in raw.get("hints", []):
+        self._last = last
+        hints = raw.get("hints")
+        for entry in hints if isinstance(hints, list) else []:
             try:
                 moment, shadow = entry
                 self.hints.append((float(moment), bool(shadow)))
