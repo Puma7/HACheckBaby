@@ -9,7 +9,7 @@ from unittest.mock import patch
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
-from homeassistant.helpers import device_registry as dr, entity_registry as er, issue_registry as ir
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
@@ -1052,33 +1052,6 @@ async def test_a_zero_from_before_the_bed_was_occupied_is_stale(
     await _sound(hass, freezer, 2)
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "off"
 
-
-async def test_the_breathing_radars_own_presence_cannot_confirm_a_zero(
-    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
-) -> None:
-    """The MR60BHA2's presence covers the whole room; it says nothing about the bed."""
-    entry = make_entry(
-        place={
-            CONF_FRIGATE_CAMERA: CAMERA,
-            CONF_BREATH_RATE_ENTITY: "sensor.radar_breath",
-            CONF_PRESENCE_ENTITY: "binary_sensor.radar_presence",
-        }
-    )
-    entry.add_to_hass(hass)
-    device = dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("test", "radar")})
-    registry = er.async_get(hass)
-    for domain, unique_id in (("sensor", "radar_breath"), ("binary_sensor", "radar_presence")):
-        registry.async_get_or_create(domain, "test", unique_id, suggested_object_id=unique_id, device_id=device.id)
-    hass.states.async_set("binary_sensor.radar_presence", "on")
-    hass.states.async_set("sensor.radar_breath", "42")
-    await _start(hass, entry, freezer)
-    await turn_on(hass, entry, "breathing_alert")
-    await _sound(hass, freezer, 4)
-    hass.states.async_set("sensor.radar_breath", "0.0")
-    await _sound(hass, freezer, 40)
-    monitor = entry.runtime_data.coordinator.monitor
-    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
-    assert not any(alert.kind.value == "no_breathing" for alert in monitor.alerts.active.values())
 
 
 async def test_radar_distance_in_an_unknown_unit_is_no_reading(

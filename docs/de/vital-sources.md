@@ -140,7 +140,7 @@ Neugeborene atmen unregelmäßig. Pausen bis etwa zehn Sekunden gehören in den 
 Ein 60-GHz-Radarmodul, als Kit mit einem XIAO ESP32-C6 erhältlich. Mit ESPHome meldet es Atemrate, Herzrate, Abstand und die Zahl der Ziele lokal, ohne Cloud. Eine Beispielkonfiguration liegt in [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml); sie ist ungetestet.
 
 - Trage seine Atemraten-Entität unter „Atemraten-Sensor (Radar)" und seine Herzraten-Entität unter „Herzraten-Sensor (Radar)" ein.
-- Seine Präsenz-Entität („Person Information“) erfasst den ganzen Raum und taugt nicht als „Präsenzsensor für das Bett“. Nimm stattdessen den Abstand (siehe „Das Bett über den Abstand erkennen“). Trägst du sie trotzdem ein, erkennt CheckBaby, dass sie zum selben Gerät gehört wie die Atemfrequenz, und lässt sie eine Rate von 0 nie bestätigen.
+- Seine Präsenz-Entität („Person Information“) erfasst den ganzen Raum und taugt nicht als „Präsenzsensor für das Bett“. Nimm stattdessen den Abstand (siehe „Das Bett über den Abstand erkennen“).
 - Geplant ist, zunächst nur die robuste Aussage „Ziel vorhanden und Atembewegung gesehen: ja oder nein" zu nutzen, nicht die exakte Rate. So behandelt es die Integration.
 - Vor dem Einsatz am Kind: an einem Erwachsenen gegen eine Smartwatch oder ein Pulsoximeter testen, 20 Sekunden die Luft anhalten und notieren, was der Sensor meldet, und notieren, was er bei leerem Bett meldet.
 
