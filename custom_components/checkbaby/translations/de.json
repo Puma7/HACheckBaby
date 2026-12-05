@@ -304,6 +304,9 @@
       "wakeups_tonight": {
         "name": "Aufgewacht heute Nacht"
       },
+      "coughs_tonight": {
+        "name": "Husten heute Nacht"
+      },
       "breathing_rate": {
         "name": "Atemrate (Schätzung)"
       },

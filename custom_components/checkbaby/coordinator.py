@@ -358,6 +358,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             )
             topics[f"{camera}/audio/crying"] = flag(signals.crying.set)
             topics[f"{camera}/audio/scream"] = flag(signals.scream.set)
+            topics[f"{camera}/audio/cough"] = flag(monitor.set_cough)
             topics[f"{camera}/audio/dBFS"] = level
             topics[f"{camera}/motion"] = flag(monitor.set_motion)
             if place.person_is_caregiver:

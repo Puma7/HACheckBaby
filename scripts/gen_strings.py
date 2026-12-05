@@ -41,7 +41,7 @@ def build(t):
     def with_states(domain, key, states):
         return {"name": t[f"{domain}.{key}"], "state": {s: t[f"{domain}.{key}.{s}"] for s in states}}
     sensor = names("sensor", ["noise_level", "noise_floor", "last_motion", "asleep_since", "last_sleep_duration",
-        "sleep_today", "crying_today", "wakeups_tonight", "breathing_rate", "heart_rate", "monitoring_problems",
+        "sleep_today", "crying_today", "wakeups_tonight", "coughs_tonight", "breathing_rate", "heart_rate", "monitoring_problems",
         "ai_calls_last_hour"])
     sensor["state"] = with_states("sensor", "state", ["empty", "asleep", "restless", "awake", "crying", "attended", "unknown"])
     sensor["alert_level"] = with_states("sensor", "alert_level", ["none", "info", "warning", "critical"])
@@ -177,7 +177,7 @@ EN = {
  "kind.pet_in_bed": "Pet in bed", "kind.climate": "Room climate", "kind.smoke": "Smoke or CO", "kind.monitoring_failure": "Monitoring failure",
  "kind.internet_down": "No internet", "kind.interruption": "Monitoring was interrupted", "kind.test": "Test alert",
  "sensor.noise_level": "Sound level", "sensor.noise_floor": "Learned noise floor", "sensor.last_motion": "Last movement", "sensor.asleep_since": "Asleep since",
- "sensor.last_sleep_duration": "Last sleep", "sensor.sleep_today": "Sleep today", "sensor.crying_today": "Crying today", "sensor.wakeups_tonight": "Wake-ups tonight",
+ "sensor.last_sleep_duration": "Last sleep", "sensor.sleep_today": "Sleep today", "sensor.crying_today": "Crying today", "sensor.wakeups_tonight": "Wake-ups tonight", "sensor.coughs_tonight": "Coughing tonight",
  "sensor.breathing_rate": "Breathing rate (estimate)", "sensor.heart_rate": "Heart rate (estimate)", "sensor.monitoring_problems": "Monitoring problems", "sensor.ai_calls_last_hour": "AI calls in the last hour",
  "sensor.sleeping_bag": "Sleeping bag suggestion", "sensor.sleeping_bag.tog_3_5": "3.5 TOG", "sensor.sleeping_bag.tog_2_5_plus_layer": "2.5 TOG plus an extra layer",
  "sensor.sleeping_bag.tog_2_5": "2.5 TOG", "sensor.sleeping_bag.tog_1_0": "1.0 TOG", "sensor.sleeping_bag.tog_0_5": "0.5 TOG", "sensor.sleeping_bag.tog_0_2": "0.2 TOG or less",
@@ -276,7 +276,7 @@ DE = {
  "kind.pet_in_bed": "Haustier im Bett", "kind.climate": "Raumklima", "kind.smoke": "Rauch oder CO", "kind.monitoring_failure": "Überwachung gestört",
  "kind.internet_down": "Kein Internet", "kind.interruption": "Überwachung war unterbrochen", "kind.test": "Testalarm",
  "sensor.noise_level": "Geräuschpegel", "sensor.noise_floor": "Gelernter Grundpegel", "sensor.last_motion": "Letzte Bewegung", "sensor.asleep_since": "Schläft seit",
- "sensor.last_sleep_duration": "Letzter Schlaf", "sensor.sleep_today": "Schlaf heute", "sensor.crying_today": "Weinen heute", "sensor.wakeups_tonight": "Aufgewacht heute Nacht",
+ "sensor.last_sleep_duration": "Letzter Schlaf", "sensor.sleep_today": "Schlaf heute", "sensor.crying_today": "Weinen heute", "sensor.wakeups_tonight": "Aufgewacht heute Nacht", "sensor.coughs_tonight": "Husten heute Nacht",
  "sensor.breathing_rate": "Atemrate (Schätzung)", "sensor.heart_rate": "Herzrate (Schätzung)", "sensor.monitoring_problems": "Störungen der Überwachung", "sensor.ai_calls_last_hour": "KI-Aufrufe in der letzten Stunde",
  "sensor.sleeping_bag": "Schlafsack-Empfehlung", "sensor.sleeping_bag.tog_3_5": "3,5 TOG", "sensor.sleeping_bag.tog_2_5_plus_layer": "2,5 TOG plus eine Schicht",
  "sensor.sleeping_bag.tog_2_5": "2,5 TOG", "sensor.sleeping_bag.tog_1_0": "1,0 TOG", "sensor.sleeping_bag.tog_0_5": "0,5 TOG", "sensor.sleeping_bag.tog_0_2": "0,2 TOG oder weniger",

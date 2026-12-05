@@ -1073,3 +1073,23 @@ async def test_bed_from_named_states_such_as_a_frigate_state_classification(
     hass.states.async_set("sensor.nursery_crib", "unavailable")
     await _sound(hass, freezer, 2)
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+
+
+async def test_coughing_is_counted_and_never_alerted_on(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_FRIGATE_CAMERA: CAMERA})
+    await _start(hass, entry, freezer)
+    for _ in range(3):
+        async_fire_mqtt_message(hass, f"{BASE}/audio/cough", "ON")
+        await _sound(hass, freezer, 2)
+        # Repeated ON within one bout counts once.
+        async_fire_mqtt_message(hass, f"{BASE}/audio/cough", "ON")
+        await _sound(hass, freezer, 2)
+        async_fire_mqtt_message(hass, f"{BASE}/audio/cough", "OFF")
+        await _sound(hass, freezer, 2)
+
+    assert state_of(hass, entry, "sensor", "coughs_tonight") == "3"
+    assert _real(pushes[PARENT_A]) == []
+    report = entry.runtime_data.coordinator.night_report()
+    assert report["coughs"] == 3

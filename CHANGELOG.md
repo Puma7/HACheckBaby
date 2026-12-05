@@ -2,6 +2,7 @@
 
 ## 0.0.3 (unreleased)
 
+- Coughing is counted: with `cough` in Frigate's `listen`, each coughing bout Frigate reports counts for the new sensor "Coughing tonight" and for the night report (`coughs`). It never raises an alert.
 - The presence sensor for the bed may now also be a sensor with named states, such as the state classification of Frigate 0.17 (a small local image model of the bed). Two new fields say which states mean "in bed" and which "bed empty"; every other state, for example an adult at the bed, makes the bed unknown, never empty.
 - The night report now says, for each vital source (radar, vital engine), for how much of the sleep it had a usable reading, how often it dropped out and for how long at most, and how often the rule "no breathing movement" held (and how many of those were only recorded in shadow mode). The action `checkbaby.night_report` returns the numbers under `vital_sources`. They survive restarts. Meant for the two weeks of shadow mode before deciding whether a source may raise the alert.
 - A radar breathing rate of 0 no longer counts as "no breathing movement" unless a bed sensor says "in bed" at that moment. The ESPHome component of the Seeed MR60BHA2 never publishes a rate of 0 while it sees someone; it publishes 0 only when it sees nobody. Before, an empty room after lifting the child out looked like a pause in breathing and could raise the breathing-movement alert.

@@ -60,6 +60,7 @@ class Snapshot:
     slept_today_s: float
     cried_today_s: float
     wakeups_tonight: int
+    coughs_tonight: int
     vox_playing: bool
     assessment: Assessment | None
     ai_available: bool | None
@@ -98,6 +99,7 @@ class Monitor:
         self._last_ai = now
         self._recheck_at: float | None = None
         self._vox_action: VoxAction | None = None
+        self._coughing = False
 
     # -- inputs ------------------------------------------------------------
 
@@ -108,6 +110,13 @@ class Monitor:
         if in_bed is not False:
             self.left_unattended = False
         self.signals.presence = in_bed
+
+    def set_cough(self, active: bool, now: float) -> None:
+        """Frigate heard coughing, or stopped hearing it. Counted, never alerted on."""
+        if active and not self._coughing:
+            self.sleep_log.cough(now)
+            self._log("cough", now)
+        self._coughing = active
 
     def set_motion(self, active: bool, now: float) -> None:
         """The camera reported movement."""
@@ -393,6 +402,7 @@ class Monitor:
             slept_today_s=self.sleep_log.slept_between(day_start, now),
             cried_today_s=self.sleep_log.cried_between(day_start, now),
             wakeups_tonight=self.sleep_log.wakeups_between(night_start, now),
+            coughs_tonight=self.sleep_log.coughs_between(night_start, now),
             vox_playing=self.vox.playing,
             assessment=self.assessment,
             ai_available=self.ai_available,

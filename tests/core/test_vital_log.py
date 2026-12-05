@@ -123,3 +123,19 @@ def test_night_report_names_each_source() -> None:
     assert "Vital-Engine: brauchbarer Messwert während 100 %" in night_report_text("de", "Mia", report)
     # Without vital sources the report stays as it was.
     assert "Radar" not in night_report_text("en", "Mia", night_report(sleep, 0.0, 3600.0))
+
+
+def test_night_report_counts_coughing() -> None:
+    sleep = SleepLog()
+    sleep.on_state(ChildState.AWAKE, ChildState.ASLEEP, 0.0, mode="night", place=None)
+    sleep.cough(100.0)
+    sleep.cough(200.0)
+    sleep.cough(5000.0)
+    report = night_report(sleep, 0.0, 3600.0)
+    assert report["coughs"] == 2
+    assert night_report_text("en", "Mia", report).endswith(" Coughing heard 2 time(s).")
+    assert "2-mal Husten gehört." in night_report_text("de", "Mia", report)
+
+    copy = SleepLog()
+    copy.restore({**sleep.to_dict(), "coughs": [100.0, "x", 200.0]})
+    assert copy.coughs_between(0.0, 3600.0) == 2

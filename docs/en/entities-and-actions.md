@@ -26,6 +26,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Last sleep | `sensor.baby_last_sleep` | Length of the last finished sleep in minutes. |
 | Sleep today | `sensor.baby_sleep_today` | Hours asleep since midnight. |
 | Crying today | `sensor.baby_crying_today` | Minutes in the state "Crying" since midnight. |
+| Coughing tonight | `sensor.baby_coughing_tonight` | How often Frigate reported coughing since the most recent 18:00 (each change to "on" counts once). Only with `cough` in Frigate's `listen`; never an alert. |
 | Wake-ups tonight | `sensor.baby_wake_ups_tonight` | How often the child went from asleep or restless to awake or crying since the most recent 18:00. |
 | Breathing rate (estimate) | `sensor.baby_breathing_rate_estimate` | Breaths per minute as reported by a vital source that currently sees breathing movement. An estimate from an unvalidated source, not a measurement. |
 | Heart rate (estimate) | `sensor.baby_heart_rate_estimate` | The value of the configured heart rate sensor. Display only; it never raises an alert. |
@@ -166,6 +167,7 @@ A voice command "How is the baby?" is not built in. You can call `checkbaby.quic
 | `slept_seconds` | Seconds asleep in that time |
 | `cried_seconds` | Seconds in the state "Crying" |
 | `wakeups` | Number of wake-ups |
+| `coughs` | Number of coughing bouts |
 | `sleep_phases` | Number of separate sleep phases |
 | `longest_stretch_seconds` | Longest sleep phase in seconds |
 | `vital_sources` | How well the vital sources covered the sleep: under `sources`, per source (`radar`, `video`), `watched_seconds` (sleep during which the source was set up), `usable_percent` (share of it with a usable reading), `dropouts` and `longest_dropout_seconds`; plus `breathing_hints` (how often the rule "no breathing movement" held) and `breathing_hints_shadow` (of them only recorded). The sentence in `summary` names these numbers too. |

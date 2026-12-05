@@ -135,6 +135,11 @@ SENSORS: tuple[CheckBabySensorDescription, ...] = (
         value_fn=lambda snap, _: snap.wakeups_tonight,
     ),
     CheckBabySensorDescription(
+        key="coughs_tonight",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda snap, _: snap.coughs_tonight,
+    ),
+    CheckBabySensorDescription(
         key="breathing_rate",
         native_unit_of_measurement="/min",
         state_class=SensorStateClass.MEASUREMENT,

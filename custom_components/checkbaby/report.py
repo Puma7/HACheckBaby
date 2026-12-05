@@ -24,6 +24,7 @@ def night_report(log: SleepLog, since: float, now: float, vitals: VitalLog | Non
         "slept_seconds": round(log.slept_between(since, now)),
         "cried_seconds": round(log.cried_between(since, now)),
         "wakeups": log.wakeups_between(since, now),
+        "coughs": log.coughs_between(since, now),
         "sleep_phases": len(stretches),
         "longest_stretch_seconds": round(max(stretches, default=0.0)),
         "vital_sources": (vitals or VitalLog()).summary(since, now),
@@ -47,6 +48,8 @@ def night_report_text(language: str, child: str, report: dict[str, Any]) -> str:
             longest=round(int(report["longest_stretch_seconds"]) / 60),
         )
     ]
+    if report.get("coughs"):
+        parts.append(text(language, "report_coughs", coughs=report["coughs"]))
     vitals: dict[str, Any] = report.get("vital_sources") or {}
     for name, numbers in vitals.get("sources", {}).items():
         parts.append(
