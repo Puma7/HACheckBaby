@@ -68,7 +68,8 @@ Pflicht sind nur der Name und eine Tonquelle (der Name der Frigate-Kamera oder e
 | Frigate-Zone des Bettes | Eine Katze oder ein Hund, die Frigate in dieser Zone sieht, löst eine Warnung aus. |
 | Türkontakt | Solange die Tür offen ist, gilt jemand als beim Kind, und die kindbezogenen Alarme pausieren. |
 | Eine von der Kamera erkannte Person zählt als Betreuung | Nur einschalten, wenn Frigate das Kind nicht selbst als Person erkennt. |
-| Präsenzsensor für das Bett | Ein Binärsensor, der an ist, solange das Kind im Bett liegt. |
+| Präsenzsensor für das Bett | Ein Binärsensor, der an ist, solange das Kind im Bett liegt, oder ein Sensor mit benannten Zuständen wie die [Zustandsklassifikation von Frigate](frigate.md#das-bett-mit-der-zustandsklassifikation-erkennen-ab-frigate-017). |
+| Zustände für „im Bett“, Zustände für „Bett leer“ | Nur für einen solchen Sensor: welche Zustände was bedeuten, durch Kommas getrennt. Jeder andere Zustand gilt als unbekannt. |
 | Raumtemperatur, Luftfeuchte | Werden am Gerät angezeigt; die Temperatur wird zusätzlich gegen den Bereich geprüft, den du einstellst. Der Sensor darf Grad Celsius oder Fahrenheit melden; Fahrenheit wird vor dem Vergleich umgerechnet. |
 | Atemraten-Sensor (Radar), Herzraten-Sensor (Radar), ID der Vital-Engine | Für den Atembewegungs-Hinweis, siehe [Vitalquellen](vital-sources.md). |
 | Abstandssensor (Radar), Bett ab, Bett bis | Erkennt das Bett über den Abstand, den ein Radar wie der MR60BHA2 meldet, siehe [Das Bett über den Abstand erkennen](vital-sources.md#das-bett-über-den-abstand-erkennen). |

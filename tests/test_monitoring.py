@@ -30,11 +30,13 @@ from custom_components.checkbaby.const import (
     CONF_CRY_ENTITY,
     CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
+    CONF_EMPTY_STATES,
     CONF_ENGINE_ID,
     CONF_FRIGATE_CAMERA,
     CONF_HEART_RATE_ENTITY,
     CONF_HEARTBEAT_BUTTONS,
     CONF_HUMIDITY_ENTITY,
+    CONF_IN_BED_STATES,
     CONF_INTERNET_ENTITY,
     CONF_LEVEL_ENTITY,
     CONF_LOCAL_ALARM,
@@ -1037,3 +1039,37 @@ async def test_radar_distance_in_an_unknown_unit_is_no_reading(
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
     assert entry.runtime_data.coordinator.active_place is not None
     assert entry.runtime_data.coordinator.active_place.bed_distance_min_cm == 20
+
+
+async def test_bed_from_named_states_such_as_a_frigate_state_classification(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_PRESENCE_ENTITY: "sensor.nursery_crib",
+            CONF_IN_BED_STATES: "Baby_in_bed, baby_moving",
+            CONF_EMPTY_STATES: "empty",
+        }
+    )
+    hass.states.async_set("sensor.nursery_crib", "baby_in_bed")
+    await _start(hass, entry, freezer)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+
+    hass.states.async_set("sensor.nursery_crib", "BABY_MOVING")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+
+    # An adult at the bed is in neither list: unknown, not empty.
+    hass.states.async_set("sensor.nursery_crib", "adult")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+
+    hass.states.async_set("sensor.nursery_crib", "empty")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
+    assert state_of(hass, entry, "sensor", "state") == "empty"
+
+    hass.states.async_set("sensor.nursery_crib", "unavailable")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"

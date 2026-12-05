@@ -499,7 +499,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         answers: list[bool | None] = []
         now_answers: list[bool | None] = []
         if place.presence_entity:
-            on = self._is_on(place.presence_entity)
+            on = self._bed_state(place, place.presence_entity)
             answers.append(on)
             now_answers.append(on)
         if place.distance_entity and self._bed_window is not None:
@@ -513,6 +513,24 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         else:
             in_bed = None
         return in_bed, bool(now_answers) and all(answer is True for answer in now_answers)
+
+    def _bed_state(self, place: SleepPlace, entity_id: str) -> bool | None:
+        """Read the presence entity: on/off, or the states listed for "in bed" and "empty".
+
+        With lists, a state in neither (an adult at the bed, a class the model
+        is unsure of) says nothing: the bed is unknown then, not empty.
+        """
+        if not (place.in_bed_states or place.empty_states):
+            return self._is_on(entity_id)
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return None
+        value = state.state.strip().lower()
+        if value in place.in_bed_states:
+            return True
+        if value in place.empty_states:
+            return False
+        return None
 
     def _distance_cm(self, entity_id: str) -> float | None:
         """A radar distance in centimetres; a sensor without a unit is taken as centimetres."""

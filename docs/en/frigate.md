@@ -54,6 +54,22 @@ While a sleep place uses a Frigate camera, these sources are watched. Each one t
 
 `mqtt`, `frigate` and `audio_level` are core sources. While one of them is a problem, CheckBaby does not know how the child is, and the state shows "Unknown" instead of "Asleep".
 
+## Finding the bed with state classification (Frigate 0.17 and later)
+
+From version 0.17 Frigate can train a small image model of its own on a fixed crop of the camera picture ([State Classification](https://docs.frigate.video/configuration/custom_classification/state_classification)). It runs locally on the CPU, needs a CPU with AVX and AVX2, and needs internet once for training, to download the base weights. This gives CheckBaby a bed presence from the camera, without a cloud and without an AI call.
+
+1. In Frigate, under **Classification**, create a model, for example `crib`, with classes such as `empty`, `baby_in_bed` and `adult`. Draw the crop tightly around the mattress.
+2. Assign example pictures. Frigate advises varied pictures over many near-identical ones: day and night (infrared), with and without blanket, a doll in different positions, an empty bed with a soft toy.
+3. Frigate publishes the state on `frigate/<camera>/classification/<model>`, only when it changes; the Frigate integration turns it into a sensor.
+4. In CheckBaby, enter that sensor in the sleep place under **Presence sensor for the bed**, under **States for "in bed"** for example `baby_in_bed`, and under **States for "bed empty"** for example `empty`. Upper and lower case do not matter.
+
+What applies:
+
+- Any state that is in neither list (here `adult`) makes the bed **unknown, not empty**. An adult at the bed must not switch alerts off.
+- "Bed empty" pauses the alerts about the child (the state becomes "Not in bed"). A model that takes a child under a blanket for an empty bed is therefore dangerous. Fill in the list for "bed empty" only once the model was right for a few days and nights; until then, keep the sensor on the dashboard and watch it.
+- Frigate only publishes changes. If the model gets stuck, CheckBaby cannot see it; only whether Frigate itself is reachable is watched.
+- The lab and the tests only check how CheckBaby reads the states, not a real Frigate model.
+
 ## Without Frigate
 
 A sleep place can use ordinary Home Assistant entities instead. Leave **Frigate camera name** empty and fill in:

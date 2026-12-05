@@ -48,11 +48,13 @@ from .const import (
     CONF_DASHBOARD_PATH,
     CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
+    CONF_EMPTY_STATES,
     CONF_ENGINE_ID,
     CONF_FRIGATE_CAMERA,
     CONF_HEART_RATE_ENTITY,
     CONF_HEARTBEAT_BUTTONS,
     CONF_HUMIDITY_ENTITY,
+    CONF_IN_BED_STATES,
     CONF_INTERNET_ENTITY,
     CONF_LEVEL_ENTITY,
     CONF_LOCAL_ALARM,
@@ -73,6 +75,7 @@ from .const import (
     DOMAIN,
     SUBENTRY_PLACE,
 )
+from .models import parse_states
 from .notifier import as_list
 from .schema_compat import vol
 
@@ -105,7 +108,9 @@ PLACE_SCHEMA = vol.Schema(
         vol.Optional(CONF_BED_ZONE): TextSelector(),
         vol.Optional(CONF_DOOR_ENTITY): _entity("binary_sensor"),
         vol.Optional(CONF_PERSON_IS_CAREGIVER, default=False): BooleanSelector(),
-        vol.Optional(CONF_PRESENCE_ENTITY): _entity("binary_sensor"),
+        vol.Optional(CONF_PRESENCE_ENTITY): _entity(["binary_sensor", "sensor"]),
+        vol.Optional(CONF_IN_BED_STATES): TextSelector(),
+        vol.Optional(CONF_EMPTY_STATES): TextSelector(),
         vol.Optional(CONF_TEMPERATURE_ENTITY): _entity("sensor", device_class="temperature"),
         vol.Optional(CONF_HUMIDITY_ENTITY): _entity("sensor", device_class="humidity"),
         vol.Optional(CONF_BREATH_RATE_ENTITY): _entity("sensor"),
@@ -221,6 +226,13 @@ def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str
         data.get(CONF_BED_DISTANCE_MAX, DEFAULT_BED_DISTANCE_MAX)
     ):
         errors[CONF_BED_DISTANCE_MAX] = "bad_distance_window"
+    elif str(data.get(CONF_PRESENCE_ENTITY, "")).startswith("sensor.") and not (
+        parse_states(data.get(CONF_IN_BED_STATES)) and parse_states(data.get(CONF_EMPTY_STATES))
+    ):
+        # A sensor has no "on": without both lists every state would mean "unknown".
+        errors[CONF_IN_BED_STATES] = "states_required"
+    elif set(parse_states(data.get(CONF_IN_BED_STATES))) & set(parse_states(data.get(CONF_EMPTY_STATES))):
+        errors[CONF_EMPTY_STATES] = "states_overlap"
     return data, errors
 
 

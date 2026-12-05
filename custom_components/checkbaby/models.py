@@ -19,10 +19,12 @@ from .const import (
     CONF_CRY_ENTITY,
     CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
+    CONF_EMPTY_STATES,
     CONF_ENGINE_ID,
     CONF_FRIGATE_CAMERA,
     CONF_HEART_RATE_ENTITY,
     CONF_HUMIDITY_ENTITY,
+    CONF_IN_BED_STATES,
     CONF_LEVEL_ENTITY,
     CONF_MOTION_ENTITY,
     CONF_PERSON_IS_CAREGIVER,
@@ -41,6 +43,11 @@ def _float(data: Mapping[str, Any], key: str, default: float) -> float:
         return float(data.get(key, default))
     except (TypeError, ValueError):
         return default
+
+
+def parse_states(value: Any) -> tuple[str, ...]:
+    """Comma-separated state names, compared without case."""
+    return tuple(part.strip().lower() for part in str(value or "").split(",") if part.strip())
 
 
 def _text(data: Mapping[str, Any], key: str) -> str | None:
@@ -75,6 +82,8 @@ class SleepPlace:
     distance_entity: str | None = None
     bed_distance_min_cm: float = DEFAULT_BED_DISTANCE_MIN
     bed_distance_max_cm: float = DEFAULT_BED_DISTANCE_MAX
+    in_bed_states: tuple[str, ...] = ()
+    empty_states: tuple[str, ...] = ()
 
     @classmethod
     def from_data(cls, place_id: str, name: str, data: Mapping[str, Any]) -> SleepPlace:
@@ -100,6 +109,8 @@ class SleepPlace:
             distance_entity=_text(data, CONF_DISTANCE_ENTITY),
             bed_distance_min_cm=_float(data, CONF_BED_DISTANCE_MIN, DEFAULT_BED_DISTANCE_MIN),
             bed_distance_max_cm=_float(data, CONF_BED_DISTANCE_MAX, DEFAULT_BED_DISTANCE_MAX),
+            in_bed_states=parse_states(data.get(CONF_IN_BED_STATES)),
+            empty_states=parse_states(data.get(CONF_EMPTY_STATES)),
         )
 
 
