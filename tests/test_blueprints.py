@@ -473,6 +473,28 @@ async def test_no_breathing_low_rate_counts_when_switched_on(
     assert "wieder eine Atemrate" in calls["push"][-1].data["message"]
 
 
+async def test_no_breathing_low_rate_before_zero_is_not_breathing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Switched on, a 0 after 1.0 is not silence after breathing, and does not start a second alarm."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "unknown")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "low_rate_counts": True, "silence_time": 30})
+    await breathe(hass, freezer, 10, rate="1.0")
+    await breathe(hass, freezer, 40, rate="0")
+    assert alarms(calls["push"]) == []
+
+    await breathe(hass, freezer, 20, rate="20")
+    await breathe(hass, freezer, 32, rate="1.0")
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 34, rate="0")
+    # The repetition of the one alarm, not a second alarm.
+    assert len(alarms(calls["push"])) == 2
+    await breathe(hass, freezer, 2, rate="22")
+    assert len(clears(calls["push"])) == 1
+
+
 async def test_no_breathing_low_rate_ignored_when_switched_off(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
 ) -> None:

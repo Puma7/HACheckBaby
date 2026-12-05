@@ -357,10 +357,12 @@ conditions:
                    and trigger.from_state.state | float >= 5
                    and (now() - s.last_reported).total_seconds() <= 15 }}
               {% else %}
-                {# A rate above 0 just before the 0, and the 0 is still being
-                   reported (at most 15 s old). #}
+                {# A rate above 0 just before the 0 (5 or more when low rates
+                   count as no breathing), and the 0 is still being reported
+                   (at most 15 s old). #}
                 {{ is_number(trigger.from_state.state)
                    and trigger.from_state.state | float > 0
+                   and not (low_counts and trigger.from_state.state | float < 5)
                    and (now() - s.last_reported).total_seconds() <= 15 }}
               {% endif %}
           # Someone was in bed, and the radar reported breathing at least 10 s
