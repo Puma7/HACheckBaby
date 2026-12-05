@@ -42,6 +42,9 @@ class Settings:
     function_test_days: float = 30.0
     # A warning nobody answers goes to every phone after this long.
     escalate_s: float = 180.0
+    # Gentle notes, off by default: awake but calm, and the usual wake window begins.
+    awake_note: bool = False
+    tired_note: bool = False
     # Send the morning report at this local hour (7.5 = 07:30); 0 = never.
     morning_report_hour: float = 7.0
 

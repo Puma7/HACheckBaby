@@ -40,7 +40,7 @@ def build(t):
         return {k: {"name": t[f"{domain}.{k}"]} for k in keys}
     def with_states(domain, key, states):
         return {"name": t[f"{domain}.{key}"], "state": {s: t[f"{domain}.{key}.{s}"] for s in states}}
-    sensor = names("sensor", ["noise_level", "noise_floor", "last_motion", "asleep_since", "last_sleep_duration",
+    sensor = names("sensor", ["noise_level", "noise_floor", "last_motion", "asleep_since", "tired_window", "last_sleep_duration",
         "sleep_today", "crying_today", "wakeups_tonight", "coughs_tonight", "breathing_rate", "heart_rate", "monitoring_problems",
         "ai_calls_last_hour", "last_function_test"])
     sensor["state"] = with_states("sensor", "state", ["empty", "asleep", "restless", "awake", "crying", "attended", "unknown"])
@@ -105,7 +105,7 @@ def build(t):
             "sensor": sensor,
             "binary_sensor": names("binary_sensor", ["crying", "motion", "in_bed", "attended", "breathing_movement",
                 "alert_active", "monitoring_problem", "ai_available", "quiet_time", "audio_relay"]),
-            "switch": names("switch", ["monitoring", "privacy_mode", "ai_assessment_enabled", "breathing_alert", "audio_relay_enabled"]),
+            "switch": names("switch", ["monitoring", "privacy_mode", "ai_assessment_enabled", "breathing_alert", "audio_relay_enabled", "awake_note", "tired_note"]),
             "number": names("number", ["cry_warning_s", "cry_critical_s", "noise_margin_db", "no_breathing_s", "ai_interval_min", "temp_min", "temp_max", "humidity_min", "humidity_max", "escalate_s", "morning_report_hour", "function_test_days"]),
             "select": select,
             "button": names("button", ["acknowledge", "snooze", "quick_check", "assess_now", "night_report", "test_alert", "function_test"]),
@@ -178,7 +178,7 @@ EN = {
  "kind.prone_position": "Prone position", "kind.hazard": "Loose objects in bed", "kind.camera_view": "Camera view blocked", "kind.left_bed": "Left the bed", "kind.bed_empty_unseen": "Bed empty, nobody seen",
  "kind.pet_in_bed": "Pet in bed", "kind.climate": "Room climate", "kind.humidity": "Humidity", "kind.smoke": "Smoke or CO", "kind.monitoring_failure": "Monitoring failure",
  "kind.internet_down": "No internet", "kind.interruption": "Monitoring was interrupted", "kind.test": "Test alert",
- "sensor.noise_level": "Sound level", "sensor.noise_floor": "Learned noise floor", "sensor.last_motion": "Last movement", "sensor.asleep_since": "Asleep since",
+ "sensor.noise_level": "Sound level", "sensor.noise_floor": "Learned noise floor", "sensor.last_motion": "Last movement", "sensor.asleep_since": "Asleep since", "sensor.tired_window": "Usually tired from",
  "sensor.last_sleep_duration": "Last sleep", "sensor.sleep_today": "Sleep today", "sensor.crying_today": "Crying today", "sensor.wakeups_tonight": "Wake-ups tonight", "sensor.coughs_tonight": "Coughing tonight",
  "sensor.breathing_rate": "Breathing rate (estimate)", "sensor.heart_rate": "Heart rate (estimate)", "sensor.monitoring_problems": "Monitoring problems", "sensor.ai_calls_last_hour": "AI calls in the last hour",
  "sensor.sleeping_bag": "Sleeping bag suggestion", "sensor.sleeping_bag.tog_3_5": "3.5 TOG", "sensor.sleeping_bag.tog_2_5_plus_layer": "2.5 TOG plus an extra layer",
@@ -192,7 +192,7 @@ EN = {
  "binary_sensor.crying": "Crying", "binary_sensor.motion": "Movement", "binary_sensor.in_bed": "In bed", "binary_sensor.attended": "Someone is with the child",
  "binary_sensor.breathing_movement": "Breathing movement", "binary_sensor.alert_active": "Unanswered alert", "binary_sensor.monitoring_problem": "Monitoring problem",
  "binary_sensor.ai_available": "AI assessment available", "binary_sensor.quiet_time": "Quiet time", "binary_sensor.audio_relay": "Audio relay playing",
- "switch.monitoring": "Monitoring", "switch.privacy_mode": "Privacy mode", "switch.ai_assessment_enabled": "AI assessment", "switch.breathing_alert": "Breathing-movement alert", "switch.audio_relay_enabled": "Audio relay",
+ "switch.monitoring": "Monitoring", "switch.privacy_mode": "Privacy mode", "switch.ai_assessment_enabled": "AI assessment", "switch.breathing_alert": "Breathing-movement alert", "switch.audio_relay_enabled": "Audio relay", "switch.awake_note": "Note: awake but calm", "switch.tired_note": "Note: wake window begins",
  "number.cry_warning_s": "Crying before a warning", "number.cry_critical_s": "Unanswered crying before critical", "number.noise_margin_db": "Loudness above the noise floor",
  "number.no_breathing_s": "No breathing movement before an alert", "number.ai_interval_min": "AI routine check interval", "number.temp_min": "Lowest room temperature", "number.temp_max": "Highest room temperature", "number.humidity_min": "Lowest humidity", "number.humidity_max": "Highest humidity", "number.morning_report_hour": "Morning report hour",
  "select.mode": "Mode", "select.mode.night": "Night", "select.mode.nap": "Nap", "select.mode.babysitter": "Babysitter",
@@ -281,7 +281,7 @@ DE = {
  "kind.prone_position": "Bauchlage", "kind.hazard": "Lose Gegenstände im Bett", "kind.camera_view": "Kamerablick verdeckt", "kind.left_bed": "Bett verlassen", "kind.bed_empty_unseen": "Bett leer, niemand gesehen",
  "kind.pet_in_bed": "Haustier im Bett", "kind.climate": "Raumklima", "kind.humidity": "Luftfeuchte", "kind.smoke": "Rauch oder CO", "kind.monitoring_failure": "Überwachung gestört",
  "kind.internet_down": "Kein Internet", "kind.interruption": "Überwachung war unterbrochen", "kind.test": "Testalarm",
- "sensor.noise_level": "Geräuschpegel", "sensor.noise_floor": "Gelernter Grundpegel", "sensor.last_motion": "Letzte Bewegung", "sensor.asleep_since": "Schläft seit",
+ "sensor.noise_level": "Geräuschpegel", "sensor.noise_floor": "Gelernter Grundpegel", "sensor.last_motion": "Letzte Bewegung", "sensor.asleep_since": "Schläft seit", "sensor.tired_window": "Meist müde ab",
  "sensor.last_sleep_duration": "Letzter Schlaf", "sensor.sleep_today": "Schlaf heute", "sensor.crying_today": "Weinen heute", "sensor.wakeups_tonight": "Aufgewacht heute Nacht", "sensor.coughs_tonight": "Husten heute Nacht",
  "sensor.breathing_rate": "Atemrate (Schätzung)", "sensor.heart_rate": "Herzrate (Schätzung)", "sensor.monitoring_problems": "Störungen der Überwachung", "sensor.ai_calls_last_hour": "KI-Aufrufe in der letzten Stunde",
  "sensor.sleeping_bag": "Schlafsack-Empfehlung", "sensor.sleeping_bag.tog_3_5": "3,5 TOG", "sensor.sleeping_bag.tog_2_5_plus_layer": "2,5 TOG plus eine Schicht",
@@ -295,7 +295,7 @@ DE = {
  "binary_sensor.crying": "Weinen", "binary_sensor.motion": "Bewegung", "binary_sensor.in_bed": "Im Bett", "binary_sensor.attended": "Jemand ist beim Kind",
  "binary_sensor.breathing_movement": "Atembewegung", "binary_sensor.alert_active": "Unbeantworteter Alarm", "binary_sensor.monitoring_problem": "Störung der Überwachung",
  "binary_sensor.ai_available": "KI-Bewertung verfügbar", "binary_sensor.quiet_time": "Ruhezeit", "binary_sensor.audio_relay": "Ton-Weiterleitung läuft",
- "switch.monitoring": "Überwachung", "switch.privacy_mode": "Privatmodus", "switch.ai_assessment_enabled": "KI-Bewertung", "switch.breathing_alert": "Atembewegungs-Alarm", "switch.audio_relay_enabled": "Ton-Weiterleitung",
+ "switch.monitoring": "Überwachung", "switch.privacy_mode": "Privatmodus", "switch.ai_assessment_enabled": "KI-Bewertung", "switch.breathing_alert": "Atembewegungs-Alarm", "switch.audio_relay_enabled": "Ton-Weiterleitung", "switch.awake_note": "Hinweis: wach, aber ruhig", "switch.tired_note": "Hinweis: Wachfenster beginnt",
  "number.cry_warning_s": "Weinen bis zur Warnung", "number.cry_critical_s": "Unbeantwortetes Weinen bis kritisch", "number.noise_margin_db": "Lautstärke über dem Grundpegel",
  "number.no_breathing_s": "Keine Atembewegung bis zum Alarm", "number.ai_interval_min": "Abstand der KI-Routineprüfung", "number.temp_min": "Niedrigste Raumtemperatur", "number.temp_max": "Höchste Raumtemperatur", "number.humidity_min": "Niedrigste Luftfeuchte", "number.humidity_max": "Höchste Luftfeuchte", "number.morning_report_hour": "Uhrzeit des Morgenberichts",
  "select.mode": "Modus", "select.mode.night": "Nacht", "select.mode.nap": "Nickerchen", "select.mode.babysitter": "Babysitter",

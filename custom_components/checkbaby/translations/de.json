@@ -300,6 +300,9 @@
       "asleep_since": {
         "name": "Schläft seit"
       },
+      "tired_window": {
+        "name": "Meist müde ab"
+      },
       "last_sleep_duration": {
         "name": "Letzter Schlaf"
       },
@@ -460,6 +463,12 @@
       },
       "audio_relay_enabled": {
         "name": "Ton-Weiterleitung"
+      },
+      "awake_note": {
+        "name": "Hinweis: wach, aber ruhig"
+      },
+      "tired_note": {
+        "name": "Hinweis: Wachfenster beginnt"
       }
     },
     "number": {

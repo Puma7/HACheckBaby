@@ -111,6 +111,12 @@ class SleepLog:
         """Number of times the child woke within the window."""
         return sum(1 for moment in self.wakeups if since <= moment <= until)
 
+    def awake_since(self) -> float | None:
+        """When the last sleep ended, while the child is not asleep."""
+        if not self.sessions or self.sessions[-1].end is None:
+            return None
+        return self.sessions[-1].end
+
     def last_session_seconds(self) -> float | None:
         """Length of the most recent finished session."""
         for session in reversed(self.sessions):

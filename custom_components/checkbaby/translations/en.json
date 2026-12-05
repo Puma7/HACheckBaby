@@ -300,6 +300,9 @@
       "asleep_since": {
         "name": "Asleep since"
       },
+      "tired_window": {
+        "name": "Usually tired from"
+      },
       "last_sleep_duration": {
         "name": "Last sleep"
       },
@@ -460,6 +463,12 @@
       },
       "audio_relay_enabled": {
         "name": "Audio relay"
+      },
+      "awake_note": {
+        "name": "Note: awake but calm"
+      },
+      "tired_note": {
+        "name": "Note: wake window begins"
       }
     },
     "number": {

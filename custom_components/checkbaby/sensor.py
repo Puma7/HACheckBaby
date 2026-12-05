@@ -109,6 +109,12 @@ SENSORS: tuple[CheckBabySensorDescription, ...] = (
         value_fn=lambda snap, _: _time(snap.asleep_since),
     ),
     CheckBabySensorDescription(
+        key="tired_window",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda snap, _: _time(snap.tired_from),
+        attributes_fn=lambda snap, _: {"window_end": _time(snap.tired_until)},
+    ),
+    CheckBabySensorDescription(
         key="last_sleep_duration",
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.MINUTES,
