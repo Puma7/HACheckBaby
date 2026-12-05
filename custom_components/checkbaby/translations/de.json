@@ -97,6 +97,7 @@
       "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
       "states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.",
       "states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.",
+      "caregiver_needs_sensor": "Zustände für „Erwachsener am Bett“ brauchen als Anwesenheitssensor einen Sensor mit eigenen Zuständen, keinen binären Sensor.",
       "no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
       "only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.",
       "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
@@ -277,7 +278,8 @@
         "no_sound_source": "Bitte eine Frigate-Kamera eintragen oder einen Wein-Sensor wählen: Ohne Tonquelle kann die Überwachung das Kind nicht hören.",
         "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
         "states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.",
-        "states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten."
+        "states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.",
+        "caregiver_needs_sensor": "Zustände für „Erwachsener am Bett“ brauchen als Anwesenheitssensor einen Sensor mit eigenen Zuständen, keinen binären Sensor."
       },
       "abort": {
         "reconfigure_successful": "Der Schlafplatz wurde geändert."

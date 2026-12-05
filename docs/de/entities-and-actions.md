@@ -113,7 +113,7 @@ Der Zustellbericht des Testalarms nennt, welche Benachrichtigungsdienste die Nac
 |---|---|---|
 | Alarm | `event.baby_alarm` | Löst aus, wenn ein Alarm zum ersten Mal eine Benachrichtigung sendet und wenn er auf eine höhere Stufe steigt. Der Ereignistyp ist der Alarmgrund: `crying`, `no_breathing`, `airway_risk`, `prone_position`, `hazard`, `camera_view`, `left_bed`, `bed_empty_unseen`, `pet_in_bed`, `climate`, `humidity`, `smoke`, `monitoring_failure`, `internet_down`, `interruption`, `test`. Das Attribut `level` ist `warning` oder `critical`; die Einzelheiten des Alarms sind weitere Attribute. |
 
-Das Ereignis löst nicht aus bei Hinweisen, bei Wiederholungen, bei der Wiederholung an alle Handys nach 180 Sekunden und bei Alarmen, die nur aufgezeichnet werden. Eine Warnung, die durch Schlummern zurückgehalten wird, löst aus, wenn sie nach der Ruhezeit gesendet wird.
+Das Ereignis löst nicht aus bei Hinweisen, bei Wiederholungen, bei der Wiederholung an alle Handys nach der Zeit unter „Eskalation an alle nach“ und bei Alarmen, die nur aufgezeichnet werden. Eine Warnung, die durch Schlummern zurückgehalten wird, löst aus, wenn sie nach der Ruhezeit gesendet wird.
 
 Wie du diese Entität, den Binärsensor „Unbeantworteter Alarm" oder den lokalen Alarm für ein Wanddisplay nutzt, steht unter [Wanddisplays und Tablets](how-it-works.md#wanddisplays-und-tablets).
 
