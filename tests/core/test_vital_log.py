@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from custom_components.checkbaby.monitor import COUGH_STALE_S
 from custom_components.checkbaby.report import night_report, night_report_text
 from custom_components.checkbaby.sleep_log import SleepLog
 from custom_components.checkbaby.types import ChildState
@@ -68,8 +69,48 @@ def test_hints_and_restore() -> None:
     )
     assert broken.summary(0.0, 10.0)["sources"]["radar"]["dropouts"] == 0
     assert broken.summary(0.0, 10.0)["breathing_hints"] == 1
-    for raw in (None, {}, {"sources": []}, "nonsense"):
+    for raw in (
+        None, {}, {"sources": []}, "nonsense", {"hints": None},
+        {"sources": {"radar": {"gaps": None, "watched": 5}}, "last": "x"},
+    ):  # fmt: skip
         VitalLog().restore(raw)  # type: ignore[arg-type]
+
+
+def test_downtime_after_a_usable_reading_is_a_gap() -> None:
+    log = VitalLog()
+    log.update(True, {"radar": True}, 0.0)
+    log.update(True, {"radar": True}, 100.0)
+    # Home Assistant is down for an hour; afterwards the radar is fine at once.
+    copy = VitalLog()
+    copy.restore(log.to_dict())
+    copy.update(True, {"radar": True}, 3700.0)
+    copy.update(True, {"radar": True}, 3800.0)
+    radar = copy.summary(0.0, 3800.0)["sources"]["radar"]
+    assert (radar["dropouts"], radar["longest_dropout_seconds"]) == (1, 3600)
+
+
+def test_an_unknown_state_keeps_the_stretch_open() -> None:
+    log = VitalLog()
+    log.update(True, {"radar": True}, 0.0)
+    # Just after a restart the state is not known yet: nothing is closed, gaps still follow.
+    log.update(None, {"radar": False}, 100.0)
+    log.update(None, {"radar": True}, 160.0)
+    log.update(True, {"radar": True}, 200.0)
+    radar = log.summary(0.0, 200.0)["sources"]["radar"]
+    assert (radar["watched_seconds"], radar["dropouts"], radar["longest_dropout_seconds"]) == (200, 1, 60)
+    # A source nobody watched is not started by an unknown state.
+    log.update(None, {"video": False}, 210.0)
+    assert "video" not in log.summary(0.0, 300.0)["sources"]
+
+
+def test_a_configured_source_counts_before_its_first_reading() -> None:
+    night = Night(breathing_alert=False)
+    night.monitor.expected_vitals = {"video"}
+    start = night.now
+    night.advance(100)
+    video = night.monitor.vital_log.summary(start, night.now)["sources"]["video"]
+    assert video["usable_percent"] == 0
+    assert video["dropouts"] == 1
 
 
 def test_monitor_records_a_dropout_and_a_shadow_hint() -> None:
@@ -92,8 +133,8 @@ def test_monitor_records_a_dropout_and_a_shadow_hint() -> None:
     summary = night.monitor.vital_log.summary(start, night.now)
     radar_numbers = summary["sources"]["radar"]
     assert radar_numbers["dropouts"] == 1
-    # Readings older than 15 s stop being usable, so the gap starts a little late.
-    assert 40 <= radar_numbers["longest_dropout_seconds"] <= 60
+    # An invalid reading is unusable at once: the dropout is the full 60 s.
+    assert radar_numbers["longest_dropout_seconds"] == 60
     assert summary["breathing_hints"] == 1
     assert summary["breathing_hints_shadow"] == 1
 
@@ -136,6 +177,42 @@ def test_night_report_counts_coughing() -> None:
     assert night_report_text("en", "Mia", report).endswith(" Coughing heard 2 time(s).")
     assert "2-mal Husten gehört." in night_report_text("de", "Mia", report)
 
+    stored = sleep.to_dict()
+    assert stored["coughs"] == [100.0, 200.0, 5000.0]
     copy = SleepLog()
-    copy.restore({**sleep.to_dict(), "coughs": [100.0, "x", 200.0]})
-    assert copy.coughs_between(0.0, 3600.0) == 2
+    copy.restore(stored)
+    assert copy.coughs == sleep.coughs
+    broken = SleepLog()
+    broken.restore({**stored, "coughs": [100.0, "x", 200.0]})
+    assert broken.coughs_between(0.0, 3600.0) == 2
+    SleepLog().restore({**stored, "coughs": None})
+
+    # Coughing is reported also when no sleep was recorded.
+    awake = SleepLog()
+    awake.cough(100.0)
+    text_en = night_report_text("en", "Mia", night_report(awake, 0.0, 3600.0))
+    assert text_en == "Mia: no sleep recorded since the evening. Coughing heard 1 time(s)."
+
+
+def test_cough_bouts_survive_restarts_place_changes_and_lost_offs() -> None:
+    night = Night()
+    monitor = night.monitor
+    monitor.set_cough(True, night.now)
+    assert len(monitor.sleep_log.coughs) == 1
+    # A replayed ON after a restart is the same bout.
+    restored = Night()
+    restored.monitor.restore(monitor.to_dict())
+    restored.monitor.set_cough(True, night.now + 30)
+    assert len(restored.monitor.sleep_log.coughs) == 1
+    # The OFF was lost: an ON long after the counted one is a new bout.
+    monitor.set_cough(True, night.now + 30)
+    assert len(monitor.sleep_log.coughs) == 1
+    monitor.set_cough(True, night.now + COUGH_STALE_S)
+    assert len(monitor.sleep_log.coughs) == 2
+    # A new place starts without the old camera's bout.
+    monitor.change_place(night.now + COUGH_STALE_S + 1)
+    monitor.set_cough(True, night.now + COUGH_STALE_S + 2)
+    assert len(monitor.sleep_log.coughs) == 3
+    monitor.set_cough(False, night.now + COUGH_STALE_S + 3)
+    monitor.set_cough(True, night.now + COUGH_STALE_S + 4)
+    assert len(monitor.sleep_log.coughs) == 4

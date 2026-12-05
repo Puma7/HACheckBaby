@@ -657,6 +657,20 @@ def test_lifting_a_child_out_is_not_leaving_the_bed() -> None:
     assert night.pushes(AlertKind.LEFT_BED) == []
 
 
+@pytest.mark.parametrize(("delay_s", "warned"), [(0.0, True), (60.0, False)])
+def test_a_late_bed_reading_still_sees_the_caregiver(delay_s: float, warned: bool) -> None:
+    # The radar distance window confirms the empty bed a minute late; the parent is gone by then.
+    night = Night(profile=AgeProfile.TODDLER)
+    night.monitor.set_presence(True, night.now)
+    night.monitor.signals.door_open.set(True, night.now)
+    night.advance(5)
+    night.monitor.signals.door_open.set(False, night.now)
+    night.advance(50)
+    night.monitor.set_presence(False, night.now, delay_s=delay_s)
+    night.advance(2)
+    assert (len(night.pushes(AlertKind.LEFT_BED)) == 1) is warned
+
+
 @pytest.mark.parametrize("profile", [AgeProfile.NEWBORN, AgeProfile.INFANT])
 def test_bed_empty_without_anyone_seen_warns_for_a_younger_child(profile: AgeProfile) -> None:
     night = Night(profile=profile)
