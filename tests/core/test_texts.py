@@ -48,6 +48,7 @@ def test_messages_carry_their_details() -> None:
     failure = alert_message("de", "Mia", AlertKind.MONITORING_FAILURE, AlertLevel.WARNING, {"problems": ["frigate", "x"]})
     assert "Frigate offline, x" in failure
     assert "4 min" in alert_message("en", "Mia", AlertKind.INTERRUPTION, AlertLevel.WARNING, {"seconds": 240})
+    assert "38 %" in alert_message("de", "Mia", AlertKind.HUMIDITY, AlertLevel.INFO, {"humidity": 38})
     assert problem_names("en", ["mqtt"]) == "MQTT disconnected"
     assert state_name("de", ChildState.ASLEEP) == "schläft"
     assert text("xx", "action_ack") == "Seen"

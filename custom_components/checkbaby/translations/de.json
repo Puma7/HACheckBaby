@@ -363,6 +363,7 @@
           "bed_empty_unseen": "Bett leer, niemand gesehen",
           "pet_in_bed": "Haustier im Bett",
           "climate": "Raumklima",
+          "humidity": "Luftfeuchte",
           "smoke": "Rauch oder CO",
           "monitoring_failure": "Überwachung gestört",
           "internet_down": "Kein Internet",
@@ -481,6 +482,12 @@
       "temp_max": {
         "name": "Höchste Raumtemperatur"
       },
+      "humidity_min": {
+        "name": "Niedrigste Luftfeuchte"
+      },
+      "humidity_max": {
+        "name": "Höchste Luftfeuchte"
+      },
       "escalate_s": {
         "name": "Eskalation an alle nach"
       },
@@ -561,6 +568,7 @@
               "bed_empty_unseen": "Bett leer, niemand gesehen",
               "pet_in_bed": "Haustier im Bett",
               "climate": "Raumklima",
+              "humidity": "Luftfeuchte",
               "smoke": "Rauch oder CO",
               "monitoring_failure": "Überwachung gestört",
               "internet_down": "Kein Internet",

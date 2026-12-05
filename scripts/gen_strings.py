@@ -6,7 +6,7 @@ Edit the EN and DE tables below, never the JSON files: both languages then alway
 import json, pathlib, sys
 
 KINDS = ["crying", "no_breathing", "airway_risk", "prone_position", "hazard", "camera_view", "left_bed", "bed_empty_unseen",
-         "pet_in_bed", "climate", "smoke", "monitoring_failure", "internet_down", "interruption", "test"]
+         "pet_in_bed", "climate", "humidity", "smoke", "monitoring_failure", "internet_down", "interruption", "test"]
 
 def build(t):
     """t maps a key to text in one language."""
@@ -106,7 +106,7 @@ def build(t):
             "binary_sensor": names("binary_sensor", ["crying", "motion", "in_bed", "attended", "breathing_movement",
                 "alert_active", "monitoring_problem", "ai_available", "quiet_time", "audio_relay"]),
             "switch": names("switch", ["monitoring", "privacy_mode", "ai_assessment_enabled", "breathing_alert", "audio_relay_enabled"]),
-            "number": names("number", ["cry_warning_s", "cry_critical_s", "noise_margin_db", "no_breathing_s", "ai_interval_min", "temp_min", "temp_max", "escalate_s", "function_test_days"]),
+            "number": names("number", ["cry_warning_s", "cry_critical_s", "noise_margin_db", "no_breathing_s", "ai_interval_min", "temp_min", "temp_max", "humidity_min", "humidity_max", "escalate_s", "function_test_days"]),
             "select": select,
             "button": names("button", ["acknowledge", "snooze", "quick_check", "assess_now", "night_report", "test_alert", "function_test"]),
             "event": {"alert": {"name": t["event.alert"], "state_attributes": {"event_type": {"state": {k: t[f"kind.{k}"] for k in KINDS}}}}},
@@ -176,7 +176,7 @@ EN = {
  "sensor.alert_level": "Alert level", "sensor.alert_level.none": "None", "sensor.alert_level.info": "Hint", "sensor.alert_level.warning": "Warning", "sensor.alert_level.critical": "Critical",
  "sensor.alert_reason": "Alert reason", "kind.none": "None", "kind.crying": "Crying", "kind.no_breathing": "No breathing movement", "kind.airway_risk": "Airway risk",
  "kind.prone_position": "Prone position", "kind.hazard": "Loose objects in bed", "kind.camera_view": "Camera view blocked", "kind.left_bed": "Left the bed", "kind.bed_empty_unseen": "Bed empty, nobody seen",
- "kind.pet_in_bed": "Pet in bed", "kind.climate": "Room climate", "kind.smoke": "Smoke or CO", "kind.monitoring_failure": "Monitoring failure",
+ "kind.pet_in_bed": "Pet in bed", "kind.climate": "Room climate", "kind.humidity": "Humidity", "kind.smoke": "Smoke or CO", "kind.monitoring_failure": "Monitoring failure",
  "kind.internet_down": "No internet", "kind.interruption": "Monitoring was interrupted", "kind.test": "Test alert",
  "sensor.noise_level": "Sound level", "sensor.noise_floor": "Learned noise floor", "sensor.last_motion": "Last movement", "sensor.asleep_since": "Asleep since",
  "sensor.last_sleep_duration": "Last sleep", "sensor.sleep_today": "Sleep today", "sensor.crying_today": "Crying today", "sensor.wakeups_tonight": "Wake-ups tonight", "sensor.coughs_tonight": "Coughing tonight",
@@ -194,7 +194,7 @@ EN = {
  "binary_sensor.ai_available": "AI assessment available", "binary_sensor.quiet_time": "Quiet time", "binary_sensor.audio_relay": "Audio relay playing",
  "switch.monitoring": "Monitoring", "switch.privacy_mode": "Privacy mode", "switch.ai_assessment_enabled": "AI assessment", "switch.breathing_alert": "Breathing-movement alert", "switch.audio_relay_enabled": "Audio relay",
  "number.cry_warning_s": "Crying before a warning", "number.cry_critical_s": "Unanswered crying before critical", "number.noise_margin_db": "Loudness above the noise floor",
- "number.no_breathing_s": "No breathing movement before an alert", "number.ai_interval_min": "AI routine check interval", "number.temp_min": "Lowest room temperature", "number.temp_max": "Highest room temperature",
+ "number.no_breathing_s": "No breathing movement before an alert", "number.ai_interval_min": "AI routine check interval", "number.temp_min": "Lowest room temperature", "number.temp_max": "Highest room temperature", "number.humidity_min": "Lowest humidity", "number.humidity_max": "Highest humidity",
  "select.mode": "Mode", "select.mode.night": "Night", "select.mode.nap": "Nap", "select.mode.babysitter": "Babysitter",
  "select.sensitivity": "Sensitivity", "select.sensitivity.low": "Low", "select.sensitivity.medium": "Medium", "select.sensitivity.high": "High",
  "select.vital_fusion": "Vital sources must agree", "select.vital_fusion.any": "One source is enough", "select.vital_fusion.all": "All sources",
@@ -279,7 +279,7 @@ DE = {
  "sensor.alert_level": "Alarmstufe", "sensor.alert_level.none": "Keine", "sensor.alert_level.info": "Hinweis", "sensor.alert_level.warning": "Warnung", "sensor.alert_level.critical": "Kritisch",
  "sensor.alert_reason": "Alarmgrund", "kind.none": "Keiner", "kind.crying": "Weinen", "kind.no_breathing": "Keine Atembewegung", "kind.airway_risk": "Risiko für die Atemwege",
  "kind.prone_position": "Bauchlage", "kind.hazard": "Lose Gegenstände im Bett", "kind.camera_view": "Kamerablick verdeckt", "kind.left_bed": "Bett verlassen", "kind.bed_empty_unseen": "Bett leer, niemand gesehen",
- "kind.pet_in_bed": "Haustier im Bett", "kind.climate": "Raumklima", "kind.smoke": "Rauch oder CO", "kind.monitoring_failure": "Überwachung gestört",
+ "kind.pet_in_bed": "Haustier im Bett", "kind.climate": "Raumklima", "kind.humidity": "Luftfeuchte", "kind.smoke": "Rauch oder CO", "kind.monitoring_failure": "Überwachung gestört",
  "kind.internet_down": "Kein Internet", "kind.interruption": "Überwachung war unterbrochen", "kind.test": "Testalarm",
  "sensor.noise_level": "Geräuschpegel", "sensor.noise_floor": "Gelernter Grundpegel", "sensor.last_motion": "Letzte Bewegung", "sensor.asleep_since": "Schläft seit",
  "sensor.last_sleep_duration": "Letzter Schlaf", "sensor.sleep_today": "Schlaf heute", "sensor.crying_today": "Weinen heute", "sensor.wakeups_tonight": "Aufgewacht heute Nacht", "sensor.coughs_tonight": "Husten heute Nacht",
@@ -297,7 +297,7 @@ DE = {
  "binary_sensor.ai_available": "KI-Bewertung verfügbar", "binary_sensor.quiet_time": "Ruhezeit", "binary_sensor.audio_relay": "Ton-Weiterleitung läuft",
  "switch.monitoring": "Überwachung", "switch.privacy_mode": "Privatmodus", "switch.ai_assessment_enabled": "KI-Bewertung", "switch.breathing_alert": "Atembewegungs-Alarm", "switch.audio_relay_enabled": "Ton-Weiterleitung",
  "number.cry_warning_s": "Weinen bis zur Warnung", "number.cry_critical_s": "Unbeantwortetes Weinen bis kritisch", "number.noise_margin_db": "Lautstärke über dem Grundpegel",
- "number.no_breathing_s": "Keine Atembewegung bis zum Alarm", "number.ai_interval_min": "Abstand der KI-Routineprüfung", "number.temp_min": "Niedrigste Raumtemperatur", "number.temp_max": "Höchste Raumtemperatur",
+ "number.no_breathing_s": "Keine Atembewegung bis zum Alarm", "number.ai_interval_min": "Abstand der KI-Routineprüfung", "number.temp_min": "Niedrigste Raumtemperatur", "number.temp_max": "Höchste Raumtemperatur", "number.humidity_min": "Niedrigste Luftfeuchte", "number.humidity_max": "Höchste Luftfeuchte",
  "select.mode": "Modus", "select.mode.night": "Nacht", "select.mode.nap": "Nickerchen", "select.mode.babysitter": "Babysitter",
  "select.sensitivity": "Empfindlichkeit", "select.sensitivity.low": "Niedrig", "select.sensitivity.medium": "Mittel", "select.sensitivity.high": "Hoch",
  "select.vital_fusion": "Vitalquellen müssen übereinstimmen", "select.vital_fusion.any": "Eine Quelle genügt", "select.vital_fusion.all": "Alle Quellen",

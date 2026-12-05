@@ -74,6 +74,8 @@ In automations and dashboards, check the real IDs on the device page before you 
 | AI routine check interval | `number.baby_ai_routine_check_interval` | 2 to 60 min | 10 min | Time between routine AI assessments. |
 | Lowest room temperature | `number.baby_lowest_room_temperature` | 10 to 22 °C | 16 °C | Lower end of the range for the climate alert. |
 | Highest room temperature | `number.baby_highest_room_temperature` | 18 to 30 °C | 22 °C | Upper end of the range. |
+| Lowest humidity | `number.baby_lowest_humidity` | 20 to 50 % | 35 % | Lower end of the range for the humidity hint. |
+| Highest humidity | `number.baby_highest_humidity` | 45 to 80 % | 60 % | Upper end of the range. |
 | Escalate to everyone after | `number.baby_escalate_to_everyone_after` | 60 to 600 s | 180 s | A warning nobody answers is sent to all phones after this long. |
 | Function test reminder | `number.baby_function_test_reminder` | 0 to 90 days | 30 days | After this many days without a passed function test a repair note appears. 0 switches the reminder off. |
 
@@ -107,7 +109,7 @@ The delivery report of the test alert lists which notify services accepted the m
 
 | Name | Entity ID | Meaning |
 |---|---|---|
-| Alert | `event.baby_alert` | Fires when an alert first sends a notification and when it rises to a higher level. The event type is the alert reason: `crying`, `no_breathing`, `airway_risk`, `prone_position`, `hazard`, `camera_view`, `left_bed`, `bed_empty_unseen`, `pet_in_bed`, `climate`, `smoke`, `monitoring_failure`, `internet_down`, `interruption`, `test`. The attribute `level` is `warning` or `critical`; the alert's details are further attributes. |
+| Alert | `event.baby_alert` | Fires when an alert first sends a notification and when it rises to a higher level. The event type is the alert reason: `crying`, `no_breathing`, `airway_risk`, `prone_position`, `hazard`, `camera_view`, `left_bed`, `bed_empty_unseen`, `pet_in_bed`, `climate`, `humidity`, `smoke`, `monitoring_failure`, `internet_down`, `interruption`, `test`. The attribute `level` is `warning` or `critical`; the alert's details are further attributes. |
 
 The event does not fire for hints, for repeats, for the repeat to all phones after 180 seconds, or for alerts that are only recorded. A warning that is held back by snooze fires when it is sent after the quiet time.
 

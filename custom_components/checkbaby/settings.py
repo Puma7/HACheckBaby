@@ -34,6 +34,9 @@ class Settings:
     ai_interval_min: float = 10.0
     temp_min: float = 16.0
     temp_max: float = 22.0
+    # Relative humidity in per cent; outside this range for 10 minutes is a hint.
+    humidity_min: float = 35.0
+    humidity_max: float = 60.0
     snooze_until: float = 0.0
     # Remind of the function test this many days after it last passed; 0 = never.
     function_test_days: float = 30.0

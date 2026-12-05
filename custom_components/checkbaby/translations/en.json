@@ -363,6 +363,7 @@
           "bed_empty_unseen": "Bed empty, nobody seen",
           "pet_in_bed": "Pet in bed",
           "climate": "Room climate",
+          "humidity": "Humidity",
           "smoke": "Smoke or CO",
           "monitoring_failure": "Monitoring failure",
           "internet_down": "No internet",
@@ -481,6 +482,12 @@
       "temp_max": {
         "name": "Highest room temperature"
       },
+      "humidity_min": {
+        "name": "Lowest humidity"
+      },
+      "humidity_max": {
+        "name": "Highest humidity"
+      },
       "escalate_s": {
         "name": "Escalate to everyone after"
       },
@@ -561,6 +568,7 @@
               "bed_empty_unseen": "Bed empty, nobody seen",
               "pet_in_bed": "Pet in bed",
               "climate": "Room climate",
+              "humidity": "Humidity",
               "smoke": "Smoke or CO",
               "monitoring_failure": "Monitoring failure",
               "internet_down": "No internet",

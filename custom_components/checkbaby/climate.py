@@ -29,6 +29,11 @@ def tog_recommendation(temperature: float | None) -> str | None:
     return "tog_0_2"
 
 
+def humidity_outside(humidity: float | None, low: float, high: float) -> bool:
+    """True if the relative humidity is outside the range. Unknown is never outside."""
+    return humidity is not None and not low <= humidity <= high
+
+
 def climate_level(temperature: float | None, temp_min: float, temp_max: float) -> AlertLevel:
     """How far the room is outside the configured range."""
     if temperature is None or temp_min <= temperature <= temp_max:

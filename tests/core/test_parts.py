@@ -16,7 +16,7 @@ from custom_components.checkbaby.ai_schema import (
     Assessment,
     parse_assessment,
 )
-from custom_components.checkbaby.climate import TOG_OPTIONS, climate_level, tog_recommendation
+from custom_components.checkbaby.climate import TOG_OPTIONS, climate_level, humidity_outside, tog_recommendation
 from custom_components.checkbaby.profiles import AgeProfile
 from custom_components.checkbaby.settings import Settings
 from custom_components.checkbaby.signals import Flag, Signals
@@ -407,3 +407,10 @@ def test_sleeping_bag_suggestion(temperature: float | None, expected: str | None
 )  # fmt: skip
 def test_climate_level(temperature: float | None, expected: AlertLevel) -> None:
     assert climate_level(temperature, 16.0, 22.0) is expected
+
+
+@pytest.mark.parametrize(
+    ("humidity", "expected"), [(None, False), (35.0, False), (60.0, False), (34.9, True), (60.1, True)]
+)
+def test_humidity_outside(humidity: float | None, expected: bool) -> None:
+    assert humidity_outside(humidity, 35.0, 60.0) is expected

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberEntityDescription, NumberMode
-from homeassistant.const import EntityCategory, UnitOfTemperature, UnitOfTime
+from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -49,6 +49,14 @@ NUMBERS: tuple[CheckBabyNumberDescription, ...] = (
     CheckBabyNumberDescription(
         key="temp_max", native_min_value=18, native_max_value=30, native_step=0.5,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS, device_class=NumberDeviceClass.TEMPERATURE,
+    ),
+    CheckBabyNumberDescription(
+        key="humidity_min", native_min_value=20, native_max_value=50, native_step=5,
+        native_unit_of_measurement=PERCENTAGE, device_class=NumberDeviceClass.HUMIDITY,
+    ),
+    CheckBabyNumberDescription(
+        key="humidity_max", native_min_value=45, native_max_value=80, native_step=5,
+        native_unit_of_measurement=PERCENTAGE, device_class=NumberDeviceClass.HUMIDITY,
     ),
     CheckBabyNumberDescription(
         key="escalate_s", native_min_value=60, native_max_value=600, native_step=30,
