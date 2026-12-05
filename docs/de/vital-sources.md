@@ -19,8 +19,10 @@ Trage im Schlafplatz unter **Atemraten-Sensor (Radar)** einen Sensor ein. CheckB
 | Zustand der Entität | Bedeutung für CheckBaby |
 |---|---|
 | Eine Zahl ungleich null | Brauchbar, Atembewegung gesehen. Die Zahl wird als „Atemrate (Schätzung)" angezeigt. |
-| Null | Brauchbar, keine Atembewegung gesehen. |
-| `unavailable`, `unknown`, keine Zahl, oder die Entität fehlt | Nicht brauchbar. Die Ausfallüberwachung meldet `vital_sensor`. |
+| Null, während der Präsenzsensor für das Bett (und, falls eingetragen, das Abstandsfenster) gerade „im Bett“ sagt | Brauchbar, keine Atembewegung gesehen. |
+| Null ohne diese Bestätigung | Nicht brauchbar: So meldet der MR60BHA2, dass er niemanden sieht (siehe unten). Die Ausfallüberwachung meldet `vital_sensor`, außer ein Bett-Sensor sagt, dass das Bett leer ist. |
+| Über null, aber unter 5 pro Minute | Nicht brauchbar, wie oben. So langsam atmet niemand im Schlaf; der MR60BHA2 zeigt minutenlang 1,0, wenn er den Brustkorb verloren hat. |
+| `unavailable`, `unknown`, keine Zahl, oder die Entität fehlt | Nicht brauchbar. Die Ausfallüberwachung meldet `vital_sensor`, außer ein Bett-Sensor sagt, dass das Bett leer ist. |
 | Jeder Wert, den der Sensor seit 120 Sekunden nicht erneut gemeldet hat | Nicht brauchbar, wie oben. Ein Sensor, der ausgefallen ist, während er eine Rate anzeigte, sähe sonst aus wie einer, der sie noch misst. |
 
 In die Regel geht nur die Unterscheidung „null oder nicht" ein. Die Rate selbst wird angezeigt und nicht bewertet, weil noch niemand weiß, ob ein für Erwachsene gebautes Modul bei einem Neugeborenen plausible Raten meldet.
@@ -138,18 +140,18 @@ Neugeborene atmen unregelmäßig. Pausen bis etwa zehn Sekunden gehören in den 
 Ein 60-GHz-Radarmodul, als Kit mit einem XIAO ESP32-C6 erhältlich. Mit ESPHome meldet es Atemrate, Herzrate, Abstand und die Zahl der Ziele lokal, ohne Cloud. Eine Beispielkonfiguration liegt in [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml); sie ist ungetestet.
 
 - Trage seine Atemraten-Entität unter „Atemraten-Sensor (Radar)" und seine Herzraten-Entität unter „Herzraten-Sensor (Radar)" ein.
-- Seine Ziel- oder Präsenz-Entität kann als „Präsenzsensor für das Bett" dienen, falls sie sich als verlässlich erweist.
+- Seine Präsenz-Entität („Person Information“) erfasst den ganzen Raum und taugt nicht als „Präsenzsensor für das Bett“. Nimm stattdessen den Abstand (siehe „Das Bett über den Abstand erkennen“).
 - Geplant ist, zunächst nur die robuste Aussage „Ziel vorhanden und Atembewegung gesehen: ja oder nein" zu nutzen, nicht die exakte Rate. So behandelt es die Integration.
 - Vor dem Einsatz am Kind: an einem Erwachsenen gegen eine Smartwatch oder ein Pulsoximeter testen, 20 Sekunden die Luft anhalten und notieren, was der Sensor meldet, und notieren, was er bei leerem Bett meldet.
 
 #### Erste Schritte mit dem Kit
 
-Die Schritte stammen aus der [Anleitung von Seeed](https://wiki.seeedstudio.com/ha_with_mr60bha2/) und sind hier nicht an einem Gerät nachvollzogen.
+Die Schritte stammen aus der [Anleitung von Seeed](https://wiki.seeedstudio.com/ha_with_mr60bha2/). Sie wurden im Dezember 2026 an einem echten Kit nachvollzogen und funktionierten wie beschrieben (Firmware des Kits: ESPHome 2024.12.2, Projekt `seeedstudio.mr60bha2_kit` 2.0; Home Assistant 2026.10.4).
 
 1. Das Kit kommt laut Seeed mit ESPHome-Firmware. Für den Anfang musst du nichts flashen. Strom über USB-C genügt; ein Ladegerät reicht, ein Computer ist nicht nötig.
 2. Das Gerät öffnet ein eigenes WLAN namens `seeedstudio-mr60bha2`. Verbinde ein Handy oder Notebook damit, öffne `192.168.4.1` und trage dein WLAN ein. Der ESP32-C6 funkt nur im 2,4-GHz-Band.
 3. In Home Assistant erscheint es unter Einstellungen → Geräte & Dienste als entdecktes ESPHome-Gerät „Seeed Studio MR60BHA2 Kit …". Übernimm es.
-4. Das Gerät bringt diese Entitäten mit: „Real-time respiratory rate" (Atemrate), „Real-time heart rate" (Herzrate), „Person Information" (Ziel vorhanden), „Distance to detection object", „Target number", dazu einen Helligkeitssensor und eine RGB-LED als Licht. Schalte die LED aus, bevor das Gerät an ein Bett kommt.
+4. Das Gerät bringt diese Entitäten mit: „Real-time respiratory rate" (Atemrate), „Real-time heart rate" (Herzrate), „Person Information" (Ziel vorhanden), „Distance to detection object", „Target Number", dazu einen Helligkeitssensor und eine RGB-LED als Licht. Schalte die LED aus, bevor das Gerät an ein Bett kommt.
 5. Mach den Vortest an einem Erwachsenen (letzter Punkt der Liste oben), bevor du etwas in CheckBaby einträgst.
 6. Trage dann im Schlafplatz „Real-time respiratory rate" unter „Atemraten-Sensor (Radar)" und „Real-time heart rate" unter „Herzraten-Sensor (Radar)" ein. Lass den Schalter „Atembewegungs-Alarm" aus.
 
@@ -160,11 +162,45 @@ Die Beispielkonfiguration [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2
 Aus derselben Anleitung, für Radar-Firmware ab 1.6.12; nichts davon ist hier gemessen:
 
 - Atem- und Herzrate gelten für **eine ruhig liegende Person in 0,5 bis 1,5 m Abstand**, bei fest montiertem Gerät ohne Erschütterung.
-- **Kein Ziel in diesem Bereich: Atem- und Herzrate werden als 0 gemeldet.** Für CheckBaby ist das „keine Atembewegung gesehen", also dasselbe wie bei einem Kind, das sich nicht bewegt.
+- **Kein Ziel in diesem Bereich: Atem- und Herzrate werden als 0 gemeldet.** Für CheckBaby ist das „niemand in Reichweite“, nicht „keine Atembewegung“; siehe den nächsten Abschnitt.
 - **Ziel weiter als 1,5 m entfernt: Die Werte werden nicht mehr aktualisiert und bleiben auf dem letzten Stand.** Ein zu weit montiertes Modul kann also eine Atemrate anzeigen, die es nicht mehr misst. Meldet es den alten Wert dabei weiter, erkennt CheckBaby das nicht; die 120-Sekunden-Grenze greift nur, wenn das Modul verstummt. Bleib deshalb deutlich unter 1,5 m und prüfe den Abstand mit der Entität „Distance to detection object".
 - Ventilator, Klimaanlage oder ein wehender Vorhang können ohne Person eine Herzrate ungleich null erzeugen; die Atemrate bleibt dabei laut Seeed 0.
 - Die Zahl der Ziele nennt Seeed experimentell.
 - Die Firmware des Radarmoduls selbst lässt sich nur über USB im Gehäuse mit einem Programm von Seeed aktualisieren, nicht über ESPHome.
+
+#### Was die ESPHome-Komponente tatsächlich meldet
+
+Laut [Quellcode der ESPHome-Komponente](https://api-docs.esphome.io/seeed__mr60bha2_8cpp_source) (Stand ESPHome 2024.12.2 und 2026.2):
+
+- **Eine Atem- oder Herzrate von 0 wird nie veröffentlicht.** Meldet das Modul selbst 0, verwirft die Komponente den Wert. Hört die Atembewegung vor dem Sensor auf, bleibt in Home Assistant deshalb der letzte Wert stehen und wird nicht neu gemeldet. CheckBaby sieht das erst nach 120 Sekunden als Störung `vital_sensor`, nicht als „keine Atembewegung“.
+- **Eine 0 kommt nur, wenn das Modul niemanden sieht.** Dann setzt die Komponente Atemrate, Herzrate und Abstand auf 0 und „Person Information“ auf aus. CheckBaby wertet eine 0 deshalb nur dann als „keine Atembewegung“, wenn ein anderer Bett-Sensor im selben Moment „im Bett“ sagt; sonst gilt die Quelle als unbrauchbar. Ohne diese Regel hätte ein leerer Raum nach dem Herausheben des Kindes wie ein Atemaussetzer ausgesehen.
+- Das Kit nutzt eine eigene Fassung der Komponente von Seeed ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)). Dass sie sich genauso verhält, ist nicht geprüft. Prüfe es mit dem Vortest: Luft anhalten vor dem Sensor (bleibt der Wert stehen, fällt er auf 0, oder springt er auf 1,0?) und Raum verlassen (kommt eine 0?).
+
+Für den Atembewegungs-Alarm heißt das: Mit diesem Modul löst er bei einem echten Aussetzer nicht als „keine Atembewegung“ aus, sondern höchstens als Störung der Quelle, und die kommt erst nach zwei Minuten. Lass ihn aus.
+
+#### Das Bett über den Abstand erkennen
+
+„Person Information“ sieht den ganzen Raum. Der Abstand zur erkannten Person („Distance to detection object“) sagt dagegen, wo sie ist. Trag ihn im Schlafplatz unter **Abstandssensor (Radar)** ein und stell **Bett ab** und **Bett bis** ein (in Zentimetern, Standard 20 bis 120). Dann gilt:
+
+- Liegt der Abstand 10 Sekunden lang ohne Unterbrechung im Fenster, gilt das Bett als belegt. Direkt nach dem Start zählt der erste Wert im Fenster sofort.
+- Liegt er 60 Sekunden lang ohne Unterbrechung außerhalb, oder meldet das Modul 0 (niemand in Reichweite), gilt das Bett als leer. Die lange Zeit ist Absicht: Ein fälschlich leeres Bett pausiert die Alarme, die das Kind betreffen.
+- Meldet das Modul zwei Minuten lang keinen Abstand, ist das Bett **unbekannt, nie leer**. Ein verstummtes Radar sagt nichts über das Bett.
+- Ist zusätzlich ein Präsenzsensor für das Bett eingetragen, müssen beide „im Bett“ sagen; sagt einer „leer“, gilt das Bett als leer.
+- Solange das Bett als leer gilt, ist ein schweigendes Radar keine Störung. Die Atembewegung bleibt in dieser Zeit „unbekannt“.
+
+So findest du das Fenster: Leg dich (oder eine Puppe mit einer Wärmflasche) ins Bett und lies den Abstand ab, steh dann neben dem Bett und lies ihn wieder ab. Das Fenster gehört zwischen beide Werte, mit etwas Luft. Ob das Modul ein Neugeborenes unter einem Schlafsack überhaupt als Ziel erkennt, ist nicht gemessen. Prüfe nach dem Einrichten ein paar Tage lang, ob „Im Bett“ stimmt, bevor du dich darauf verlässt.
+
+#### Erste Erfahrungen mit einem echten Kit
+
+Ein Kit, ein Erwachsener, ein Tag und eine Nacht im Dezember 2026. Das sind Beobachtungen, keine Messungen gegen eine Referenz:
+
+- Die Entitäts-IDs folgen dem Gerätenamen, zum Beispiel `sensor.seeed_studio_mr60bha2_kit_<id>_real_time_respiratory_rate`, `…_real_time_heart_rate` und `binary_sensor.seeed_studio_mr60bha2_kit_<id>_person_information`. Das Kit nutzt keinen API-Schlüssel zur Verschlüsselung.
+- **Die Herzrate** war der überzeugendste Wert. Sie bleibt manchmal eine Weile auf einem Wert stehen.
+- **Die Atemrate** ist nur mittelmäßig. Schaut die Person nicht zum Sensor, zeigt sie oft **minutenlang 1,0** und springt dann wieder hoch. CheckBaby wertet deshalb eine Rate über 0 und unter 5 pro Minute als „kein Messwert" (die Quelle gilt als unbrauchbar), nicht als Atmung.
+- **Das Modul verstummt, wenn niemand in Reichweite ist.** An einem Tag wurde die Vitalquelle 23-mal als Problem gemeldet, von wenigen Sekunden bis zu einer ganzen Nacht (10 Stunden), jedes Mal, weil die Atemrate zwei Minuten lang nicht gemeldet wurde. Das passt zur Angabe von Seeed, dass die Werte außerhalb der Reichweite nicht mehr aktualisiert werden. Solange niemand am Sensor ist, ist das zu erwarten; am Bett mit einem Kind in Reichweite darf es nicht passieren.
+- **„Person Information" meldete den ganzen Tag „erkannt"**, auch wenn niemand vor dem Gerät saß. Die Präsenz reicht etwa 4 m weit und erfasst den ganzen Raum. Nutze sie nicht als „Präsenzsensor für das Bett", bis eine bessere Quelle gefunden ist, sonst hält CheckBaby das Kind für im Bett.
+- Abstand und Helligkeit wirkten plausibel; „Target Number" stimmte nicht immer (Seeed nennt sie experimentell).
+- Der Atembewegungs-Alarm sollte mit diesem Modul aus bleiben, bis der Test mit angehaltener Luft und leerem Bett am echten Bett gemacht ist.
 
 #### Automations-Vorlagen für das Radar
 
@@ -181,6 +217,8 @@ Drei Vorlagen in [`blueprints/automation/checkbaby/`](../../blueprints/automatio
 Die Vorlage für „keine Atembewegung" folgt denselben Regeln wie die Integration: Stille zählt nur nach einer gemeldeten Rate über 0, nie nach „nicht verfügbar"; der Präsenzsensor muss schon 10 Sekunden vor dem Abfall an gewesen sein; jedes Lebenszeichen, das du einträgst (Kamerabewegung, Weinen, Türkontakt, ein Schalter „bin beim Kind"), sperrt den Alarm, solange es an ist und 10 Sekunden nach seiner letzten Änderung. Ein Radar, das während des Alarms ausfällt, beendet ihn nicht.
 
 Die ersten beiden Vorlagen starten im **Aufzeichnungsmodus**: Sie schreiben ins Logbuch und sagen niemandem Bescheid. Lies das Logbuch mindestens zwei Wochen lang, bevor du die Benachrichtigungen einschaltest. Der Bereich der Atemrate ist kein medizinischer Richtwert; schau dir erst an, welche Raten das Modul bei deinem Kind überhaupt meldet.
+
+„Person Information" erfasst den ganzen Raum (siehe „Erste Erfahrungen mit einem echten Kit" oben): In diesen Vorlagen sagt sie nur, dass jemand in Reichweite ist, nicht, dass das Kind im Bett liegt.
 
 **Ist das Radar schon in einem CheckBaby-Schlafplatz eingetragen, wendet die Integration die Regel selbst an.** Lass dann nicht zusätzlich die Vorlage „keine Atembewegung" benachrichtigen, sonst kommt jeder Alarm doppelt.
 

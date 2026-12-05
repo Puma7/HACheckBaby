@@ -28,6 +28,9 @@
           "humidity_entity": "Luftfeuchte",
           "breath_rate_entity": "Atemraten-Sensor (Radar)",
           "heart_rate_entity": "Herzraten-Sensor (Radar)",
+          "distance_entity": "Abstandssensor (Radar)",
+          "bed_distance_min_cm": "Bett ab (Abstand)",
+          "bed_distance_max_cm": "Bett bis (Abstand)",
           "engine_id": "ID der Vital-Engine",
           "audio_stream_url": "Adresse des Ton-Streams",
           "cry_entity": "Wein-Sensor",
@@ -40,8 +43,11 @@
           "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
           "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
           "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
-          "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars.",
+          "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars. Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
           "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+          "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
+          "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
+          "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
           "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
           "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
           "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
@@ -82,6 +88,7 @@
     "error": {
       "name_required": "Bitte einen Namen eingeben.",
       "no_sound_source": "Bitte eine Frigate-Kamera eintragen oder einen Wein-Sensor wählen: Ohne Tonquelle kann die Überwachung das Kind nicht hören.",
+      "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
       "no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
       "only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.",
       "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
@@ -179,6 +186,9 @@
             "humidity_entity": "Luftfeuchte",
             "breath_rate_entity": "Atemraten-Sensor (Radar)",
             "heart_rate_entity": "Herzraten-Sensor (Radar)",
+            "distance_entity": "Abstandssensor (Radar)",
+            "bed_distance_min_cm": "Bett ab (Abstand)",
+            "bed_distance_max_cm": "Bett bis (Abstand)",
             "engine_id": "ID der Vital-Engine",
             "audio_stream_url": "Adresse des Ton-Streams",
             "cry_entity": "Wein-Sensor",
@@ -191,8 +201,11 @@
             "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
             "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
             "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
-            "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars.",
+            "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars. Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
             "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+            "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
+            "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
+            "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
             "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
             "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
             "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
@@ -213,6 +226,9 @@
             "humidity_entity": "Luftfeuchte",
             "breath_rate_entity": "Atemraten-Sensor (Radar)",
             "heart_rate_entity": "Herzraten-Sensor (Radar)",
+            "distance_entity": "Abstandssensor (Radar)",
+            "bed_distance_min_cm": "Bett ab (Abstand)",
+            "bed_distance_max_cm": "Bett bis (Abstand)",
             "engine_id": "ID der Vital-Engine",
             "audio_stream_url": "Adresse des Ton-Streams",
             "cry_entity": "Wein-Sensor",
@@ -225,8 +241,11 @@
             "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
             "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
             "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
-            "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars.",
+            "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars. Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
             "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+            "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
+            "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
+            "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
             "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
             "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
             "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
@@ -235,7 +254,8 @@
       },
       "error": {
         "name_required": "Bitte einen Namen eingeben.",
-        "no_sound_source": "Bitte eine Frigate-Kamera eintragen oder einen Wein-Sensor wählen: Ohne Tonquelle kann die Überwachung das Kind nicht hören."
+        "no_sound_source": "Bitte eine Frigate-Kamera eintragen oder einen Wein-Sensor wählen: Ohne Tonquelle kann die Überwachung das Kind nicht hören.",
+        "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“."
       },
       "abort": {
         "reconfigure_successful": "Der Schlafplatz wurde geändert."

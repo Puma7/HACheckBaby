@@ -19,8 +19,10 @@ Enter a sensor under **Breathing rate sensor (radar)** in the sleep place. Check
 | State of the entity | Meaning for CheckBaby |
 |---|---|
 | A number other than zero | Usable, breathing movement seen. The number is shown as "Breathing rate (estimate)". |
-| Zero | Usable, no breathing movement seen. |
-| `unavailable`, `unknown`, not a number, or the entity is missing | Not usable. The watchdog reports `vital_sensor`. |
+| Zero, while the presence sensor for the bed (and the distance window, if set) says "in bed" right now | Usable, no breathing movement seen. |
+| Zero without that confirmation | Not usable: this is how the MR60BHA2 reports that it sees nobody (see below). The watchdog reports `vital_sensor`, unless a bed sensor says the bed is empty. |
+| Above zero but below 5 per minute | Not usable, as above. Nobody asleep breathes that slowly; the MR60BHA2 shows 1.0 for minutes when it has lost the chest. |
+| `unavailable`, `unknown`, not a number, or the entity is missing | Not usable. The watchdog reports `vital_sensor`, unless a bed sensor says the bed is empty. |
 | Any value that the sensor has not reported again for 120 seconds | Not usable, as above. A sensor that died while showing a rate would otherwise look like one that still measures it. |
 
 Only the distinction "zero or not" enters the rule. The rate itself is displayed and not judged, because nobody knows yet whether a module built for adults reports plausible rates for a newborn.
@@ -138,18 +140,18 @@ Newborns breathe irregularly. Pauses of up to about ten seconds are part of norm
 A 60 GHz radar module sold as a kit with a XIAO ESP32-C6. With ESPHome it reports breathing rate, heart rate, distance and the number of targets locally, without a cloud. An example configuration is in [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml); it is untested.
 
 - Enter its breathing rate entity under "Breathing rate sensor (radar)" and its heart rate entity under "Heart rate sensor (radar)".
-- Its target or presence entity can serve as "Presence sensor for the bed", if it turns out to be reliable.
+- Its presence entity ("Person Information") covers the whole room and is no "Presence sensor for the bed". Use the distance instead (see "Finding the bed by distance").
 - The plan is to use only the robust statement "target present and breathing movement seen: yes or no" at first, not the exact rate. That is how the integration treats it.
 - Before use with a child: test it on an adult against a smartwatch or pulse oximeter, hold your breath for 20 seconds and note what the sensor reports, and note what it reports for an empty bed.
 
 #### First steps with the kit
 
-These steps come from [Seeed's guide](https://wiki.seeedstudio.com/ha_with_mr60bha2/) and have not been followed on a device here.
+These steps come from [Seeed's guide](https://wiki.seeedstudio.com/ha_with_mr60bha2/). They were followed on a real kit in December 2026 and worked as described (kit firmware: ESPHome 2024.12.2, project `seeedstudio.mr60bha2_kit` 2.0; Home Assistant 2026.10.4).
 
 1. According to Seeed the kit ships with ESPHome firmware. You do not have to flash anything to begin. Power over USB-C is enough; a charger will do, no computer is needed.
 2. The device opens a Wi-Fi network of its own called `seeedstudio-mr60bha2`. Connect a phone or notebook to it, open `192.168.4.1` and enter your Wi-Fi. The ESP32-C6 uses the 2.4 GHz band only.
 3. In Home Assistant it appears under Settings → Devices & services as a discovered ESPHome device "Seeed Studio MR60BHA2 Kit …". Add it.
-4. The device brings these entities: "Real-time respiratory rate", "Real-time heart rate", "Person Information" (target present), "Distance to detection object", "Target number", plus a light sensor and an RGB LED as a light. Switch the LED off before the device goes near a bed.
+4. The device brings these entities: "Real-time respiratory rate", "Real-time heart rate", "Person Information" (target present), "Distance to detection object", "Target Number", plus a light sensor and an RGB LED as a light. Switch the LED off before the device goes near a bed.
 5. Do the test on an adult (last item of the list above) before you enter anything in CheckBaby.
 6. Then enter "Real-time respiratory rate" under "Breathing rate sensor (radar)" and "Real-time heart rate" under "Heart rate sensor (radar)" in the sleep place. Leave the switch "Breathing-movement alert" off.
 
@@ -160,11 +162,45 @@ You need the example configuration [`esphome-mr60bha2.yaml`](../examples/esphome
 From the same guide, for radar firmware 1.6.12 and later; none of it has been measured here:
 
 - Breathing and heart rate apply to **one person lying still at 0.5 to 1.5 m**, with the device mounted firmly and free of vibration.
-- **No target in that range: breathing and heart rate are reported as 0.** For CheckBaby that is "no breathing movement seen", the same as for a child that does not move.
+- **No target in that range: breathing and heart rate are reported as 0.** For CheckBaby that means "nobody in range", not "no breathing movement"; see the next section.
 - **Target further away than 1.5 m: the values stop updating and keep their last state.** A module mounted too far away can therefore show a breathing rate it no longer measures. If it keeps reporting the old value, CheckBaby cannot tell; the 120-second limit only applies when the module falls silent. Stay well below 1.5 m and check the distance with the entity "Distance to detection object".
 - A fan, an air conditioner or a moving curtain can produce a heart rate other than zero with no person present; according to Seeed the breathing rate stays 0.
 - Seeed calls the number of targets experimental.
 - The firmware of the radar module itself can only be updated over USB inside the case with a program from Seeed, not through ESPHome.
+
+#### What the ESPHome component actually reports
+
+According to the [source code of the ESPHome component](https://api-docs.esphome.io/seeed__mr60bha2_8cpp_source) (ESPHome 2024.12.2 and 2026.2):
+
+- **A breathing or heart rate of 0 is never published.** If the module itself reports 0, the component drops the value. If breathing movement in front of the sensor stops, Home Assistant therefore keeps the last value and it is not reported again. CheckBaby sees that only after 120 seconds, as the problem `vital_sensor`, not as "no breathing movement".
+- **A 0 only comes when the module sees nobody.** The component then sets breathing rate, heart rate and distance to 0 and "Person Information" to off. CheckBaby therefore takes a 0 as "no breathing movement" only if another bed sensor says "in bed" at the same moment; otherwise the source counts as unusable. Without this rule an empty room after lifting the child out would have looked like a pause in breathing.
+- The kit uses Seeed's own copy of the component ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)). That it behaves the same is not verified. Check it with the pre-test: hold your breath in front of the sensor (does the value stay, drop to 0, or jump to 1.0?) and leave the room (does a 0 arrive?).
+
+For the breathing-movement alert this means: with this module a real pause does not raise it as "no breathing movement", at most as a problem with the source, and that comes only after two minutes. Leave it off.
+
+#### Finding the bed by distance
+
+"Person Information" sees the whole room. The distance to the detected person ("Distance to detection object") says where that person is. Enter it in the sleep place under **Distance sensor (radar)** and set **Bed from** and **Bed up to** (in centimetres, default 20 to 120). Then:
+
+- If the distance stays inside the window for 10 seconds without a break, the bed counts as occupied. Right after start the first value inside the window counts at once.
+- If it stays outside for 60 seconds without a break, or the module reports 0 (nobody in range), the bed counts as empty. The long time is on purpose: a bed wrongly taken as empty pauses the alerts about the child.
+- If the module reports no distance for two minutes, the bed is **unknown, never empty**. A silent radar says nothing about the bed.
+- If a presence sensor for the bed is set as well, both must say "in bed"; if one says "empty", the bed counts as empty.
+- While the bed counts as empty, a silent radar is not a problem. Breathing movement stays "unknown" during that time.
+
+How to find the window: lie in the bed (or put a doll with a hot-water bottle there) and read the distance, then stand next to the bed and read it again. The window belongs between the two, with some room. Whether the module detects a newborn under a sleeping bag as a target at all has not been measured. After setting it up, check for a few days that "In bed" is right before you rely on it.
+
+#### First experience with a real kit
+
+One kit, one adult, one day and night, December 2026. These are observations, not measurements against a reference:
+
+- The entity IDs follow the device name, for example `sensor.seeed_studio_mr60bha2_kit_<id>_real_time_respiratory_rate`, `…_real_time_heart_rate` and `binary_sensor.seeed_studio_mr60bha2_kit_<id>_person_information`. The kit uses no API encryption key.
+- **Heart rate** was the most convincing value. It sometimes stays on one value for a while.
+- **Breathing rate** is only fair. When the person does not face the sensor it often shows **1.0 for minutes** and then jumps back up. CheckBaby therefore treats a rate above 0 and below 5 per minute as "no reading" (the source counts as unusable), not as breathing.
+- **The module falls silent when nobody is in range.** Over one day the vital source was reported as a problem 23 times, from a few seconds up to a whole night (10 hours), each time because the breathing rate had not been reported for two minutes. This matches Seeed's statement that the values stop updating out of range. It is expected while nobody is at the sensor; at a bed with a child in range it must not happen.
+- **"Person Information" showed "detected" all day**, also while nobody sat in front of the device. Presence reaches about 4 m and covers the whole room. Do not use it as "Presence sensor for the bed" until a better source is found, because CheckBaby would then believe that the child is in bed.
+- Distance and light level looked plausible; "Target Number" was not always right (Seeed calls it experimental).
+- The breathing-movement alert should stay off with this module until the test with held breath and the empty bed has been done at the real bed.
 
 #### Blueprints for the radar
 
@@ -181,6 +217,8 @@ Three blueprints in [`blueprints/automation/checkbaby/`](../../blueprints/automa
 The "no breathing movement" blueprint follows the same rules as the integration: silence only counts after a reported rate above 0, never after "unavailable"; the presence sensor must have been on 10 seconds before the drop; every sign of life you add (camera motion, crying, a door contact, an "I am with the child" switch) blocks the alarm while it is on and for 10 seconds after it last changed. A radar that drops out during the alarm does not end it.
 
 The first two start in **record-only mode**: they write to the logbook and tell nobody. Read the logbook for at least two weeks before you switch notifications on. The breathing-rate range is not a medical reference; look at which rates the module reports for your child at all first.
+
+"Person Information" covers the whole room (see "First experience with a real kit" above): in these blueprints it only says that someone is in range, not that the child is in bed.
 
 **If the radar is already entered in a CheckBaby sleep place, the integration applies the rule itself.** Do not let the "no breathing movement" blueprint notify you as well, or every alarm arrives twice.
 

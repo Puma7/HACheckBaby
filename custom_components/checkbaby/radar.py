@@ -1,0 +1,92 @@
+"""What the readings of a vital radar such as the Seeed MR60BHA2 mean. Pure, no Home Assistant imports.
+
+What the ESPHome component of the MR60BHA2 does (seeed_mr60bha2.cpp, 2024.12
+and later):
+
+- A breathing or heart rate whose raw value is 0 is never published. When the
+  module stops seeing breathing, the last value simply stays and is not
+  reported again; the coordinator's age limit turns that into "no reading".
+- When the module sees nobody at all, newer versions publish 0 for the
+  breathing rate, the heart rate and the distance. A 0 therefore means "nobody
+  in range", not "no breathing".
+- Its presence ("Person Information") covers about 4 m, the whole room. The
+  distance to the target is the only reading that says where that person is.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# A rate below this is not a measurement: nobody asleep breathes that slowly.
+# The MR60BHA2 shows 1.0 for minutes when it has lost the chest.
+MIN_BREATH_RATE = 5.0
+# How long the distance must stay inside the bed window before it counts as "in bed".
+ENTER_S = 10.0
+# How long it must stay outside before the bed counts as empty. Longer than
+# ENTER_S on purpose: wrongly calling the bed empty pauses child alerts.
+LEAVE_S = 60.0
+
+
+def breathing_rate(rate: float | None, *, someone_in_bed: bool) -> float | None:
+    """Return the rate if it is a usable reading, else None.
+
+    A rate of 0 only counts as "no breathing movement" if another source says,
+    right now, that someone is in the bed. Without that it is what the module
+    reports when it sees nobody, and an empty bed must never look like a child
+    that stopped breathing.
+    """
+    if rate is None or rate < 0:
+        return None
+    if rate == 0:
+        return 0.0 if someone_in_bed else None
+    if rate < MIN_BREATH_RATE:
+        return None
+    return rate
+
+
+def in_window(distance_cm: float | None, low_cm: float, high_cm: float) -> bool | None:
+    """True if the distance lies inside the bed window, None without a reading."""
+    if distance_cm is None:
+        return None
+    # 0 is what the module reports when it sees nobody.
+    return distance_cm > 0 and low_cm <= distance_cm <= high_cm
+
+
+@dataclass
+class BedWindow:
+    """Bed presence from the distance a radar reports, with a delay each way.
+
+    Without a fresh reading the answer is None: a radar that fell silent says
+    nothing about the bed, and must not make it look empty.
+    """
+
+    low_cm: float
+    high_cm: float
+    in_bed: bool | None = None
+    _candidate: bool | None = None
+    _candidate_since: float | None = None
+
+    def update(self, distance_cm: float | None, now: float) -> bool | None:
+        """Feed the current distance and return whether someone is in bed."""
+        raw = in_window(distance_cm, self.low_cm, self.high_cm)
+        if raw is None:
+            self._candidate = None
+            self._candidate_since = None
+            return None
+        if raw is self.in_bed:
+            self._candidate = None
+            self._candidate_since = None
+            return raw
+        if raw is not self._candidate:
+            self._candidate = raw
+            self._candidate_since = now
+        held = now - (self._candidate_since if self._candidate_since is not None else now)
+        needed = ENTER_S if raw else LEAVE_S
+        if self.in_bed is None and raw:
+            # Someone in bed right after start counts at once; an empty bed has to wait like any other.
+            needed = 0.0
+        if held >= needed:
+            self.in_bed = raw
+            self._candidate = None
+            self._candidate_since = None
+        return self.in_bed

@@ -28,6 +28,9 @@
           "humidity_entity": "Room humidity",
           "breath_rate_entity": "Breathing rate sensor (radar)",
           "heart_rate_entity": "Heart rate sensor (radar)",
+          "distance_entity": "Distance sensor (radar)",
+          "bed_distance_min_cm": "Bed from (distance)",
+          "bed_distance_max_cm": "Bed up to (distance)",
           "engine_id": "Vital engine ID",
           "audio_stream_url": "Audio stream address",
           "cry_entity": "Crying sensor",
@@ -40,8 +43,11 @@
           "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
           "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
           "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
-          "presence_entity": "On while the child is in bed, for example a zone of a presence radar.",
+          "presence_entity": "On while the child is in bed, for example a zone of a presence radar. Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
           "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+          "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
+          "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
+          "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
           "engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
           "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
           "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
@@ -82,6 +88,7 @@
     "error": {
       "name_required": "Enter a name.",
       "no_sound_source": "Enter a Frigate camera or choose a crying sensor: without a sound source the monitor cannot hear the child.",
+      "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
       "no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
       "only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.",
       "ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
@@ -179,6 +186,9 @@
             "humidity_entity": "Room humidity",
             "breath_rate_entity": "Breathing rate sensor (radar)",
             "heart_rate_entity": "Heart rate sensor (radar)",
+            "distance_entity": "Distance sensor (radar)",
+            "bed_distance_min_cm": "Bed from (distance)",
+            "bed_distance_max_cm": "Bed up to (distance)",
             "engine_id": "Vital engine ID",
             "audio_stream_url": "Audio stream address",
             "cry_entity": "Crying sensor",
@@ -191,8 +201,11 @@
             "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
             "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
             "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
-            "presence_entity": "On while the child is in bed, for example a zone of a presence radar.",
+            "presence_entity": "On while the child is in bed, for example a zone of a presence radar. Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
             "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+            "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
+            "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
+            "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
             "engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
             "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
             "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
@@ -213,6 +226,9 @@
             "humidity_entity": "Room humidity",
             "breath_rate_entity": "Breathing rate sensor (radar)",
             "heart_rate_entity": "Heart rate sensor (radar)",
+            "distance_entity": "Distance sensor (radar)",
+            "bed_distance_min_cm": "Bed from (distance)",
+            "bed_distance_max_cm": "Bed up to (distance)",
             "engine_id": "Vital engine ID",
             "audio_stream_url": "Audio stream address",
             "cry_entity": "Crying sensor",
@@ -225,8 +241,11 @@
             "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
             "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
             "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
-            "presence_entity": "On while the child is in bed, for example a zone of a presence radar.",
+            "presence_entity": "On while the child is in bed, for example a zone of a presence radar. Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
             "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+            "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
+            "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
+            "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
             "engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
             "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
             "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
@@ -235,7 +254,8 @@
       },
       "error": {
         "name_required": "Enter a name.",
-        "no_sound_source": "Enter a Frigate camera or choose a crying sensor: without a sound source the monitor cannot hear the child."
+        "no_sound_source": "Enter a Frigate camera or choose a crying sensor: without a sound source the monitor cannot hear the child.",
+        "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\"."
       },
       "abort": {
         "reconfigure_successful": "The sleep place was updated."

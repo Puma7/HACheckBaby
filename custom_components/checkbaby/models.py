@@ -11,10 +11,13 @@ from homeassistant.config_entries import ConfigEntry
 
 from .const import (
     CONF_AUDIO_URL,
+    CONF_BED_DISTANCE_MAX,
+    CONF_BED_DISTANCE_MIN,
     CONF_BED_ZONE,
     CONF_BREATH_RATE_ENTITY,
     CONF_CAMERA_ENTITY,
     CONF_CRY_ENTITY,
+    CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
     CONF_ENGINE_ID,
     CONF_FRIGATE_CAMERA,
@@ -25,10 +28,19 @@ from .const import (
     CONF_PERSON_IS_CAREGIVER,
     CONF_PRESENCE_ENTITY,
     CONF_TEMPERATURE_ENTITY,
+    DEFAULT_BED_DISTANCE_MAX,
+    DEFAULT_BED_DISTANCE_MIN,
 )
 
 if TYPE_CHECKING:
     from .coordinator import CheckBabyCoordinator
+
+
+def _float(data: Mapping[str, Any], key: str, default: float) -> float:
+    try:
+        return float(data.get(key, default))
+    except (TypeError, ValueError):
+        return default
 
 
 def _text(data: Mapping[str, Any], key: str) -> str | None:
@@ -60,6 +72,9 @@ class SleepPlace:
     cry_entity: str | None = None
     motion_entity: str | None = None
     level_entity: str | None = None
+    distance_entity: str | None = None
+    bed_distance_min_cm: float = DEFAULT_BED_DISTANCE_MIN
+    bed_distance_max_cm: float = DEFAULT_BED_DISTANCE_MAX
 
     @classmethod
     def from_data(cls, place_id: str, name: str, data: Mapping[str, Any]) -> SleepPlace:
@@ -82,6 +97,9 @@ class SleepPlace:
             cry_entity=_text(data, CONF_CRY_ENTITY),
             motion_entity=_text(data, CONF_MOTION_ENTITY),
             level_entity=_text(data, CONF_LEVEL_ENTITY),
+            distance_entity=_text(data, CONF_DISTANCE_ENTITY),
+            bed_distance_min_cm=_float(data, CONF_BED_DISTANCE_MIN, DEFAULT_BED_DISTANCE_MIN),
+            bed_distance_max_cm=_float(data, CONF_BED_DISTANCE_MAX, DEFAULT_BED_DISTANCE_MAX),
         )
 
 

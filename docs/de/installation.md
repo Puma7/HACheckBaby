@@ -71,6 +71,7 @@ Pflicht sind nur der Name und eine Tonquelle (der Name der Frigate-Kamera oder e
 | Präsenzsensor für das Bett | Ein Binärsensor, der an ist, solange das Kind im Bett liegt. |
 | Raumtemperatur, Luftfeuchte | Werden am Gerät angezeigt; die Temperatur wird zusätzlich gegen den Bereich geprüft, den du einstellst. Der Sensor darf Grad Celsius oder Fahrenheit melden; Fahrenheit wird vor dem Vergleich umgerechnet. |
 | Atemraten-Sensor (Radar), Herzraten-Sensor (Radar), ID der Vital-Engine | Für den Atembewegungs-Hinweis, siehe [Vitalquellen](vital-sources.md). |
+| Abstandssensor (Radar), Bett ab, Bett bis | Erkennt das Bett über den Abstand, den ein Radar wie der MR60BHA2 meldet, siehe [Das Bett über den Abstand erkennen](vital-sources.md#das-bett-über-den-abstand-erkennen). |
 | Adresse des Ton-Streams | Wird von der Ton-Weiterleitung auf einem Lautsprecher abgespielt, zum Beispiel ein Ton-Stream aus go2rtc. |
 | Wein-Sensor, Bewegungssensor, Geräuschpegel-Sensor | Die Alternative zu Frigate. Sie werden ignoriert, solange der Name einer Frigate-Kamera eingetragen ist. |
 

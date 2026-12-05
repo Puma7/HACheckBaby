@@ -71,6 +71,7 @@ Only the name and a sound source (the Frigate camera name, or a crying sensor) a
 | Presence sensor for the bed | A binary sensor that is on while the child is in bed. |
 | Room temperature, Room humidity | Shown on the device; the temperature is also checked against the range you set. The sensor may report degrees Celsius or Fahrenheit; Fahrenheit is converted before the comparison. |
 | Breathing rate sensor (radar), Heart rate sensor (radar), Vital engine ID | For the breathing-movement hint, see [Vital sources](vital-sources.md). |
+| Distance sensor (radar), Bed from, Bed up to | Finds the bed by the distance a radar such as the MR60BHA2 reports, see [Finding the bed by distance](vital-sources.md#finding-the-bed-by-distance). |
 | Audio stream address | Played on a speaker by the audio relay, for example an audio stream from go2rtc. |
 | Crying sensor, Motion sensor, Sound level sensor | The alternative to Frigate. They are ignored while a Frigate camera name is set. |
 

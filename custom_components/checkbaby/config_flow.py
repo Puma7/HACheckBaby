@@ -37,6 +37,8 @@ from .const import (
     CONF_AI_ENTITIES,
     CONF_AUDIO_URL,
     CONF_BABYSITTER_SERVICE,
+    CONF_BED_DISTANCE_MAX,
+    CONF_BED_DISTANCE_MIN,
     CONF_BED_ZONE,
     CONF_BIRTH_DATE,
     CONF_BREATH_RATE_ENTITY,
@@ -44,6 +46,7 @@ from .const import (
     CONF_CHILD_NAME,
     CONF_CRY_ENTITY,
     CONF_DASHBOARD_PATH,
+    CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
     CONF_ENGINE_ID,
     CONF_FRIGATE_CAMERA,
@@ -63,6 +66,8 @@ from .const import (
     CONF_TOPIC_PREFIX,
     CONF_VOX_PLAYER,
     DEFAULT_AI_BUDGET,
+    DEFAULT_BED_DISTANCE_MAX,
+    DEFAULT_BED_DISTANCE_MIN,
     DEFAULT_DASHBOARD_PATH,
     DEFAULT_TOPIC_PREFIX,
     DOMAIN,
@@ -77,6 +82,12 @@ def _entity(domain: str | list[str], *, multiple: bool = False, device_class: st
     if device_class is not None:
         config["device_class"] = device_class
     return EntitySelector(config)
+
+
+def _centimetres() -> Any:
+    return NumberSelector(
+        NumberSelectorConfig(min=0, max=400, step=5, unit_of_measurement="cm", mode=NumberSelectorMode.BOX)
+    )
 
 
 USER_SCHEMA = vol.Schema(
@@ -99,6 +110,9 @@ PLACE_SCHEMA = vol.Schema(
         vol.Optional(CONF_HUMIDITY_ENTITY): _entity("sensor", device_class="humidity"),
         vol.Optional(CONF_BREATH_RATE_ENTITY): _entity("sensor"),
         vol.Optional(CONF_HEART_RATE_ENTITY): _entity("sensor"),
+        vol.Optional(CONF_DISTANCE_ENTITY): _entity("sensor"),
+        vol.Optional(CONF_BED_DISTANCE_MIN, default=DEFAULT_BED_DISTANCE_MIN): _centimetres(),
+        vol.Optional(CONF_BED_DISTANCE_MAX, default=DEFAULT_BED_DISTANCE_MAX): _centimetres(),
         vol.Optional(CONF_ENGINE_ID): TextSelector(),
         vol.Optional(CONF_AUDIO_URL): TextSelector(),
         vol.Optional(CONF_CRY_ENTITY): _entity("binary_sensor"),
@@ -203,6 +217,10 @@ def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str
     if not data.get(CONF_FRIGATE_CAMERA) and not data.get(CONF_CRY_ENTITY):
         # Without a sound source the monitor could never hear the child.
         errors["base"] = "no_sound_source"
+    elif data.get(CONF_DISTANCE_ENTITY) and float(data.get(CONF_BED_DISTANCE_MIN, DEFAULT_BED_DISTANCE_MIN)) >= float(
+        data.get(CONF_BED_DISTANCE_MAX, DEFAULT_BED_DISTANCE_MAX)
+    ):
+        errors[CONF_BED_DISTANCE_MAX] = "bad_distance_window"
     return data, errors
 
 
