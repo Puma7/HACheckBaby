@@ -97,6 +97,7 @@
       "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
       "states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".",
       "states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.",
+      "caregiver_needs_sensor": "States for \"adult at the bed\" need a sensor with its own states as presence sensor, not a binary sensor.",
       "no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
       "only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.",
       "ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
@@ -277,7 +278,8 @@
         "no_sound_source": "Enter a Frigate camera or choose a crying sensor: without a sound source the monitor cannot hear the child.",
         "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
         "states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".",
-        "states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once."
+        "states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.",
+        "caregiver_needs_sensor": "States for \"adult at the bed\" need a sensor with its own states as presence sensor, not a binary sensor."
       },
       "abort": {
         "reconfigure_successful": "The sleep place was updated."
