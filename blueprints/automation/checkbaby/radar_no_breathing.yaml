@@ -147,7 +147,9 @@ blueprint:
               unit_of_measurement: s
         max_repeats:
           name: Notifications at most
-          description: How many notifications one alarm sends at most.
+          description: >-
+            How many notifications one alarm sends at most. After that it
+            stays quiet but still clears the notification when the alarm ends.
           default: 20
           selector:
             number:
@@ -301,8 +303,9 @@ actions:
     else:
       - repeat:
           sequence:
+            # Notifications stop after the cap, the wait for the end does not.
             - repeat:
-                for_each: "{{ targets }}"
+                for_each: "{{ targets if repeat.index <= max_repeats else [] }}"
                 sequence:
                   - action: >-
                       {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
@@ -333,12 +336,8 @@ actions:
                 seconds: "{{ repeat_interval }}"
               continue_on_timeout: true
           until:
-            - condition: or
-              conditions:
-                - condition: template
-                  value_template: *resolved
-                - condition: template
-                  value_template: "{{ repeat.index >= max_repeats }}"
+            - condition: template
+              value_template: *resolved
       # The alarm ended: take it off the phones and say why.
       - if:
           - condition: template

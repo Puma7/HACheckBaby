@@ -16,7 +16,7 @@ from typing import Any
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import automation
 from homeassistant.components.blueprint import BLUEPRINT_SCHEMA
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from homeassistant.util.yaml import load_yaml
@@ -302,12 +302,27 @@ async def test_missing_at_start(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
 ) -> None:
     """A radar that is already silent when Home Assistant starts is reported too."""
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(RATE, "unavailable")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await hass.async_start()
+    await advance(hass, freezer, 100)
+    assert alarms(calls["push"]) == []
+    await advance(hass, freezer, 30)
+    assert len(alarms(calls["push"])) == 1
+
+
+async def test_missing_after_reload(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Reloading automations while the radar is silent reports it too."""
     hass.states.async_set(RATE, "unavailable")
     await use(hass, "radar_reading_check.yaml", READING)
     await advance(hass, freezer, 200)
-    hass.bus.async_fire("homeassistant_start")
+    assert alarms(calls["push"]) == []
+    hass.bus.async_fire("automation_reloaded")
     await advance(hass, freezer, 130)
-    assert len(alarms(calls["push"])) >= 1
+    assert len(alarms(calls["push"])) == 1
 
 
 PRESENCE_INPUTS = {
@@ -343,3 +358,65 @@ async def test_presence_debounced(
     await advance(hass, freezer, 32)
     assert calls["push"][-1].data["message"] == "Radar: das Bett ist leer."
     assert len(calls["siren"]) == 1
+
+
+async def test_no_breathing_cleared_after_repeat_cap(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """After the last notification the run still waits, and clears the alarm when it ends."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "max_repeats": 2})
+    await breathe(hass, freezer, 30)
+    hass.states.async_set(RATE, "0")
+    await advance(hass, freezer, 22 + 30 * 5)
+    assert len(alarms(calls["push"])) == 2
+    hass.states.async_set(PRESENCE, "off")
+    await advance(hass, freezer, 2)
+    assert len(clears(calls["push"])) == 1
+
+
+async def test_range_not_ended_by_lost_reading(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A radar that drops out during a range hint does not report the rate back in range."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 70, rate="75")
+    assert len(alarms(calls["push"])) == 1
+    hass.states.async_set(RATE, "unavailable")
+    await advance(hass, freezer, 60)
+    assert clears(calls["push"]) == []
+    await breathe(hass, freezer, 4, rate="40")
+    assert len(clears(calls["push"])) >= 1
+
+
+async def test_missing_while_flapping_between_invalid_states(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Flipping between unknown and unavailable does not restart the count."""
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 4)
+    for state in ["unavailable", "unknown"] * 3:
+        hass.states.async_set(RATE, state)
+        await advance(hass, freezer, 30)
+    assert len(alarms(calls["push"])) == 1
+
+
+async def test_missing_reported_when_enabled(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A radar that failed while the enable switch was off is reported once it turns on."""
+    hass.states.async_set("input_boolean.baby_monitor", "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", {**READING, "enable_entity": "input_boolean.baby_monitor"})
+    await breathe(hass, freezer, 4)
+    hass.states.async_set(RATE, "unavailable")
+    await advance(hass, freezer, 200)
+    assert alarms(calls["push"]) == []
+    hass.states.async_set("input_boolean.baby_monitor", "on")
+    await advance(hass, freezer, 2)
+    assert len(alarms(calls["push"])) == 1
+    assert "ohne Messwert" in alarms(calls["push"])[0].data["title"]

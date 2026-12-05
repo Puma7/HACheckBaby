@@ -19,17 +19,21 @@ blueprint:
     Two hints about a radar sensor such as the Seeed MR60BHA2:
 
 
-    - **No reading:** the breathing rate is unavailable, unknown or not a
-    number, or the sensor has not reported a value, for the time you set. A
-    sensor that has gone silent is never "all fine". Checked on every change
-    and once a minute.
+    - **No reading:** the breathing rate has not been a number for the time
+    you set (flipping between "unknown" and "unavailable" does not restart
+    the count), or the sensor has not reported its value again for that long.
+    A sensor that has gone silent is never "all fine". Also checked when Home
+    Assistant starts, when automations are reloaded and when the enable
+    switch turns on.
 
     - **Outside your range:** the estimated rate is above 0 but outside the
     range you set, without a break, for the time you set. A rate of 0 is not
     handled here; use the blueprint "radar shows no breathing movement".
 
 
-    Each hint is sent once and taken off the phone when it ends. Short
+    Each hint is sent once and taken off the phone when it ends. A range hint
+    only ends with a reading inside the range or an empty bed, never because
+    the radar stopped giving a value. Short
     excursions do not count: the rate must stay outside the range for the whole
     time, and a new hint for the same cause needs it to come back inside first.
 
@@ -178,46 +182,69 @@ trigger_variables:
   missing_s: !input missing_time
   low: !input low
   high: !input high
+  enable_entity: !input enable_entity
 
 triggers:
+  # No number at all. The template stays true while the state flips between
+  # "unknown" and "unavailable", so the time counts from the last number.
   - trigger: template
     id: missing
-    value_template: &missing >-
+    value_template: "{{ not is_number(states(rate_entity)) }}"
+    for:
+      seconds: !input missing_time
+  # A number that has not been reported again for too long.
+  - trigger: template
+    id: missing
+    value_template: &stale >-
       {% set s = states[rate_entity] %}
-      {{ s is none
-         or (now() - s.last_reported).total_seconds() > missing_s
-         or (not is_number(s.state) and (now() - s.last_changed).total_seconds() > missing_s) }}
+      {{ s is not none and is_number(s.state)
+         and (now() - s.last_reported).total_seconds() > missing_s }}
   - trigger: template
     id: range
-    value_template: &outside >-
+    value_template: >-
       {% set r = states(rate_entity) %}
       {{ is_number(r) and r | float > 0 and (r | float < low or r | float > high) }}
     for:
       seconds: !input range_time
   # A template trigger fires only when it turns true. A sensor that is already
-  # silent when Home Assistant starts is caught here.
+  # silent when Home Assistant starts or automations are reloaded, or a fault
+  # that began while the enable switch was off, is caught by these.
   - trigger: homeassistant
     event: start
     id: start
+  - trigger: event
+    event_type: automation_reloaded
+    id: start
+  - trigger: template
+    id: enabled
+    value_template: "{{ enable_entity != '' and is_state(enable_entity, 'on') }}"
 
 variables:
   presence_entity: !input presence
-  enable_entity: !input enable_entity
   range_enabled: !input range_enabled
   record_only: !input record_only
   targets: !input notify_targets
   language: !input language
   child: !input child_name
-  kind: "{{ 'range' if trigger.id == 'range' else 'missing' }}"
+  in_bed: "{{ presence_entity == '' or is_state(presence_entity, 'on') }}"
+  outside_now: >-
+    {% set r = states(rate_entity) %}
+    {{ is_number(r) and r | float > 0 and (r | float < low or r | float > high) }}
+  missing_now: >-
+    {% set s = states[rate_entity] %}
+    {{ s is none or not is_number(s.state)
+       or (now() - s.last_reported).total_seconds() > missing_s }}
+  kind: >-
+    {% if trigger.id == 'range' %}{{ 'range' }}{% elif trigger.id != 'enabled' %}{{ 'missing' }}{% elif missing_now %}{{ 'missing' }}{% elif outside_now %}{{ 'range' }}{% else %}{{ 'none' }}{% endif %}
   tag: "checkbaby_radar_{{ kind }}_{{ this.entity_id | replace('automation.', '') }}"
 
 conditions:
   - condition: template
     value_template: "{{ enable_entity == '' or is_state(enable_entity, 'on') }}"
   - condition: template
-    value_template: >-
-      {{ trigger.id != 'range'
-         or (range_enabled and (presence_entity == '' or is_state(presence_entity, 'on'))) }}
+    value_template: "{{ kind != 'none' }}"
+  - condition: template
+    value_template: "{{ kind != 'range' or (range_enabled and in_bed) }}"
 
 actions:
   - if:
@@ -228,7 +255,10 @@ actions:
       - delay:
           seconds: "{{ missing_s }}"
       - condition: template
-        value_template: *missing
+        value_template: >-
+          {% set s = states[rate_entity] %}
+          {{ s is none or not is_number(s.state)
+             or (now() - s.last_reported).total_seconds() > missing_s }}
   - variables:
       rate: "{{ states(rate_entity) }}"
       title: >-
@@ -262,9 +292,16 @@ actions:
                   channel: CheckBaby
                   push:
                     interruption-level: time-sensitive
-  # Wait until the cause has ended, then take the hint off the phones.
+  # Wait until the cause has ended, then take the hint off the phones. A
+  # reading that becomes unusable never ends a range hint: only a number
+  # inside the range does, or an empty bed.
   - wait_template: >-
-      {% if kind == 'missing' %}{% set s = states[rate_entity] %}{{ s is not none and is_number(s.state) and (now() - s.last_reported).total_seconds() <= missing_s }}{% else %}{% set r = states(rate_entity) %}{{ not (is_number(r) and r | float > 0 and (r | float < low or r | float > high)) }}{% endif %}
+      {% set s = states[rate_entity] %}
+      {% set fresh = s is not none and is_number(s.state)
+                     and (now() - s.last_reported).total_seconds() <= missing_s %}
+      {% if kind == 'missing' %}{{ fresh }}
+      {% else %}{{ (fresh and s.state | float >= low and s.state | float <= high)
+                   or (presence_entity != '' and is_state(presence_entity, 'off')) }}{% endif %}
     timeout: "12:00:00"
     continue_on_timeout: false
   - action: logbook.log
@@ -272,7 +309,8 @@ actions:
       name: "CheckBaby radar"
       entity_id: "{{ rate_entity }}"
       message: >-
-        {% if language == 'de' %}{{ 'Radar misst wieder' if kind == 'missing' else 'Atemrate (Schätzung) wieder im Bereich' }}{% else %}{{ 'radar measures again' if kind == 'missing' else 'breathing rate (estimate) back in range' }}{% endif %}
+        {% set empty = kind == 'range' and presence_entity != '' and is_state(presence_entity, 'off') %}
+        {% if language == 'de' %}{{ 'Radar misst wieder' if kind == 'missing' else ('Bett leer, Hinweis beendet' if empty else 'Atemrate (Schätzung) wieder im Bereich') }}{% else %}{{ 'radar measures again' if kind == 'missing' else ('bed empty, hint ended' if empty else 'breathing rate (estimate) back in range') }}{% endif %}
   - if:
       - condition: template
         value_template: "{{ not record_only }}"
