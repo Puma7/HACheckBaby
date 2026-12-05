@@ -23,13 +23,18 @@
 # IDs on an English Home Assistant; check the real IDs in Home Assistant):
 #   sensor.bed_radar_breathing_rate        -> Breathing rate sensor (radar)
 #   sensor.bed_radar_heart_rate            -> Heart rate sensor (radar)
-#   binary_sensor.bed_radar_target_present -> Presence sensor for the bed
-#                                             (only if it proves reliable)
-#   sensor.bed_radar_distance, sensor.bed_radar_targets: for your own checks
+#   sensor.bed_radar_distance              -> Distance sensor (radar), with
+#                                             "Bed from" and "Bed up to"
+#   binary_sensor.bed_radar_target_present: covers the whole room, not a
+#                                             presence sensor for the bed
+#   sensor.bed_radar_targets: for your own checks
 #
-# How CheckBaby reads the breathing rate: a number other than zero means
-# "breathing movement seen", zero means "none seen", and "unknown" or
-# "unavailable" means "not usable" (reported as the problem "vital_sensor").
+# How CheckBaby reads the breathing rate: 5 or more per minute means
+# "breathing movement seen". This component publishes 0 only when it sees
+# nobody, so 0 counts as "none seen" only while a bed sensor says "in bed";
+# otherwise, like "unknown", "unavailable" or a rate below 5, it means "not
+# usable" (reported as the problem "vital_sensor"). See "What the ESPHome
+# component actually reports" in docs/en/vital-sources.md.
 #
 # Secrets: put wifi_ssid, wifi_password, api_encryption_key and ota_password
 # into the secrets.yaml of ESPHome. Never commit them.

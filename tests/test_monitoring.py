@@ -22,10 +22,13 @@ from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 from custom_components.checkbaby.coordinator import CheckBabyCoordinator
 from custom_components.checkbaby.const import (
     CONF_AUDIO_URL,
+    CONF_BED_DISTANCE_MAX,
+    CONF_BED_DISTANCE_MIN,
     CONF_BED_ZONE,
     CONF_BREATH_RATE_ENTITY,
     CONF_CAMERA_ENTITY,
     CONF_CRY_ENTITY,
+    CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
     CONF_ENGINE_ID,
     CONF_FRIGATE_CAMERA,
@@ -946,3 +949,91 @@ async def test_heart_rate_follows_the_radar_and_expires(
     # Out of range the radar keeps its last value but stops reporting it.
     await _sound(hass, freezer, 124)
     assert state_of(hass, entry, "sensor", "heart_rate") == "unknown"
+
+
+async def test_radar_rate_of_zero_means_nobody_in_range(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """The MR60BHA2 publishes 0 only when it sees nobody; without a bed source that is no reading, not apnoea."""
+    entry = make_entry(place={CONF_FRIGATE_CAMERA: CAMERA, CONF_BREATH_RATE_ENTITY: "sensor.radar_breath"})
+    hass.states.async_set("sensor.radar_breath", "42")
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "breathing_alert")
+    await _sound(hass, freezer, 20)
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
+
+    # The child is lifted out and the room is empty.
+    hass.states.async_set("sensor.radar_breath", "0.0")
+    await _sound(hass, freezer, 60)
+
+    monitor = entry.runtime_data.coordinator.monitor
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
+    assert state_of(hass, entry, "sensor", "alert_reason") != "no_breathing"
+    assert not any(alert.kind.value == "no_breathing" for alert in monitor.alerts.active.values())
+    # Without anything that says the bed is empty, a radar that sees nobody is still a problem.
+    assert monitor.problems == ["vital_sensor"]
+
+
+async def test_radar_distance_window_is_the_bed(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_BREATH_RATE_ENTITY: "sensor.radar_breath",
+            CONF_DISTANCE_ENTITY: "sensor.radar_distance",
+            CONF_BED_DISTANCE_MIN: 30,
+            CONF_BED_DISTANCE_MAX: 90,
+        }
+    )
+    hass.states.async_set("sensor.radar_breath", "40")
+    hass.states.async_set("sensor.radar_distance", "0.6", {"unit_of_measurement": "m"})
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "breathing_alert")
+    await _sound(hass, freezer, 20)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+
+    # Nobody in range: the module sets rate and distance to 0 together. That is never "no breathing",
+    # even while the bed still counts as occupied for the delay.
+    hass.states.async_set("sensor.radar_breath", "0.0")
+    hass.states.async_set("sensor.radar_distance", "0.0", {"unit_of_measurement": "m"})
+    await _sound(hass, freezer, 30)
+    monitor = entry.runtime_data.coordinator.monitor
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+    assert not any(alert.kind.value == "no_breathing" for alert in monitor.alerts.active.values())
+
+    # After a minute the bed counts as empty, and a radar that sees nobody is no problem then.
+    await _sound(hass, freezer, 40)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
+    assert monitor.problems == []
+
+    # A radar that falls silent makes the bed unknown, never empty, and is a problem again.
+    await _sound(hass, freezer, 130)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+    assert monitor.problems == ["vital_sensor"]
+
+    # Back in bed, in centimetres this time.
+    hass.states.async_set("sensor.radar_breath", "38")
+    hass.states.async_set("sensor.radar_distance", "55", {"unit_of_measurement": "cm"})
+    await _sound(hass, freezer, 12)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+    assert monitor.problems == []
+
+
+async def test_radar_distance_in_an_unknown_unit_is_no_reading(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_DISTANCE_ENTITY: "sensor.radar_distance",
+            # A broken stored value falls back to the default window.
+            CONF_BED_DISTANCE_MIN: "far",
+        }
+    )
+    hass.states.async_set("sensor.radar_distance", "60", {"unit_of_measurement": "parsec"})
+    await _start(hass, entry, freezer)
+    await _sound(hass, freezer, 4)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+    assert entry.runtime_data.coordinator.active_place is not None
+    assert entry.runtime_data.coordinator.active_place.bed_distance_min_cm == 20

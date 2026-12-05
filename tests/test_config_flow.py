@@ -17,9 +17,12 @@ from custom_components.checkbaby.const import (
     CONF_AI_CONSENT,
     CONF_AI_ENTITIES,
     CONF_BABYSITTER_SERVICE,
+    CONF_BED_DISTANCE_MAX,
+    CONF_BED_DISTANCE_MIN,
     CONF_BIRTH_DATE,
     CONF_CHILD_NAME,
     CONF_CRY_ENTITY,
+    CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
     CONF_FRIGATE_CAMERA,
     CONF_LOCAL_ALARM,
@@ -107,6 +110,16 @@ async def test_same_child_cannot_be_added_twice(hass: HomeAssistant, config_entr
         ({CONF_PLACE_NAME: "Crib"}, {"base": "no_sound_source"}),
         ({CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "  "}, {"base": "no_sound_source"}),
         ({CONF_PLACE_NAME: "  ", CONF_FRIGATE_CAMERA: "nursery"}, {CONF_PLACE_NAME: "name_required"}),
+        (
+            {
+                CONF_PLACE_NAME: "Crib",
+                CONF_FRIGATE_CAMERA: "nursery",
+                CONF_DISTANCE_ENTITY: "sensor.radar_distance",
+                CONF_BED_DISTANCE_MIN: 100,
+                CONF_BED_DISTANCE_MAX: 100,
+            },
+            {CONF_BED_DISTANCE_MAX: "bad_distance_window"},
+        ),
     ],
 )
 async def test_place_needs_a_name_and_a_sound_source(

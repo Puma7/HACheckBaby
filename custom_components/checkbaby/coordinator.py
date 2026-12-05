@@ -15,6 +15,7 @@ from homeassistant.const import (
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    UnitOfLength,
     UnitOfTemperature,
 )
 from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
@@ -23,6 +24,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import DistanceConverter
 
 from .ai_policy import Budget
 from .ai_schema import INSTRUCTIONS, STRUCTURE, Assessment, parse_assessment
@@ -66,6 +68,7 @@ from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
 from .notifier import Notifier
 from .profiles import AgeProfile, profile_for
+from .radar import BedWindow, breathing_rate, in_window
 from .report import night_report, night_report_text, quick_check_text
 from .settings import Settings
 from .texts import assessment_text, state_name, text
@@ -88,10 +91,6 @@ _SOURCES = (
 _ENGINE_VALID = ("periodic", "gross_motion", "no_motion")
 # A radar reading that has not been reported again for this long is not a reading.
 _VITAL_SENSOR_MAX_AGE = 120.0
-# Breathing rates above 0 and below this are not a measurement. The Seeed
-# MR60BHA2 reports 1.0 for long stretches when it has lost the chest; nobody
-# asleep breathes that slowly (newborns 30 to 60 per minute, adults 8 or more).
-_MIN_BREATH_RATE = 5.0
 # Entities are told about a new snapshot at least this often, even if nothing changed.
 _REFRESH_SECONDS = 60.0
 _SAVE_DELAY_SECONDS = 15
@@ -118,6 +117,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.budget = Budget(int(entry.options.get(CONF_AI_BUDGET, DEFAULT_AI_BUDGET)))
         self.heart_rate: float | None = None
         self._shown_heart_rate: float | None = None
+        self._bed_window: BedWindow | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._source_unsubs: list[CALLBACK_TYPE] = []
@@ -273,6 +273,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             watchdog.expect(SOURCE_CAMERA, minor=True)
         if place.breath_rate_entity:
             watchdog.expect(SOURCE_VITAL_SENSOR, minor=True)
+        self._bed_window = (
+            BedWindow(place.bed_distance_min_cm, place.bed_distance_max_cm) if place.distance_entity else None
+        )
         if not place.frigate_camera:
             if place.level_entity:
                 watchdog.expect(SOURCE_AUDIO, core=True)
@@ -444,8 +447,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if place is None:
             return
 
-        if place.presence_entity:
-            monitor.set_presence(self._is_on(place.presence_entity), now)
+        someone_in_bed = False
+        if place.presence_entity or place.distance_entity:
+            in_bed, someone_in_bed = self._bed_presence(place, now)
+            monitor.set_presence(in_bed, now)
         if place.door_entity and (door := self._is_on(place.door_entity)) is not None:
             signals.door_open.set(door, now)
         if not place.frigate_camera:
@@ -468,16 +473,57 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         # A radar keeps showing its last heart rate once the person is out of range.
         self.heart_rate = self._number(place.heart_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
         if place.breath_rate_entity:
-            rate = self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
-            if rate is not None and 0 < rate < _MIN_BREATH_RATE:
-                rate = None
+            rate = breathing_rate(
+                self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE),
+                someone_in_bed=someone_in_bed,
+            )
             signals.set_vital(
                 VITAL_RADAR, valid=rate is not None, breathing=bool(rate), moving=False, rate=rate, now=now
             )
-            self._health(SOURCE_VITAL_SENSOR, rate is not None, now)
+            # A radar that sees nobody is expected while another source says the bed is empty.
+            # The reading stays unknown all the same; only the problem is not raised.
+            self._health(SOURCE_VITAL_SENSOR, rate is not None or signals.presence is False, now)
         if place.camera_entity:
             camera = self.hass.states.get(place.camera_entity)
             self._health(SOURCE_CAMERA, camera is not None and camera.state != STATE_UNAVAILABLE, now)
+
+    def _bed_presence(self, place: SleepPlace, now: float) -> tuple[bool | None, bool]:
+        """Whether the child is in bed, and whether every bed source says so right now.
+
+        The first value goes to the monitor: the presence entity and the radar
+        distance window together, delayed by the window. A source that says
+        "empty" wins, one that knows nothing makes the answer unknown. The
+        second value is undelayed and decides whether a radar rate of 0 may
+        count as no breathing movement.
+        """
+        answers: list[bool | None] = []
+        now_answers: list[bool | None] = []
+        if place.presence_entity:
+            on = self._is_on(place.presence_entity)
+            answers.append(on)
+            now_answers.append(on)
+        if place.distance_entity and self._bed_window is not None:
+            distance = self._distance_cm(place.distance_entity)
+            answers.append(self._bed_window.update(distance, now))
+            now_answers.append(in_window(distance, place.bed_distance_min_cm, place.bed_distance_max_cm))
+        if False in answers:
+            in_bed: bool | None = False
+        elif answers and all(answer is True for answer in answers):
+            in_bed = True
+        else:
+            in_bed = None
+        return in_bed, bool(now_answers) and all(answer is True for answer in now_answers)
+
+    def _distance_cm(self, entity_id: str) -> float | None:
+        """A radar distance in centimetres; a sensor without a unit is taken as centimetres."""
+        value = self._number(entity_id, max_age_s=_VITAL_SENSOR_MAX_AGE)
+        state = self.hass.states.get(entity_id)
+        if value is None or state is None:
+            return None
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) or UnitOfLength.CENTIMETERS
+        if unit not in DistanceConverter.VALID_UNITS:
+            return None
+        return DistanceConverter.convert(value, unit, UnitOfLength.CENTIMETERS)
 
     def _mqtt_connected(self) -> bool:
         if not self._mqtt_available():

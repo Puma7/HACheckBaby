@@ -45,6 +45,11 @@ CONF_AUDIO_URL: Final = "audio_stream_url"
 CONF_CRY_ENTITY: Final = "cry_entity"
 CONF_MOTION_ENTITY: Final = "motion_entity"
 CONF_LEVEL_ENTITY: Final = "level_entity"
+CONF_DISTANCE_ENTITY: Final = "distance_entity"
+CONF_BED_DISTANCE_MIN: Final = "bed_distance_min_cm"
+CONF_BED_DISTANCE_MAX: Final = "bed_distance_max_cm"
+DEFAULT_BED_DISTANCE_MIN: Final = 20
+DEFAULT_BED_DISTANCE_MAX: Final = 120
 
 DEFAULT_TOPIC_PREFIX: Final = "frigate"
 DEFAULT_ENGINE_PREFIX: Final = "checkbaby/engine"

@@ -2,6 +2,9 @@
 
 ## 0.0.3 (unreleased)
 
+- A radar breathing rate of 0 no longer counts as "no breathing movement" unless a bed sensor says "in bed" at that moment. The ESPHome component of the Seeed MR60BHA2 never publishes a rate of 0 while it sees someone; it publishes 0 only when it sees nobody. Before, an empty room after lifting the child out looked like a pause in breathing and could raise the breathing-movement alert.
+- New optional fields in the sleep place: "Distance sensor (radar)" with "Bed from" and "Bed up to" (cm). The bed counts as occupied after 10 seconds inside this window and as empty after 60 seconds outside it; without a fresh distance it is unknown, never empty. Meant for the MR60BHA2, whose presence entity covers the whole room.
+- A radar without a reading is no longer a monitoring problem while a bed sensor says the bed is empty.
 - Radar breathing rates above 0 and below 5 per minute are no longer taken as breathing. The Seeed MR60BHA2 shows 1.0 for minutes when it has lost the chest; such a value now makes the vital source unusable (problem `vital_sensor`) instead of counting as "breathing movement seen".
 - The heart rate shown by CheckBaby follows the radar within a tick instead of once a minute, and becomes unknown when the radar has not reported it for two minutes, like the breathing rate. Before, it kept the radar's last value forever.
 - The guide for the Seeed MR60BHA2 now describes what a real kit did: setup as described by Seeed, a breathing rate that often sits at 1.0, a presence entity that reports "detected" all day, and a module that falls silent while nobody is in range.
