@@ -172,7 +172,7 @@ Changing a setting or a sleep place reloads the entry. Your settings, active ale
 
 - An example dashboard is in [`docs/examples/dashboard.yaml`](../examples/dashboard.yaml). The file explains at its top how to use it.
 - Blueprints are in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/). Copy them to `config/blueprints/automation/checkbaby/` on your Home Assistant, or use **Settings → Automations & scenes → Blueprints → Import blueprint** with the address of the file on GitHub. HACS does not install blueprints.
-- With `gentle_soothing.yaml`, white noise can hide crying from the camera's microphone. Keep the speaker away from the camera and the volume low, and run the function test once while the white noise plays.
+- With `gentle_soothing.yaml`, white noise can hide crying from the camera's microphone. Keep the speaker away from the camera and the volume low, and run the function test once while the white noise plays. Only crying that CheckBaby recognizes stops the soothing. Use a speaker and a light meant for the nursery (at the end the speaker is stopped and the light switched off, without restoring earlier settings) and a sound that lasts at least as long as "Stop after".
 
 ### Updates
 

@@ -16,15 +16,23 @@ blueprint:
     after the time you set.
 
 
-    Real crying always stops it: parents come before a machine. The crying
-    alerts of CheckBaby are not changed by this blueprint.
+    Crying that CheckBaby recognizes stops it: parents come before a machine.
+    The crying alerts of CheckBaby are not changed by this blueprint.
 
 
-    Important: white noise can hide crying from the microphone. Keep the
-    speaker away from the camera and the volume low, and press "Start function
-    test" once while the white noise plays: if the crying recording is not
-    detected, turn the volume down or move the speaker. CheckBaby is not a
-    medical device.
+    Important: white noise can hide crying from the microphone, and crying that
+    is not recognized does not stop it. Keep the speaker away from the camera
+    and the volume low, and press "Start function test" once while the white
+    noise plays: if the crying recording is not detected, turn the volume down
+    or move the speaker. CheckBaby is not a medical device.
+
+
+    Use a speaker and a light meant for the nursery: at the end the speaker is
+    stopped (whatever it plays then) and the light is switched off; their
+    earlier volume or brightness is not restored. Use a sound that lasts at
+    least as long as "Stop after", such as a long or looping white-noise file
+    or a stream. If Home Assistant restarts while soothing runs, the stop
+    after the set time is lost: stop the speaker and light by hand then.
   domain: automation
   author: CheckBaby
   homeassistant:
@@ -100,6 +108,7 @@ mode: single
 max_exceeded: silent
 
 variables:
+  state_sensor: !input state_sensor
   speaker: !input speaker
   sound: !input sound
   volume: !input volume
@@ -112,18 +121,46 @@ triggers:
     to: restless
     for:
       seconds: !input fussing_for
+  # A child already restless when Home Assistant starts or the automation is
+  # reloaded gives no new change to "restless"; look again after the wait.
+  - trigger: homeassistant
+    event: start
+    id: resume
+  - trigger: event
+    event_type: automation_reloaded
+    id: resume
 
 actions:
+  - if:
+      - condition: trigger
+        id: resume
+    then:
+      - delay:
+          seconds: !input fussing_for
+  - condition: or
+    conditions:
+      - condition: not
+        conditions:
+          - condition: trigger
+            id: resume
+      - condition: state
+        entity_id: !input state_sensor
+        state: restless
+        for:
+          seconds: !input fussing_for
+  # A device that fails must not keep the others from being stopped later.
   - if:
       - condition: template
         value_template: "{{ speaker | length > 0 and sound | length > 0 }}"
     then:
       - action: media_player.volume_set
+        continue_on_error: true
         target:
           entity_id: "{{ speaker }}"
         data:
           volume_level: "{{ volume / 100 }}"
       - action: media_player.play_media
+        continue_on_error: true
         target:
           entity_id: "{{ speaker }}"
         data:
@@ -134,20 +171,14 @@ actions:
         value_template: "{{ night_light | length > 0 }}"
     then:
       - action: light.turn_on
+        continue_on_error: true
         target:
           entity_id: "{{ night_light }}"
         data:
           brightness_pct: "{{ brightness }}"
-  - wait_for_trigger:
-      - trigger: state
-        entity_id: !input state_sensor
-        to:
-          - crying
-          - asleep
-          - attended
-          - empty
-          - unknown
-          - unavailable
+  # Looks at the state as it is now too, so a change while the devices were
+  # starting is not missed. Anything but restless or calm awake stops it.
+  - wait_template: "{{ states(state_sensor) not in ['restless', 'awake'] }}"
     timeout:
       minutes: !input max_minutes
   - if:
@@ -155,6 +186,7 @@ actions:
         value_template: "{{ speaker | length > 0 and sound | length > 0 }}"
     then:
       - action: media_player.media_stop
+        continue_on_error: true
         target:
           entity_id: "{{ speaker }}"
   - if:
@@ -162,5 +194,6 @@ actions:
         value_template: "{{ night_light | length > 0 }}"
     then:
       - action: light.turn_off
+        continue_on_error: true
         target:
           entity_id: "{{ night_light }}"
