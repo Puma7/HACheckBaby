@@ -410,7 +410,15 @@ def test_climate_level(temperature: float | None, expected: AlertLevel) -> None:
 
 
 @pytest.mark.parametrize(
-    ("humidity", "expected"), [(None, False), (35.0, False), (60.0, False), (34.9, True), (60.1, True)]
-)
+    ("humidity", "expected"),
+    [(None, False), (35.0, False), (60.0, False), (34.9, True), (60.1, True),
+     (float("inf"), False), (float("-inf"), False)],
+)  # fmt: skip
 def test_humidity_outside(humidity: float | None, expected: bool) -> None:
     assert humidity_outside(humidity, 35.0, 60.0) is expected
+
+
+def test_humidity_with_crossed_limits_is_never_outside() -> None:
+    # Lower limit 50, upper 45: an empty range must not flag every reading.
+    assert not humidity_outside(30.0, 50.0, 45.0)
+    assert not humidity_outside(70.0, 50.0, 45.0)

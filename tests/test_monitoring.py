@@ -1102,6 +1102,19 @@ async def test_an_adult_state_counts_as_someone_with_the_child(
     assert "bed_empty_unseen" not in str(pushes[PARENT_A])
 
 
+async def test_a_binary_presence_sensor_never_counts_as_an_adult(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    # Stored before the form rejected it: "on" as an adult would hide the child in bed.
+    entry = make_entry(
+        place={CONF_FRIGATE_CAMERA: CAMERA, CONF_PRESENCE_ENTITY: "binary_sensor.crib", CONF_CAREGIVER_STATES: "on"}
+    )
+    hass.states.async_set("binary_sensor.crib", "on")
+    await _start(hass, entry, freezer)
+    await _sound(hass, freezer, 2)
+    assert not entry.runtime_data.coordinator.monitor.signals.adult_at_bed.active
+
+
 async def test_bed_empty_with_nobody_seen_warns(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
 ) -> None:

@@ -716,7 +716,7 @@ def test_room_too_warm_is_a_hint_after_ten_minutes_and_a_warning_when_far_off() 
     assert [n.level for n in night.pushes(AlertKind.CLIMATE)] == [AlertLevel.WARNING]
 
 
-@pytest.mark.parametrize("humidity", [28.0, 70.0])
+@pytest.mark.parametrize("humidity", [28.0, 70.0, 34.94])
 def test_dry_or_damp_air_is_only_a_hint_after_ten_minutes(humidity: float) -> None:
     night = Night()
     night.monitor.signals.humidity = humidity
@@ -724,7 +724,7 @@ def test_dry_or_damp_air_is_only_a_hint_after_ten_minutes(humidity: float) -> No
     assert AlertKind.HUMIDITY not in night.monitor.alerts.active
     night.advance(2)
     alert = night.monitor.alerts.active[AlertKind.HUMIDITY]
-    assert (alert.level, alert.detail) == (AlertLevel.INFO, {"humidity": round(humidity)})
+    assert (alert.level, alert.detail) == (AlertLevel.INFO, {"humidity": round(humidity, 1)})
     assert night.pushes(AlertKind.HUMIDITY) == []
 
     night.monitor.signals.humidity = 45.0
@@ -732,9 +732,10 @@ def test_dry_or_damp_air_is_only_a_hint_after_ten_minutes(humidity: float) -> No
     assert AlertKind.HUMIDITY not in night.monitor.alerts.active
 
 
-def test_unknown_humidity_is_no_hint() -> None:
+@pytest.mark.parametrize("humidity", [None, float("inf"), float("-inf")])
+def test_unknown_humidity_is_no_hint(humidity: float | None) -> None:
     night = Night()
-    night.monitor.signals.humidity = None
+    night.monitor.signals.humidity = humidity
     night.advance(1200)
     assert AlertKind.HUMIDITY not in night.monitor.alerts.active
 
