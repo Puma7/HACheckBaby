@@ -19,7 +19,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -120,7 +120,6 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.heart_rate: float | None = None
         self._shown_heart_rate: float | None = None
         self._bed_window: BedWindow | None = None
-        self._presence_is_room_radar = False
         self._in_bed_since: datetime | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
@@ -280,9 +279,6 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             watchdog.expect(SOURCE_VITAL_SENSOR, minor=True)
         if place.distance_entity:
             watchdog.expect(SOURCE_DISTANCE_SENSOR, minor=True)
-        # The presence of the radar that measures the breathing covers the whole
-        # room: it cannot say that the bed is occupied when the rate drops to 0.
-        self._presence_is_room_radar = _same_device(self.hass, place.presence_entity, place.breath_rate_entity)
         self._bed_window = (
             BedWindow(place.bed_distance_min_cm, place.bed_distance_max_cm) if place.distance_entity else None
         )
@@ -520,8 +516,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if place.presence_entity:
             on = self._is_on(place.presence_entity)
             answers.append(on)
-            if not self._presence_is_room_radar:
-                now_answers.append(on)
+            now_answers.append(on)
         if place.distance_entity and self._bed_window is not None:
             distance = self._distance_cm(place.distance_entity)
             self._health(SOURCE_DISTANCE_SENSOR, distance is not None, now)
@@ -828,12 +823,3 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         report = night_report(self.monitor.sleep_log, night_start, now, self.monitor.vital_log)
         report["summary"] = night_report_text(self.language, self.child_name, report)
         return report
-
-
-def _same_device(hass: HomeAssistant, first: str | None, second: str | None) -> bool:
-    """True if both entities belong to one device."""
-    if not first or not second:
-        return False
-    registry = er.async_get(hass)
-    one, two = registry.async_get(first), registry.async_get(second)
-    return one is not None and two is not None and one.device_id is not None and one.device_id == two.device_id
