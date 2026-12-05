@@ -4,21 +4,28 @@ from __future__ import annotations
 
 from custom_components.checkbaby.function_test import DAY_S, DURATION_S, FunctionTest
 from custom_components.checkbaby.texts import function_test_text
-from custom_components.checkbaby.types import AlertKind
+from custom_components.checkbaby.types import AlertKind, AlertLevel
 
 from .helpers import Night
 
 
+def _update(test: FunctionTest, now: float, *, level: float | None, crying: float | None, problems: bool = False,
+            sound: bool = True) -> dict[str, object] | None:  # fmt: skip
+    return test.update(now, sound_expected=sound, level_changed=level, crying_since=crying, problems=problems)
+
+
 def test_passes_as_soon_as_all_steps_are_seen() -> None:
     test = FunctionTest(created=0.0)
-    assert test.update(10.0, level_updated=5.0, crying=False, problems=False) is None
+    assert _update(test, 10.0, level=5.0, crying=None) is None
     test.start(100.0)
     assert test.running
-    # A level from before the start proves nothing.
-    assert test.update(101.0, level_updated=99.0, crying=False, problems=False) is None
-    assert test.update(102.0, level_updated=102.0, crying=True, problems=True) is None
+    # A level and crying from before the start prove nothing.
+    assert _update(test, 101.0, level=99.0, crying=50.0) is None
+    assert test.steps["sound"] is False
+    assert test.steps["crying"] is False
+    assert _update(test, 102.0, level=102.0, crying=101.5, problems=True) is None
     test.seen()
-    result = test.update(103.0, level_updated=103.0, crying=False, problems=False)
+    result = _update(test, 103.0, level=103.0, crying=None)
     assert result == {
         "passed": True,
         "steps": {"sound": True, "crying": True, "push_seen": True, "no_problems": True},
@@ -33,11 +40,11 @@ def test_fails_when_time_is_up_and_reports_what_was_missing() -> None:
     test = FunctionTest(created=0.0)
     test.seen()  # nothing running: ignored
     test.start(0.0)
-    assert test.update(DURATION_S - 1, level_updated=None, crying=False, problems=True) is None
-    result = test.update(DURATION_S, level_updated=None, crying=False, problems=True)
+    assert _update(test, DURATION_S - 1, level=None, crying=None, problems=True, sound=False) is None
+    result = _update(test, DURATION_S, level=None, crying=None, problems=True, sound=False)
     assert result is not None
     assert result["passed"] is False
-    # Without any level source, the sound step does not apply.
+    # Without any sound level source, the sound step does not apply.
     assert result["steps"] == {"sound": None, "crying": False, "push_seen": False, "no_problems": False}
     assert test.last_passed is None
     assert test.last_run == DURATION_S
@@ -80,15 +87,38 @@ def test_restore() -> None:
         broken.restore(raw)  # type: ignore[arg-type]
 
 
+def test_a_configured_sound_source_that_stays_silent_fails_the_sound_step() -> None:
+    test = FunctionTest(created=0.0)
+    test.start(0.0)
+    result = _update(test, DURATION_S, level=None, crying=None)
+    assert result is not None
+    assert result["steps"]["sound"] is False  # type: ignore[index]
+
+
 def test_monitor_runs_the_test_through_the_alert_chain() -> None:
     night = Night()
+    night.cry()  # crying already on before the start does not count
+    night.advance(1)
     night.monitor.start_function_test(night.now)
-    assert AlertKind.TEST in night.monitor.alerts.active
+    test = night.monitor.alerts.active[AlertKind.TEST]
+    assert test.level is AlertLevel.CRITICAL
     night.advance(2)
+    assert night.monitor.function_test.steps["crying"] is False
+    night.cry(False)
+    night.advance(1)
     night.cry()
     night.advance(2)
     assert night.monitor.take_function_test_result() is None
+    # The acknowledge button is no answer from a phone.
     night.monitor.acknowledge(night.now)
+    assert night.monitor.function_test.steps["push_seen"] is False
+    night.monitor.start_function_test(night.now)
+    night.advance(1)
+    night.cry(False)
+    night.advance(1)
+    night.cry()
+    night.advance(1)
+    night.monitor.acknowledge(night.now, from_push=True)
     night.cry(False)
     night.advance(1)
     result = night.monitor.take_function_test_result()
@@ -99,3 +129,12 @@ def test_monitor_runs_the_test_through_the_alert_chain() -> None:
     restored = Night()
     restored.monitor.restore(night.monitor.to_dict())
     assert restored.monitor.function_test.last_passed == night.monitor.function_test.last_passed
+
+
+def test_a_test_alert_does_not_outlive_a_restart() -> None:
+    night = Night()
+    night.monitor.start_function_test(night.now)
+    night.advance(1)
+    restored = Night()
+    restored.monitor.restore(night.monitor.to_dict())
+    assert AlertKind.TEST not in restored.monitor.alerts.active

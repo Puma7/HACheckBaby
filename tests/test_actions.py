@@ -32,6 +32,7 @@ from custom_components.checkbaby.const import (
     DOMAIN,
 )
 from custom_components.checkbaby.diagnostics import async_get_config_entry_diagnostics
+from custom_components.checkbaby.types import AlertKind, AlertLevel
 
 from .conftest import (
     CAMERA,
@@ -547,18 +548,24 @@ async def test_function_test_end_to_end_and_its_reminder(
         await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
         await _sound(hass, freezer, 2)
 
-    await press("function_test")
-    assert notices(hass)["function_test"].startswith("Function test running for 5 min.")
-    assert state_of(hass, config_entry, "sensor", "alert_reason") == "test"
-    async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "ON")
-    await _sound(hass, freezer, 2)
-    await press("acknowledge")
-    async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "OFF")
-    await _sound(hass, freezer, 2)
-    assert notices(hass)["function_test"].startswith("Testkind: function test passed.")
-    assert state_of(hass, config_entry, "sensor", "last_function_test") not in ("unknown", "unavailable")
+    async def run_passing_test() -> None:
+        await press("function_test")
+        assert notices(hass)["function_test"].startswith("Function test running for 5 min.")
+        assert state_of(hass, config_entry, "sensor", "alert_reason") == "test"
+        assert config_entry.runtime_data.coordinator.monitor.alerts.active[AlertKind.TEST].level is AlertLevel.CRITICAL
+        async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "ON")
+        await _sound(hass, freezer, 4)  # the level changes: sound arrives
+        # "Seen" on the phone.
+        hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_ACK_{config_entry.entry_id}"})
+        async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "OFF")
+        await _sound(hass, freezer, 2)
+        assert notices(hass)["function_test"].startswith("Testkind: function test passed.")
 
-    # 30 days later the reminder appears; a failed test does not remove it; a passed one does.
+    await run_passing_test()
+    passed_at = state_of(hass, config_entry, "sensor", "last_function_test")
+    assert passed_at not in ("unknown", "unavailable")
+
+    # 30 days later the reminder appears; a failed test does not remove it, nor move the time.
     await _sound(hass, freezer, 2)
     freezer.tick(31 * 86400)
     await _sound(hass, freezer, 2)
@@ -567,8 +574,25 @@ async def test_function_test_end_to_end_and_its_reminder(
     await _sound(hass, freezer, 302)
     assert "NOT passed" in notices(hass)["function_test"]
     assert registry.async_get_issue(DOMAIN, issue_id) is not None
+    assert state_of(hass, config_entry, "sensor", "last_function_test") == passed_at
+
+    # A passed test removes it.
+    await run_passing_test()
+    await _sound(hass, freezer, 2)
+    assert registry.async_get_issue(DOMAIN, issue_id) is None
+    assert state_of(hass, config_entry, "sensor", "last_function_test") != passed_at
+
+    # With the reminder off it does not come back.
+    freezer.tick(31 * 86400)
 
     number = entity_id(hass, config_entry, "number", "function_test_days")
     await hass.services.async_call("number", "set_value", {"entity_id": number, "value": 0}, blocking=True)
     await _sound(hass, freezer, 2)
     assert registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+def test_the_monitor_names_the_sound_source_like_the_coordinator() -> None:
+    from custom_components.checkbaby.const import SOURCE_AUDIO  # noqa: PLC0415
+    from custom_components.checkbaby.monitor import AUDIO  # noqa: PLC0415
+
+    assert AUDIO == SOURCE_AUDIO

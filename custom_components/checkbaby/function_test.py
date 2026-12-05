@@ -8,12 +8,14 @@ again after some weeks.
 
 Steps, all within DURATION_S after the start:
 
-- sound: a sound level reached CheckBaby after the start. Not applicable if
-  the sleep place has never reported a level (only a crying sensor).
-- crying: crying or screaming was detected, from a recording played next to
-  the camera. This is the only proof that the detection itself works.
-- push_seen: the test alert, sent at the start, was answered with "Seen".
-  This proves that a push arrived and that someone could act on it.
+- sound: a new sound level (a changed value, not one read again) reached
+  CheckBaby after the start. Not applicable only if the sleep place has no
+  sound level at all (only a crying sensor).
+- crying: crying or screaming began after the start, from a recording played
+  next to the camera. This is the only proof that the detection itself works;
+  crying that was already on when the test started does not count.
+- push_seen: the test alert, sent at the start, was answered with "Seen" on a
+  phone. This proves that a push arrived and that someone could act on it.
 - no_problems: when the test ends, the watchdog reports no problem.
 
 The test ends as soon as the first three have passed, or when the time is up.
@@ -56,16 +58,26 @@ class FunctionTest:
             self.steps["push_seen"] = True
 
     def update(
-        self, now: float, *, level_updated: float | None, crying: bool, problems: bool
+        self,
+        now: float,
+        *,
+        sound_expected: bool,
+        level_changed: float | None,
+        crying_since: float | None,
+        problems: bool,
     ) -> dict[str, Any] | None:
-        """Advance the test; return the result once it has ended."""
+        """Advance the test; return the result once it has ended.
+
+        `level_changed` is when the sound level last took a new value,
+        `crying_since` when the current crying began (None while there is none).
+        """
         if self.started is None:
             return None
-        if level_updated is None:
+        if not sound_expected:
             self.steps["sound"] = None
-        elif level_updated >= self.started:
+        elif level_changed is not None and level_changed >= self.started:
             self.steps["sound"] = True
-        if crying:
+        if crying_since is not None and crying_since >= self.started:
             self.steps["crying"] = True
         done = all(self.steps[step] is not False for step in ("sound", "crying", "push_seen"))
         if not done and now - self.started < DURATION_S:
