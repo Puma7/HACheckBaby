@@ -67,6 +67,8 @@ class Snapshot:
     last_motion: float | None
     asleep_since: float | None
     awake_since: float | None
+    tired_from: float | None
+    tired_until: float | None
     last_sleep_s: float | None
     slept_today_s: float
     cried_today_s: float
@@ -101,6 +103,10 @@ class Monitor:
         # When the child woke from sleep without crying; a note follows once it stays calm.
         self._woke_at: float | None = None
         self._awake_note = False
+        # The usual wake window for the child's age, set by the coordinator each refresh.
+        self.wake_window: tuple[float, float] | None = None
+        # The end of the sleep whose wake window has already been told.
+        self._tired_told: float | None = None
         # The vital sources the active place has; None counts whatever has reported.
         self.expected_vitals: set[str] | None = None
         self.vox = VoxController()
@@ -202,6 +208,9 @@ class Monitor:
         )
         if new_state is not self.state:
             self._enter(new_state, now)
+        if self._woke_at is not None and (self.signals.crying.active or self.signals.scream.active):
+            # Crying, even before it is confirmed as a state, is not a calm wake-up.
+            self._woke_at = None
         if self._woke_at is not None and now - self._woke_at >= AWAKE_CALM_S:
             self._woke_at = None
             self._awake_note = active and settings.awake_note
@@ -409,6 +418,27 @@ class Monitor:
         note, self._awake_note = self._awake_note, False
         return note
 
+    def _tired_window(self) -> tuple[float, float] | None:
+        """From when to when the child usually gets tired again, while it is known to be up."""
+        awake = self.sleep_log.awake_since()
+        if awake is None or self.wake_window is None or self.state is ChildState.UNKNOWN:
+            return None
+        return awake + self.wake_window[0], awake + self.wake_window[1]
+
+    def take_tired_note(self, now: float) -> float | None:
+        """Seconds awake, once per wake-up, when the wake window has begun and its note is on."""
+        window = self._tired_window()
+        awake = self.sleep_log.awake_since()
+        settings = self.settings
+        if window is None or awake is None or awake == self._tired_told:
+            return None
+        if not (settings.tired_note and settings.armed and not settings.privacy):
+            return None
+        if not window[0] <= now < window[1]:
+            return None
+        self._tired_told = awake
+        return now - awake
+
     def take_function_test_result(self) -> dict[str, Any] | None:
         """Return and forget the result of a function test that has just ended."""
         result, self._function_test_result = self._function_test_result, None
@@ -450,6 +480,7 @@ class Monitor:
         top = self.alerts.top
         breathing, rate = self._breathing(now)
         signals = self.signals
+        tired = self._tired_window()
         return Snapshot(
             state=self.state,
             state_since=self.state_since,
@@ -481,6 +512,8 @@ class Monitor:
             last_motion=self.last_motion,
             asleep_since=self.sleep_log.asleep_since(),
             awake_since=self.sleep_log.awake_since(),
+            tired_from=tired[0] if tired else None,
+            tired_until=tired[1] if tired else None,
             last_sleep_s=self.sleep_log.last_session_seconds(),
             slept_today_s=self.sleep_log.slept_between(day_start, now),
             cried_today_s=self.sleep_log.cried_between(day_start, now),
@@ -505,6 +538,8 @@ class Monitor:
             "baseline_db": self.signals.baseline_db,
             # A bout in progress survives a restart, so a replayed ON is not counted twice.
             "cough_on_at": self._cough_on_at,
+            # A wake window already told is not told again after a restart.
+            "tired_told": self._tired_told,
         }
 
     def restore(self, raw: dict[str, Any] | None) -> None:
@@ -525,3 +560,6 @@ class Monitor:
         cough = raw.get("cough_on_at")
         if isinstance(cough, (int, float)):
             self._cough_on_at = float(cough)
+        told = raw.get("tired_told")
+        if isinstance(told, (int, float)):
+            self._tired_told = float(told)

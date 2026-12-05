@@ -9,9 +9,10 @@ an alert from it.
 from __future__ import annotations
 
 # Age up to (days, inclusive), and the usual wake window in minutes.
+# A month is about 30.4 days: a child stays "4 months" until day 152.
 _WINDOWS: tuple[tuple[int, int, int], ...] = (
     (30, 30, 90),  # 0-1 month
-    (120, 60, 180),  # 1-4 months
+    (152, 60, 180),  # 1-4 months
     (210, 90, 270),  # 5-7 months
     (300, 90, 360),  # 7-10 months
     (365, 180, 450),  # 10-12 months
