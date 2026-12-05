@@ -65,7 +65,7 @@ From version 0.17 Frigate can train a small image model of its own on a fixed cr
 
 What applies:
 
-- Any state that is in neither list (here `adult`) makes the bed **unknown, not empty**. An adult at the bed must not switch alerts off.
+- Any state that is in neither list (here `adult`) makes the bed **unknown, not empty**. An adult at the bed must not switch alerts off. This holds even while a radar distance says "outside the bed" at the same time.
 - "Bed empty" pauses the alerts about the child (the state becomes "Not in bed"). A model that takes a child under a blanket for an empty bed is therefore dangerous. Fill in the list for "bed empty" only once the model was right for a few days and nights; until then, keep the sensor on the dashboard and watch it.
 - Frigate only publishes changes. If the model gets stuck, CheckBaby cannot see it; only whether Frigate itself is reachable is watched.
 - The lab and the tests only check how CheckBaby reads the states, not a real Frigate model.

@@ -1073,3 +1073,53 @@ async def test_bed_from_named_states_such_as_a_frigate_state_classification(
     hass.states.async_set("sensor.nursery_crib", "unavailable")
     await _sound(hass, freezer, 2)
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+
+
+async def test_an_unsure_classification_keeps_the_distance_from_emptying_the_bed(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_PRESENCE_ENTITY: "sensor.nursery_crib",
+            CONF_IN_BED_STATES: "baby",
+            CONF_EMPTY_STATES: "empty",
+            CONF_DISTANCE_ENTITY: "sensor.radar_distance",
+            CONF_BED_DISTANCE_MIN: 30,
+            CONF_BED_DISTANCE_MAX: 90,
+        }
+    )
+    hass.states.async_set("sensor.nursery_crib", "baby")
+    hass.states.async_set("sensor.radar_distance", "60", {"unit_of_measurement": "cm"})
+    await _start(hass, entry, freezer)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+    # The radar sees someone outside the bed window; the classifier is not sure.
+    hass.states.async_set("sensor.nursery_crib", "adult")
+    hass.states.async_set("sensor.radar_distance", "150", {"unit_of_measurement": "cm"})
+    for _ in range(40):
+        hass.states.async_set("sensor.radar_distance", "150", {"unit_of_measurement": "cm"}, force_update=True)
+        await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+    # Once it says "empty", the bed is empty.
+    hass.states.async_set("sensor.nursery_crib", "empty")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
+
+
+async def test_a_binary_sensor_ignores_state_lists_kept_from_a_sensor(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_PRESENCE_ENTITY: "binary_sensor.crib",
+            CONF_IN_BED_STATES: "baby",
+            CONF_EMPTY_STATES: "empty",
+        }
+    )
+    hass.states.async_set("binary_sensor.crib", "on")
+    await _start(hass, entry, freezer)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+    hass.states.async_set("binary_sensor.crib", "off")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"

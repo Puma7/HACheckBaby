@@ -492,21 +492,26 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
         The first value goes to the monitor: the presence entity and the radar
         distance window together, delayed by the window. A source that says
-        "empty" wins, one that knows nothing makes the answer unknown. The
+        "empty" wins, one that knows nothing makes the answer unknown. A
+        classification that names neither state (an adult, a class the model
+        is unsure of) is a deliberate "not sure": then nothing makes the bed
+        empty, because an empty bed pauses the child's alerts. The
         second value is undelayed and decides whether a radar rate of 0 may
         count as no breathing movement.
         """
         answers: list[bool | None] = []
         now_answers: list[bool | None] = []
+        unsure = False
         if place.presence_entity:
             on = self._bed_state(place, place.presence_entity)
             answers.append(on)
             now_answers.append(on)
+            unsure = on is None and self._named_states(place, place.presence_entity)
         if place.distance_entity and self._bed_window is not None:
             distance = self._distance_cm(place.distance_entity)
             answers.append(self._bed_window.update(distance, now))
             now_answers.append(in_window(distance, place.bed_distance_min_cm, place.bed_distance_max_cm))
-        if False in answers:
+        if False in answers and not unsure:
             in_bed: bool | None = False
         elif answers and all(answer is True for answer in answers):
             in_bed = True
@@ -520,7 +525,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         With lists, a state in neither (an adult at the bed, a class the model
         is unsure of) says nothing: the bed is unknown then, not empty.
         """
-        if not (place.in_bed_states or place.empty_states):
+        if not self._named_states(place, entity_id):
             return self._is_on(entity_id)
         state = self.hass.states.get(entity_id)
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -531,6 +536,15 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if value in place.empty_states:
             return False
         return None
+
+    @staticmethod
+    def _named_states(place: SleepPlace, entity_id: str) -> bool:
+        """True if the presence entity is read through the state lists.
+
+        Only a sensor has named states; a binary sensor is always on/off, also
+        when lists from an earlier sensor were kept.
+        """
+        return entity_id.startswith("sensor.") and bool(place.in_bed_states or place.empty_states)
 
     def _distance_cm(self, entity_id: str) -> float | None:
         """A radar distance in centimetres; a sensor without a unit is taken as centimetres."""
