@@ -37,6 +37,15 @@ blueprint:
     by holding your breath in front of it.
 
 
+    **The 1.0 of the Seeed kit:** measured on a kit with Seeed's firmware,
+    holding the breath made the rate jump to 1.0 after about 20 to 30 seconds,
+    and it kept reporting 1.0. While someone breathes normally it also dips to
+    1.0 for some seconds. With "Rate below 5 means no breathing" switched on,
+    a rate above 0 but below 5 that lasts the time you set counts as no
+    breathing movement, and only a rate of 5 or more counts as breathing. It is
+    off by default: test it with record-only first.
+
+
     If your ESPHome configuration has a `timeout` filter on the breathing
     rate (the example in this repository uses 30 s), the rate turns "unknown"
     after that time and this blueprint stops counting. Keep the time below
@@ -152,6 +161,17 @@ blueprint:
       name: Timing
       icon: mdi:timer-outline
       input:
+        low_rate_counts:
+          name: Rate below 5 means no breathing
+          description: >-
+            On: a rate above 0 but below 5 (the 1.0 of the MR60BHA2 kit) that
+            lasts the time below counts as no breathing movement, and only a
+            rate of 5 or more counts as breathing. Off: such a rate counts as
+            breathing, as before. Dips of a few seconds are normal; set the
+            time to 30 seconds or more.
+          default: false
+          selector:
+            boolean: {}
         silence_time:
           name: No breathing movement until the alarm
           description: >-
@@ -248,6 +268,7 @@ max: 50
 
 trigger_variables:
   rate_entity: !input breathing_rate
+  low_counts: !input low_rate_counts
 
 triggers:
   # The MR60BHA2 with ESPHome never publishes a breathing rate of 0 while it
@@ -264,6 +285,14 @@ triggers:
       {{ is_number(states(rate_entity)) and states(rate_entity) | float == 0 }}
     for:
       seconds: !input silence_time
+  # The Seeed kit's 1.0 while it sees no breathing, if switched on.
+  - trigger: template
+    id: low
+    value_template: >-
+      {{ low_counts and is_number(states(rate_entity))
+         and 0 < states(rate_entity) | float < 5 }}
+    for:
+      seconds: !input silence_time
   # Each notification goes out in a run of its own, so that a notify service
   # that does not exist (a typo, a renamed phone) cannot stop the alarm or keep
   # the other phones from being told.
@@ -273,6 +302,7 @@ triggers:
 
 variables:
   rate_entity: !input breathing_rate
+  low_counts: !input low_rate_counts
   presence_entity: !input presence
   signs: !input signs_of_life
   enable_entity: !input enable_entity
@@ -292,7 +322,7 @@ variables:
     {% if language == 'de' %}Das Radar meldet seit {{ silence_time | int }} s keine Atembewegung, obwohl es jemanden im Bett sieht. Bitte sofort nachsehen. Kein Medizinprodukt.{% else %}The radar has reported no breathing movement for {{ silence_time | int }} s while it sees someone in bed. Look in on the child now. Not a medical device.{% endif %}
   # When the radar last reported breathing (a rate above 0), as a timestamp.
   seen_ts: >-
-    {% if trigger.id == 'zero' %}{{ trigger.from_state.last_reported.timestamp() if trigger.from_state is not none else 0 }}{% elif trigger.id == 'stale' and states[rate_entity] is not none %}{{ states[rate_entity].last_reported.timestamp() }}{% else %}{{ 0 }}{% endif %}
+    {% if trigger.id in ['zero', 'low'] %}{{ trigger.from_state.last_reported.timestamp() if trigger.from_state is not none else 0 }}{% elif trigger.id == 'stale' and states[rate_entity] is not none %}{{ states[rate_entity].last_reported.timestamp() }}{% else %}{{ 0 }}{% endif %}
   push_data: >-
     {% set d = {'tag': tag, 'ttl': 0, 'priority': 'high', 'importance': 'high'} %}
     {% if critical %}{{ dict(d, push={'sound': {'name': 'default', 'critical': 1, 'volume': 1.0}}, channel='alarm_stream') }}{% else %}{{ dict(d, push={'interruption-level': 'time-sensitive'}, channel='CheckBaby') }}{% endif %}
@@ -306,7 +336,7 @@ conditions:
       - condition: and
         conditions:
           - condition: template
-            value_template: "{{ trigger.id in ['stale', 'zero'] }}"
+            value_template: "{{ trigger.id in ['stale', 'zero', 'low'] }}"
           # Breathing was seen right before the silence.
           - condition: template
             value_template: >-
@@ -318,7 +348,14 @@ conditions:
                    so one silence starts one alarm. #}
                 {% set age = now().timestamp() - seen_ts %}
                 {{ is_number(s.state) and s.state | float > 0
+                   and not (low_counts and s.state | float < 5)
                    and age >= silence_time and age < silence_time + 5 }}
+              {% elif trigger.id == 'low' %}
+                {# A rate of 5 or more just before the low one, and the low
+                   rate is still being reported (at most 15 s old). #}
+                {{ is_number(trigger.from_state.state)
+                   and trigger.from_state.state | float >= 5
+                   and (now() - s.last_reported).total_seconds() <= 15 }}
               {% else %}
                 {# A rate above 0 just before the 0, and the 0 is still being
                    reported (at most 15 s old). #}
@@ -377,6 +414,7 @@ actions:
       - wait_template: &resolved >-
           {% set s = states[rate_entity] %}
           {{ (s is not none and is_number(s.state) and s.state | float > 0
+              and not (low_counts and s.state | float < 5)
               and s.last_reported.timestamp() > seen_ts)
              or is_state(presence_entity, 'off')
              or (signs | select('is_state', 'on') | list | count > 0)
@@ -422,7 +460,7 @@ actions:
   - variables:
       ended: >-
         {% set r = states(rate_entity) %}
-        {% if language == 'de' %}{% if is_number(r) and r | float > 0 %}Das Radar meldet wieder eine Atemrate.{% elif is_state(presence_entity, 'off') %}Das Radar sieht niemanden mehr im Bett.{% else %}Lebenszeichen gemeldet oder Überwachung aus.{% endif %}{% else %}{% if is_number(r) and r | float > 0 %}The radar reports a breathing rate again.{% elif is_state(presence_entity, 'off') %}The radar no longer sees anyone in bed.{% else %}A sign of life was reported, or monitoring is off.{% endif %}{% endif %}
+        {% if language == 'de' %}{% if is_number(r) and r | float > 0 and not (low_counts and r | float < 5) %}Das Radar meldet wieder eine Atemrate.{% elif is_state(presence_entity, 'off') %}Das Radar sieht niemanden mehr im Bett.{% else %}Lebenszeichen gemeldet oder Überwachung aus.{% endif %}{% else %}{% if is_number(r) and r | float > 0 and not (low_counts and r | float < 5) %}The radar reports a breathing rate again.{% elif is_state(presence_entity, 'off') %}The radar no longer sees anyone in bed.{% else %}A sign of life was reported, or monitoring is off.{% endif %}{% endif %}
   - repeat:
       for_each: "{{ targets }}"
       sequence:

@@ -461,6 +461,9 @@
       "breathing_alert": {
         "name": "Atembewegungs-Alarm"
       },
+      "radar_low_rate": {
+        "name": "Radar-Rate unter 5 heißt keine Atembewegung"
+      },
       "audio_relay_enabled": {
         "name": "Ton-Weiterleitung"
       },

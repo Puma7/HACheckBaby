@@ -22,6 +22,8 @@ class Settings:
     # in the options, so this switch is a pause button, not a second place to enable it.
     ai_enabled: bool = True
     breathing_alert: bool = False
+    # A radar rate above 0 but below 5 (the MR60BHA2's 1.0) counts as no breathing movement.
+    radar_low_rate: bool = False
     vox_enabled: bool = False
     on_duty: str = ON_DUTY_ALL
     sensitivity: Sensitivity = Sensitivity.MEDIUM
