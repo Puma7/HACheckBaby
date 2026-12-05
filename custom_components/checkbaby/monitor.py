@@ -103,9 +103,18 @@ class Monitor:
 
     # -- inputs ------------------------------------------------------------
 
-    def set_presence(self, in_bed: bool | None, now: float) -> None:
-        """The presence sensor reported whether the child is in bed."""
-        if self.signals.presence is True and in_bed is False and not self.signals.caregiver_present(now):
+    def set_presence(self, in_bed: bool | None, now: float, delay_s: float = 0.0) -> None:
+        """The presence sensor reported whether the child is in bed.
+
+        `delay_s` is how late the reading can be: the radar distance window
+        confirms an empty bed only after a while, and a caregiver who lifted
+        the child out may be gone by then.
+        """
+        if (
+            self.signals.presence is True
+            and in_bed is False
+            and not self.signals.caregiver_present(now, extra_s=delay_s)
+        ):
             self.left_unattended = True
         if in_bed is not False:
             self.left_unattended = False
