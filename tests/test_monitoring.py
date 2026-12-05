@@ -898,3 +898,51 @@ async def test_while_home_assistant_starts_missing_things_are_not_problems_yet(
     hass.set_state(CoreState.running)
     await _sound(hass, freezer, 4)
     assert monitor.problems == ["local_alarm", "notify"]
+
+
+async def test_implausibly_slow_radar_rate_is_not_breathing(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """The MR60BHA2 shows 1.0 for minutes when it has lost the chest: that is no reading."""
+    entry = make_entry(place={CONF_FRIGATE_CAMERA: CAMERA, CONF_BREATH_RATE_ENTITY: "sensor.radar_breath"})
+    hass.states.async_set("sensor.radar_breath", "42")
+    await _start(hass, entry, freezer)
+    await _sound(hass, freezer, 20)
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
+
+    hass.states.async_set("sensor.radar_breath", "1.0")
+    await _sound(hass, freezer, 20)
+
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
+    assert entry.runtime_data.coordinator.monitor.problems == ["vital_sensor"]
+
+    hass.states.async_set("sensor.radar_breath", "38")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
+    assert entry.runtime_data.coordinator.monitor.problems == []
+
+
+async def test_heart_rate_follows_the_radar_and_expires(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_BREATH_RATE_ENTITY: "sensor.radar_breath",
+            CONF_HEART_RATE_ENTITY: "sensor.radar_heart",
+        }
+    )
+    hass.states.async_set("sensor.radar_breath", "42")
+    hass.states.async_set("sensor.radar_heart", "120")
+    await _start(hass, entry, freezer)
+    await _sound(hass, freezer, 70)
+    assert state_of(hass, entry, "sensor", "heart_rate") == "120.0"
+
+    # A new heart rate shows within a tick, not only with the next minute's refresh.
+    hass.states.async_set("sensor.radar_heart", "124")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "sensor", "heart_rate") == "124.0"
+
+    # Out of range the radar keeps its last value but stops reporting it.
+    await _sound(hass, freezer, 124)
+    assert state_of(hass, entry, "sensor", "heart_rate") == "unknown"

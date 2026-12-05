@@ -144,12 +144,12 @@ Ein 60-GHz-Radarmodul, als Kit mit einem XIAO ESP32-C6 erhältlich. Mit ESPHome 
 
 #### Erste Schritte mit dem Kit
 
-Die Schritte stammen aus der [Anleitung von Seeed](https://wiki.seeedstudio.com/ha_with_mr60bha2/) und sind hier nicht an einem Gerät nachvollzogen.
+Die Schritte stammen aus der [Anleitung von Seeed](https://wiki.seeedstudio.com/ha_with_mr60bha2/). Sie wurden im Dezember 2026 an einem echten Kit nachvollzogen und funktionierten wie beschrieben (Firmware des Kits: ESPHome 2024.12.2, Projekt `seeedstudio.mr60bha2_kit` 2.0; Home Assistant 2026.10.4).
 
 1. Das Kit kommt laut Seeed mit ESPHome-Firmware. Für den Anfang musst du nichts flashen. Strom über USB-C genügt; ein Ladegerät reicht, ein Computer ist nicht nötig.
 2. Das Gerät öffnet ein eigenes WLAN namens `seeedstudio-mr60bha2`. Verbinde ein Handy oder Notebook damit, öffne `192.168.4.1` und trage dein WLAN ein. Der ESP32-C6 funkt nur im 2,4-GHz-Band.
 3. In Home Assistant erscheint es unter Einstellungen → Geräte & Dienste als entdecktes ESPHome-Gerät „Seeed Studio MR60BHA2 Kit …". Übernimm es.
-4. Das Gerät bringt diese Entitäten mit: „Real-time respiratory rate" (Atemrate), „Real-time heart rate" (Herzrate), „Person Information" (Ziel vorhanden), „Distance to detection object", „Target number", dazu einen Helligkeitssensor und eine RGB-LED als Licht. Schalte die LED aus, bevor das Gerät an ein Bett kommt.
+4. Das Gerät bringt diese Entitäten mit: „Real-time respiratory rate" (Atemrate), „Real-time heart rate" (Herzrate), „Person Information" (Ziel vorhanden), „Distance to detection object", „Target Number", dazu einen Helligkeitssensor und eine RGB-LED als Licht. Schalte die LED aus, bevor das Gerät an ein Bett kommt.
 5. Mach den Vortest an einem Erwachsenen (letzter Punkt der Liste oben), bevor du etwas in CheckBaby einträgst.
 6. Trage dann im Schlafplatz „Real-time respiratory rate" unter „Atemraten-Sensor (Radar)" und „Real-time heart rate" unter „Herzraten-Sensor (Radar)" ein. Lass den Schalter „Atembewegungs-Alarm" aus.
 
@@ -165,6 +165,18 @@ Aus derselben Anleitung, für Radar-Firmware ab 1.6.12; nichts davon ist hier ge
 - Ventilator, Klimaanlage oder ein wehender Vorhang können ohne Person eine Herzrate ungleich null erzeugen; die Atemrate bleibt dabei laut Seeed 0.
 - Die Zahl der Ziele nennt Seeed experimentell.
 - Die Firmware des Radarmoduls selbst lässt sich nur über USB im Gehäuse mit einem Programm von Seeed aktualisieren, nicht über ESPHome.
+
+#### Erste Erfahrungen mit einem echten Kit
+
+Ein Kit, ein Erwachsener, ein Tag und eine Nacht im Dezember 2026. Das sind Beobachtungen, keine Messungen gegen eine Referenz:
+
+- Die Entitäts-IDs folgen dem Gerätenamen, zum Beispiel `sensor.seeed_studio_mr60bha2_kit_<id>_real_time_respiratory_rate`, `…_real_time_heart_rate` und `binary_sensor.seeed_studio_mr60bha2_kit_<id>_person_information`. Das Kit nutzt keinen API-Schlüssel zur Verschlüsselung.
+- **Die Herzrate** war der überzeugendste Wert. Sie bleibt manchmal eine Weile auf einem Wert stehen.
+- **Die Atemrate** ist nur mittelmäßig. Schaut die Person nicht zum Sensor, zeigt sie oft **minutenlang 1,0** und springt dann wieder hoch. CheckBaby wertet deshalb eine Rate über 0 und unter 5 pro Minute als „kein Messwert" (die Quelle gilt als unbrauchbar), nicht als Atmung.
+- **Das Modul verstummt, wenn niemand in Reichweite ist.** An einem Tag wurde die Vitalquelle 23-mal als Problem gemeldet, von wenigen Sekunden bis zu einer ganzen Nacht (10 Stunden), jedes Mal, weil die Atemrate zwei Minuten lang nicht gemeldet wurde. Das passt zur Angabe von Seeed, dass die Werte außerhalb der Reichweite nicht mehr aktualisiert werden. Solange niemand am Sensor ist, ist das zu erwarten; am Bett mit einem Kind in Reichweite darf es nicht passieren.
+- **„Person Information" meldete den ganzen Tag „erkannt"**, auch wenn niemand vor dem Gerät saß. Die Präsenz reicht etwa 4 m weit und erfasst den ganzen Raum. Nutze sie nicht als „Präsenzsensor für das Bett", bis eine bessere Quelle gefunden ist, sonst hält CheckBaby das Kind für im Bett.
+- Abstand und Helligkeit wirkten plausibel; „Target Number" stimmte nicht immer (Seeed nennt sie experimentell).
+- Der Atembewegungs-Alarm sollte mit diesem Modul aus bleiben, bis der Test mit angehaltener Luft und leerem Bett am echten Bett gemacht ist.
 
 ### Aqara FP2
 

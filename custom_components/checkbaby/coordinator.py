@@ -88,6 +88,10 @@ _SOURCES = (
 _ENGINE_VALID = ("periodic", "gross_motion", "no_motion")
 # A radar reading that has not been reported again for this long is not a reading.
 _VITAL_SENSOR_MAX_AGE = 120.0
+# Breathing rates above 0 and below this are not a measurement. The Seeed
+# MR60BHA2 reports 1.0 for long stretches when it has lost the chest; nobody
+# asleep breathes that slowly (newborns 30 to 60 per minute, adults 8 or more).
+_MIN_BREATH_RATE = 5.0
 # Entities are told about a new snapshot at least this often, even if nothing changed.
 _REFRESH_SECONDS = 60.0
 _SAVE_DELAY_SECONDS = 15
@@ -113,6 +117,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.notifier = Notifier(hass, self)
         self.budget = Budget(int(entry.options.get(CONF_AI_BUDGET, DEFAULT_AI_BUDGET)))
         self.heart_rate: float | None = None
+        self._shown_heart_rate: float | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._source_unsubs: list[CALLBACK_TYPE] = []
@@ -460,9 +465,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._health(SOURCE_AUDIO, value is not None, now)
         signals.temperature = self._celsius(place.temperature_entity)
         signals.humidity = self._number(place.humidity_entity)
-        self.heart_rate = self._number(place.heart_rate_entity)
+        # A radar keeps showing its last heart rate once the person is out of range.
+        self.heart_rate = self._number(place.heart_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
         if place.breath_rate_entity:
             rate = self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
+            if rate is not None and 0 < rate < _MIN_BREATH_RATE:
+                rate = None
             signals.set_vital(
                 VITAL_RADAR, valid=rate is not None, breathing=bool(rate), moving=False, rate=rate, now=now
             )
@@ -530,8 +538,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._heartbeat()
 
         snapshot = self.monitor.snapshot(now, *self._day_and_night_start())
-        if snapshot != self.data or now - self._last_refresh >= _REFRESH_SECONDS:
+        # The heart rate is not part of the snapshot; its entity follows it all the same.
+        if (
+            snapshot != self.data
+            or self.heart_rate != self._shown_heart_rate
+            or now - self._last_refresh >= _REFRESH_SECONDS
+        ):
             self._last_refresh = now
+            self._shown_heart_rate = self.heart_rate
             self.async_set_updated_data(snapshot)
         self._schedule_save()
 

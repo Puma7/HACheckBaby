@@ -2,6 +2,9 @@
 
 ## 0.0.3 (unreleased)
 
+- Radar breathing rates above 0 and below 5 per minute are no longer taken as breathing. The Seeed MR60BHA2 shows 1.0 for minutes when it has lost the chest; such a value now makes the vital source unusable (problem `vital_sensor`) instead of counting as "breathing movement seen".
+- The heart rate shown by CheckBaby follows the radar within a tick instead of once a minute, and becomes unknown when the radar has not reported it for two minutes, like the breathing rate. Before, it kept the radar's last value forever.
+- The guide for the Seeed MR60BHA2 now describes what a real kit did: setup as described by Seeed, a breathing rate that often sits at 1.0, a presence entity that reports "detected" all day, and a module that falls silent while nobody is in range.
 - Setup: a new optional page for the AI assessment, with a note on where the model itself is added (Google Gemini, OpenRouter or a local model, as their own Home Assistant integrations).
 - Options: three short pages (who is told, AI assessment, other devices) instead of one long form.
 - The switch "AI assessment" is on by default and only pauses the assessment; it runs once an AI task and the consent are set.

@@ -144,12 +144,12 @@ A 60 GHz radar module sold as a kit with a XIAO ESP32-C6. With ESPHome it report
 
 #### First steps with the kit
 
-These steps come from [Seeed's guide](https://wiki.seeedstudio.com/ha_with_mr60bha2/) and have not been followed on a device here.
+These steps come from [Seeed's guide](https://wiki.seeedstudio.com/ha_with_mr60bha2/). They were followed on a real kit in December 2026 and worked as described (kit firmware: ESPHome 2024.12.2, project `seeedstudio.mr60bha2_kit` 2.0; Home Assistant 2026.10.4).
 
 1. According to Seeed the kit ships with ESPHome firmware. You do not have to flash anything to begin. Power over USB-C is enough; a charger will do, no computer is needed.
 2. The device opens a Wi-Fi network of its own called `seeedstudio-mr60bha2`. Connect a phone or notebook to it, open `192.168.4.1` and enter your Wi-Fi. The ESP32-C6 uses the 2.4 GHz band only.
 3. In Home Assistant it appears under Settings → Devices & services as a discovered ESPHome device "Seeed Studio MR60BHA2 Kit …". Add it.
-4. The device brings these entities: "Real-time respiratory rate", "Real-time heart rate", "Person Information" (target present), "Distance to detection object", "Target number", plus a light sensor and an RGB LED as a light. Switch the LED off before the device goes near a bed.
+4. The device brings these entities: "Real-time respiratory rate", "Real-time heart rate", "Person Information" (target present), "Distance to detection object", "Target Number", plus a light sensor and an RGB LED as a light. Switch the LED off before the device goes near a bed.
 5. Do the test on an adult (last item of the list above) before you enter anything in CheckBaby.
 6. Then enter "Real-time respiratory rate" under "Breathing rate sensor (radar)" and "Real-time heart rate" under "Heart rate sensor (radar)" in the sleep place. Leave the switch "Breathing-movement alert" off.
 
@@ -165,6 +165,18 @@ From the same guide, for radar firmware 1.6.12 and later; none of it has been me
 - A fan, an air conditioner or a moving curtain can produce a heart rate other than zero with no person present; according to Seeed the breathing rate stays 0.
 - Seeed calls the number of targets experimental.
 - The firmware of the radar module itself can only be updated over USB inside the case with a program from Seeed, not through ESPHome.
+
+#### First experience with a real kit
+
+One kit, one adult, one day and night, December 2026. These are observations, not measurements against a reference:
+
+- The entity IDs follow the device name, for example `sensor.seeed_studio_mr60bha2_kit_<id>_real_time_respiratory_rate`, `…_real_time_heart_rate` and `binary_sensor.seeed_studio_mr60bha2_kit_<id>_person_information`. The kit uses no API encryption key.
+- **Heart rate** was the most convincing value. It sometimes stays on one value for a while.
+- **Breathing rate** is only fair. When the person does not face the sensor it often shows **1.0 for minutes** and then jumps back up. CheckBaby therefore treats a rate above 0 and below 5 per minute as "no reading" (the source counts as unusable), not as breathing.
+- **The module falls silent when nobody is in range.** Over one day the vital source was reported as a problem 23 times, from a few seconds up to a whole night (10 hours), each time because the breathing rate had not been reported for two minutes. This matches Seeed's statement that the values stop updating out of range. It is expected while nobody is at the sensor; at a bed with a child in range it must not happen.
+- **"Person Information" showed "detected" all day**, also while nobody sat in front of the device. Presence reaches about 4 m and covers the whole room. Do not use it as "Presence sensor for the bed" until a better source is found, because CheckBaby would then believe that the child is in bed.
+- Distance and light level looked plausible; "Target Number" was not always right (Seeed calls it experimental).
+- The breathing-movement alert should stay off with this module until the test with held breath and the empty bed has been done at the real bed.
 
 ### Aqara FP2
 
