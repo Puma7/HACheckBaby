@@ -799,6 +799,6 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """Numbers and a sentence for the night so far."""
         now = self._now()
         _, night_start = self._day_and_night_start()
-        report = night_report(self.monitor.sleep_log, night_start, now)
+        report = night_report(self.monitor.sleep_log, night_start, now, self.monitor.vital_log)
         report["summary"] = night_report_text(self.language, self.child_name, report)
         return report

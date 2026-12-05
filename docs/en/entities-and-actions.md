@@ -168,6 +168,7 @@ A voice command "How is the baby?" is not built in. You can call `checkbaby.quic
 | `wakeups` | Number of wake-ups |
 | `sleep_phases` | Number of separate sleep phases |
 | `longest_stretch_seconds` | Longest sleep phase in seconds |
+| `vital_sources` | How well the vital sources covered the sleep: under `sources`, per source (`radar`, `video`), `watched_seconds` (sleep during which the source was set up), `usable_percent` (share of it with a usable reading), `dropouts` and `longest_dropout_seconds`; plus `breathing_hints` (how often the rule "no breathing movement" held) and `breathing_hints_shadow` (of them only recorded). The sentence in `summary` names these numbers too. |
 | `summary` | One sentence with these numbers |
 
 A new sleep that starts less than 20 minutes after the last one ended counts as a continuation of the same sleep phase.

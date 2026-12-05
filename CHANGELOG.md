@@ -2,6 +2,7 @@
 
 ## 0.0.3 (unreleased)
 
+- The night report now says, for each vital source (radar, vital engine), for how much of the sleep it had a usable reading, how often it dropped out and for how long at most, and how often the rule "no breathing movement" held (and how many of those were only recorded in shadow mode). The action `checkbaby.night_report` returns the numbers under `vital_sources`. They survive restarts. Meant for the two weeks of shadow mode before deciding whether a source may raise the alert.
 - A radar breathing rate of 0 no longer counts as "no breathing movement" unless a bed sensor says "in bed" at that moment. The ESPHome component of the Seeed MR60BHA2 never publishes a rate of 0 while it sees someone; it publishes 0 only when it sees nobody. Before, an empty room after lifting the child out looked like a pause in breathing and could raise the breathing-movement alert.
 - New optional fields in the sleep place: "Distance sensor (radar)" with "Bed from" and "Bed up to" (cm). The bed counts as occupied after 10 seconds inside this window and as empty after 60 seconds outside it; without a fresh distance it is unknown, never empty. Meant for the MR60BHA2, whose presence entity covers the whole room.
 - A radar without a reading is no longer a monitoring problem while a bed sensor says the bed is empty.

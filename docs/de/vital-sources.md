@@ -114,7 +114,7 @@ Schaltest du den Alarm ein, während ein aufgezeichneter Alarm besteht, meldet e
 
 Der Schalter entscheidet auch, wie schwer eine ausgefallene Quelle wiegt. Solange er aus ist, wird ein Radarsensor ohne Messwert (`vital_sensor`) oder eine Vital-Engine, die offline ist (`engine`), in der Liste der Störungen und als Hinweis angezeigt, sendet aber keine Benachrichtigung. Solange er an ist, hängt ein Alarm an diesen Quellen: Fällt eine aus, entsteht die Warnung „Überwachung gestört", die nach fünf Minuten kritisch wird.
 
-Ein sinnvoller Umgang mit dem Schattenmodus: mindestens 14 Nächte laufen lassen, jeden Morgen die Diagnose herunterladen oder den Sensor „Alarmstufe" mit seinen Attributen aufzeichnen, und zählen, wie oft die Regel galt, obwohl alles in Ordnung war. Ein Werkzeug zur Auswertung ist noch nicht gebaut.
+Ein sinnvoller Umgang mit dem Schattenmodus: mindestens 14 Nächte laufen lassen, jeden Morgen die Diagnose herunterladen oder den Sensor „Alarmstufe" mit seinen Attributen aufzeichnen, und zählen, wie oft die Regel galt, obwohl alles in Ordnung war. Dabei hilft der Nachtbericht (Taste „Nachtbericht senden“ oder Aktion `checkbaby.night_report`): Er nennt für jede Vitalquelle, während wie viel Prozent des Schlafs sie einen brauchbaren Messwert hatte, wie oft sie ausgesetzt hat und wie lange höchstens, und wie oft die Regel galt, davon wie oft nur aufgezeichnet. Eine Quelle, die nachts oft aussetzt, taugt nicht für den Alarm, gleich wie selten sie fehlalarmiert. Ob eine aufgezeichnete Regel ein Fehlalarm war, kann nur jemand beurteilen, der nachgesehen hat; das zählt CheckBaby nicht für dich.
 
 ### Warum 20 Sekunden die Untergrenze sind
 
