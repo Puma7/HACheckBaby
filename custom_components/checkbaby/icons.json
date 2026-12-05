@@ -116,6 +116,9 @@
       },
       "tired_note": {
         "default": "mdi:sleep"
+      },
+      "radar_low_rate": {
+        "default": "mdi:lungs"
       }
     },
     "number": {

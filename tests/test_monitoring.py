@@ -927,13 +927,70 @@ async def test_implausibly_slow_radar_rate_is_not_breathing(
     hass.states.async_set("sensor.radar_breath", "1.0")
     await _sound(hass, freezer, 20)
 
+    # It dips to 1.0 for some seconds while someone breathes: no reading, but no fault.
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
+    assert entry.runtime_data.coordinator.monitor.problems == []
+
+    # A minute of 1.0 is the radar that lost the chest.
+    hass.states.async_set("sensor.radar_breath", "1.0", force_update=True)
+    await _sound(hass, freezer, 42)
     assert entry.runtime_data.coordinator.monitor.problems == ["vital_sensor"]
 
     hass.states.async_set("sensor.radar_breath", "38")
     await _sound(hass, freezer, 2)
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
     assert entry.runtime_data.coordinator.monitor.problems == []
+
+
+async def test_radar_rate_of_one_can_count_as_no_breathing(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """Holding the breath, the MR60BHA2 shows 1.0 after 20 to 30 s. Switched on, that counts as no breathing."""
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_BREATH_RATE_ENTITY: "sensor.radar_breath",
+            CONF_PRESENCE_ENTITY: "binary_sensor.in_bed",
+        }
+    )
+    hass.states.async_set("binary_sensor.in_bed", "on")
+    hass.states.async_set("sensor.radar_breath", "20")
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "radar_low_rate")
+    await _sound(hass, freezer, 20)
+    monitor = entry.runtime_data.coordinator.monitor
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
+
+    def no_breathing() -> bool:
+        return any(alert.kind.value == "no_breathing" for alert in monitor.alerts.active.values())
+
+    # A dip shorter than the time until the alarm is no alarm and no fault.
+    hass.states.async_set("sensor.radar_breath", "1.0")
+    await _sound(hass, freezer, 12)
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "off"
+    assert not no_breathing()
+    assert monitor.problems == []
+    hass.states.async_set("sensor.radar_breath", "21")
+    await _sound(hass, freezer, 4)
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
+
+    # 1.0 for the time until the alarm (20 s) is no breathing movement.
+    hass.states.async_set("sensor.radar_breath", "1.0")
+    await _sound(hass, freezer, 22)
+    assert no_breathing()
+    assert monitor.problems == []
+
+    # Breathing again ends it.
+    hass.states.async_set("sensor.radar_breath", "18")
+    await _sound(hass, freezer, 4)
+    assert not no_breathing()
+
+    # Nobody in bed: 1.0 is no reading, never no breathing.
+    hass.states.async_set("binary_sensor.in_bed", "off")
+    hass.states.async_set("sensor.radar_breath", "1.0")
+    await _sound(hass, freezer, 40)
+    assert not no_breathing()
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
 
 
 async def test_heart_rate_follows_the_radar_and_expires(

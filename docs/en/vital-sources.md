@@ -21,7 +21,7 @@ Enter a sensor under **Breathing rate sensor (radar)** in the sleep place. Check
 | A number other than zero | Usable, breathing movement seen. The number is shown as "Breathing rate (estimate)". |
 | Zero, while the presence sensor for the bed (and the distance window, if set) says "in bed" right now | Usable, no breathing movement seen. |
 | Zero without that confirmation | Not usable: this is how the MR60BHA2 reports that it sees nobody (see below). The watchdog reports `vital_sensor`, unless a bed sensor says the bed is empty. |
-| Above zero but below 5 per minute | Not usable, as above. Nobody asleep breathes that slowly; the MR60BHA2 shows 1.0 for minutes when it has lost the chest. |
+| Above zero but below 5 per minute | Not usable. Nobody asleep breathes that slowly; the MR60BHA2 shows 1.0 when it sees no breathing movement or has lost the chest. Short dips are not a problem: `vital_sensor` comes only when the value stays like that for 60 seconds. With the switch **Radar rate below 5 means no breathing** it counts like a confirmed zero instead (see below). |
 | `unavailable`, `unknown`, not a number, or the entity is missing | Not usable. The watchdog reports `vital_sensor`, unless a bed sensor says the bed is empty. |
 | Any value that the sensor has not reported again for 120 seconds | Not usable, as above. A sensor that died while showing a rate would otherwise look like one that still measures it. |
 
@@ -176,7 +176,11 @@ According to the [source code of the ESPHome component](https://api-docs.esphome
 - **A 0 only comes when the module sees nobody.** The component then sets breathing rate, heart rate and distance to 0 and "Person Information" to off. CheckBaby therefore takes a 0 as "no breathing movement" only if another bed sensor says "in bed" at the same moment; otherwise the source counts as unusable. Without this rule an empty room after lifting the child out would have looked like a pause in breathing.
 - The kit uses Seeed's own copy of the component ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)). That it behaves the same is not verified. Check it with the pre-test: hold your breath in front of the sensor (does the value stay, drop to 0, or jump to 1.0?) and leave the room (does a 0 arrive?).
 
-For the breathing-movement alert this means: with this module a real pause does not raise it as "no breathing movement", at most as a problem with the source, and that comes only after two minutes. Leave it off.
+Measured on the kit with Seeed's firmware (December 2026, one adult): holding the breath, the value did not stay and did not drop to 0. After about 20 to 30 seconds it jumped to **1.0 and stayed there** as long as no breathing came. During normal breathing it also dips to 1.0 for some seconds now and then. So a 1.0 means "no breathing movement" when it lasts long enough.
+
+That is what the switch **Radar rate below 5 means no breathing** is for (off by default). When it is on, a rate above 0 and below 5 counts like a confirmed zero: as "no breathing movement", but only while a bed sensor says "in bed" at the same moment. It raises the alert only once it has lasted for **No breathing movement until the alert** without a break; the time counts from the last real rate. Set that time to **30 seconds** or more, so that the short dips raise nothing. Together with the module's delay, a real pause then takes about a minute to raise the alert.
+
+Leave the **Breathing-movement alert** off at first: then every "no breathing movement" is only recorded. Check for a few nights at the real bed how often it happens while all is well. This is not a medical device; the module is built for adults and not validated on infants.
 
 #### Finding the bed by distance
 
@@ -196,7 +200,7 @@ One kit, one adult, one day and night, December 2026. These are observations, no
 
 - The entity IDs follow the device name, for example `sensor.seeed_studio_mr60bha2_kit_<id>_real_time_respiratory_rate`, `…_real_time_heart_rate` and `binary_sensor.seeed_studio_mr60bha2_kit_<id>_person_information`. The kit uses no API encryption key.
 - **Heart rate** was the most convincing value. It sometimes stays on one value for a while.
-- **Breathing rate** is only fair. When the person does not face the sensor it often shows **1.0 for minutes** and then jumps back up. CheckBaby therefore treats a rate above 0 and below 5 per minute as "no reading" (the source counts as unusable), not as breathing.
+- **Breathing rate** is only fair. When the person does not face the sensor it often shows **1.0 for minutes** and then jumps back up. Holding the breath, it jumps to 1.0 after 20 to 30 seconds and stays there. CheckBaby therefore treats a rate above 0 and below 5 per minute as "no reading", and with the switch **Radar rate below 5 means no breathing** as "no breathing movement" (see above).
 - **The module falls silent when nobody is in range.** Over one day the vital source was reported as a problem 23 times, from a few seconds up to a whole night (10 hours), each time because the breathing rate had not been reported for two minutes. This matches Seeed's statement that the values stop updating out of range. It is expected while nobody is at the sensor; at a bed with a child in range it must not happen.
 - **"Person Information" showed "detected" all day**, also while nobody sat in front of the device. Presence reaches about 4 m and covers the whole room. Do not use it as "Presence sensor for the bed" until a better source is found, because CheckBaby would then believe that the child is in bed.
 - Distance and light level looked plausible; "Target Number" was not always right (Seeed calls it experimental).
@@ -208,7 +212,7 @@ Three blueprints in [`blueprints/automation/checkbaby/`](../../blueprints/automa
 
 | Blueprint | What it does |
 |---|---|
-| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Alarm when, after a reported breathing rate, the radar reports no new one for the time you set (at least 20 seconds) while "Person Information" is on. Repeats the notification until a rate is reported again, the bed is empty or a sign of life comes, then takes it off the phone. |
+| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Alarm when, after a reported breathing rate, the radar reports no new one for the time you set (at least 20 seconds) while "Person Information" is on. With the option **Rate below 5 means no breathing**, a 1.0 that lasts that long counts too. Repeats the notification until a rate is reported again, the bed is empty or a sign of life comes, then takes it off the phone. |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Hint when the radar has no usable value for the time you set, and when the estimated rate stays outside a range you choose without a break. |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Notification or your own actions when "Person Information" has been on or off for the time you set. |
 

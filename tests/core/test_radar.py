@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.checkbaby.radar import ENTER_S, LEAVE_S, BedWindow, breathing_rate, in_window
+from custom_components.checkbaby.radar import ENTER_S, LEAVE_S, BedWindow, breathing_rate, in_window, is_low
 
 
 @pytest.mark.parametrize(
@@ -24,6 +24,27 @@ from custom_components.checkbaby.radar import ENTER_S, LEAVE_S, BedWindow, breat
 )
 def test_breathing_rate(rate: float | None, someone_in_bed: bool, expected: float | None) -> None:
     assert breathing_rate(rate, someone_in_bed=someone_in_bed) == expected
+
+
+@pytest.mark.parametrize(
+    ("rate", "someone_in_bed", "expected"),
+    [
+        (None, True, None),
+        # Switched on, the 1.0 of a radar that sees no breathing counts like 0.
+        (1.0, True, 0.0),
+        (4.9, True, 0.0),
+        (1.0, False, None),
+        (0.0, True, 0.0),
+        (5.0, True, 5.0),
+    ],
+)
+def test_low_rate_as_no_breathing(rate: float | None, someone_in_bed: bool, expected: float | None) -> None:
+    assert breathing_rate(rate, someone_in_bed=someone_in_bed, low_is_no_breathing=True) == expected
+
+
+@pytest.mark.parametrize(("rate", "expected"), [(None, False), (0.0, False), (1.0, True), (4.9, True), (5.0, False)])
+def test_is_low(rate: float | None, expected: bool) -> None:
+    assert is_low(rate) is expected
 
 
 @pytest.mark.parametrize(
