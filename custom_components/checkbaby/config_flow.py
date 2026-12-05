@@ -43,6 +43,7 @@ from .const import (
     CONF_BIRTH_DATE,
     CONF_BREATH_RATE_ENTITY,
     CONF_CAMERA_ENTITY,
+    CONF_CAREGIVER_STATES,
     CONF_CHILD_NAME,
     CONF_CRY_ENTITY,
     CONF_DASHBOARD_PATH,
@@ -111,6 +112,7 @@ PLACE_SCHEMA = vol.Schema(
         vol.Optional(CONF_PRESENCE_ENTITY): _entity(["binary_sensor", "sensor"]),
         vol.Optional(CONF_IN_BED_STATES): TextSelector(),
         vol.Optional(CONF_EMPTY_STATES): TextSelector(),
+        vol.Optional(CONF_CAREGIVER_STATES): TextSelector(),
         vol.Optional(CONF_TEMPERATURE_ENTITY): _entity("sensor", device_class="temperature"),
         vol.Optional(CONF_HUMIDITY_ENTITY): _entity("sensor", device_class="humidity"),
         vol.Optional(CONF_BREATH_RATE_ENTITY): _entity("sensor"),
@@ -209,6 +211,12 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _overlap(data: dict[str, Any]) -> bool:
+    """True if one state is in two of the lists."""
+    lists = [set(parse_states(data.get(key))) for key in (CONF_IN_BED_STATES, CONF_EMPTY_STATES, CONF_CAREGIVER_STATES)]
+    return any(lists[i] & lists[j] for i in range(3) for j in range(i + 1, 3))
+
+
 def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
     """Clean sleep place input and report what is missing."""
     data = {
@@ -231,8 +239,13 @@ def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str
     ):
         # A sensor has no "on": without both lists every state would mean "unknown".
         errors[CONF_IN_BED_STATES] = "states_required"
-    elif set(parse_states(data.get(CONF_IN_BED_STATES))) & set(parse_states(data.get(CONF_EMPTY_STATES))):
+    elif _overlap(data):
         errors[CONF_EMPTY_STATES] = "states_overlap"
+    elif parse_states(data.get(CONF_CAREGIVER_STATES)) and not str(data.get(CONF_PRESENCE_ENTITY, "")).startswith(
+        "sensor."
+    ):
+        # A binary sensor only knows on and off; "on" as an adult would hide the child in bed.
+        errors[CONF_CAREGIVER_STATES] = "caregiver_needs_sensor"
     return data, errors
 
 

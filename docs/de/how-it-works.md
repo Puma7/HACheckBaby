@@ -25,7 +25,7 @@ Der Sensor **Zustand** hat sieben Werte. Ein Wechsel hängt immer davon ab, wie 
 Die Regeln werden in dieser Reihenfolge geprüft:
 
 1. **Unbekannt**, wenn eine Kernquelle gestört ist (siehe [Ausfallüberwachung](#die-ausfallüberwachung)) oder der Privatmodus an ist. Ein fehlendes Signal wird nie als „Schläft" angezeigt.
-2. **Betreut**, solange der Türkontakt offen ist oder die Kamera eine Person sieht (falls du diese Option eingeschaltet hast), und noch 20 Sekunden, nachdem die Tür geschlossen wurde oder die Person gegangen ist.
+2. **Betreut**, solange der Türkontakt offen ist, die Kamera eine Person sieht (falls du diese Option eingeschaltet hast) oder der Bett-Sensor einen der Zustände für „jemand ist beim Kind“ meldet, und noch 20 Sekunden, nachdem die Tür geschlossen wurde oder die Person gegangen ist.
 3. **Nicht im Bett**, solange der Präsenzsensor aus ist.
 4. **Weint**, sobald 8 Sekunden lang ununterbrochen Weinen oder 3 Sekunden lang Schreien zu hören war. Ist die Wein-Dauer bis zur Warnung kürzer als 8 Sekunden (durch „Empfindlichkeit" oder den Babysitter-Modus), folgt der Zustand dieser kürzeren Zeit, damit er nie hinter der Warnung zurückbleibt. Der Zustand bleibt „Weint", bis 60 Sekunden lang keines von beiden zu hören war; dann wird er „Wach".
 5. Sonst bewegt sich der Zustand so:
@@ -53,6 +53,7 @@ Mit den Aktionen `checkbaby.start_sleep` und `checkbaby.end_sleep` kannst du den
 | Keine Atembewegung | Kritisch | Siehe [Vitalquellen](vital-sources.md). Wird nur aufgezeichnet und nicht gemeldet, solange der Schalter „Atembewegungs-Alarm" aus ist. |
 | Risiko für die Atemwege, Bauchlage, Lose Gegenstände im Bett, Kamerablick verdeckt | Hinweis bis kritisch | Nur aus der KI-Bewertung, siehe [KI-Bewertung](ai-assessment.md). |
 | Bett verlassen | Warnung | Nur im Profil Kleinkind: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. |
+| Bett leer, niemand gesehen | Warnung | Profile Neugeborenes und Säugling: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. Ein jüngeres Kind kann nicht herausklettern; entweder ist etwas Ernstes passiert oder der Bett-Sensor irrt, und ein falsches „leer“ pausiert die Alarme, die das Kind betreffen. Endet, wenn jemand hereinkommt oder das Bett das Kind wieder meldet. |
 | Haustier im Bett | Warnung | Frigate sieht eine Katze oder einen Hund in der Bett-Zone. |
 | Raumklima | Hinweis oder Warnung | Die Raumtemperatur liegt seit 10 Minuten außerhalb des eingestellten Bereichs. Warnung bei mehr als 3 °C Abweichung, sonst Hinweis. Die Luftfeuchte wird nur angezeigt. |
 | Rauch oder CO | Kritisch | Einer der eingerichteten Melder ist an. Wird durchgereicht, auch wenn die Überwachung aus oder der Privatmodus an ist. |
@@ -61,7 +62,7 @@ Mit den Aktionen `checkbaby.start_sleep` und `checkbaby.end_sleep` kannst du den
 | Überwachung war unterbrochen | Warnung | Nach einem Start: Die Überwachung war an, und CheckBaby lief zwei Minuten oder länger nicht. |
 | Testalarm | Kritisch (oder Warnung) | Du hast „Testalarm" gedrückt. |
 
-Außer Rauch und Testalarm entstehen Alarme nur, solange **die Überwachung an und der Privatmodus aus** ist. Im Zustand „Betreut" pausieren Weinen, keine Atembewegung, Bett verlassen und die KI-Alarme und werden gelöscht; Überwachung gestört, Raumklima, Haustier, Internet und Rauch bleiben aktiv.
+Außer Rauch und Testalarm entstehen Alarme nur, solange **die Überwachung an und der Privatmodus aus** ist. Im Zustand „Betreut" pausieren Weinen, keine Atembewegung, Bett verlassen, Bett leer ohne Betreuung und die KI-Alarme und werden gelöscht; Überwachung gestört, Raumklima, Haustier, Internet und Rauch bleiben aktiv.
 
 Schreien wird nicht sofort kritisch. Es zählt wie Weinen mit kürzerer Bestätigungszeit; kritisch wird es über die Regel „seit drei Minuten unbeantwortet".
 
@@ -76,8 +77,8 @@ Es wird nichts gesendet. Der Alarm erscheint in den beiden Sensoren und im Ereig
 ### Warnung
 
 1. **Sofort:** eine Benachrichtigung an das Handy, das Dienst hat (an alle Handys, wenn „Hat Dienst" auf „Alle" steht, und im Babysitter-Modus immer an alle). Sie enthält das Kamerabild und drei Knöpfe: **Gesehen**, **5 min Ruhe** und **Live**, der dein Dashboard öffnet. Unter iOS wird sie als zeitkritisch („time-sensitive") gesendet.
-2. **Nach 60 Sekunden ohne Reaktion**, nur bei Weinen und „Bett verlassen": Der lokale Alarm wird eingeschaltet. Solange der Sensor für die Internetverbindung aus ist, geschieht das sofort.
-3. **Nach 180 Sekunden ohne Reaktion:** Die Benachrichtigung wird noch einmal gesendet, jetzt an alle Handys.
+2. **Nach 60 Sekunden ohne Reaktion**, nur bei Weinen, „Bett verlassen" und „Bett leer, niemand gesehen": Der lokale Alarm wird eingeschaltet. Solange der Sensor für die Internetverbindung aus ist, geschieht das sofort.
+3. **Nach 180 Sekunden ohne Reaktion** (die Zahl „Eskalation an alle nach“, 60 bis 600 Sekunden): Die Benachrichtigung wird noch einmal gesendet, jetzt an alle Handys.
 
 Endet dieselbe Warnung und kommt innerhalb von 120 Sekunden wieder, wird sie ohne neue Benachrichtigung wieder aktiv. So lässt ein flackerndes Signal dein Handy nicht alle paar Sekunden brummen. Die Regel schaut nur auf eine Warnung, die tatsächlich auf den Handys war: Ein Hinweis, der endet, ein Alarm, der nur aufgezeichnet wurde, oder eine Warnung, die „5 min Ruhe" zurückgehalten hat, hält die erste Benachrichtigung der nächsten Warnung nicht zurück.
 

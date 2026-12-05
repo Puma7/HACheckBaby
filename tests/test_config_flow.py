@@ -26,6 +26,7 @@ from custom_components.checkbaby.const import (
     CONF_DOOR_ENTITY,
     CONF_EMPTY_STATES,
     CONF_FRIGATE_CAMERA,
+    CONF_CAREGIVER_STATES,
     CONF_IN_BED_STATES,
     CONF_LOCAL_ALARM,
     CONF_NOTIFY_SERVICES,
@@ -146,6 +147,30 @@ async def test_same_child_cannot_be_added_twice(hass: HomeAssistant, config_entr
                 CONF_EMPTY_STATES: "baby",
             },
             {CONF_EMPTY_STATES: "states_overlap"},
+        ),
+        (
+            {
+                CONF_PLACE_NAME: "Crib",
+                CONF_FRIGATE_CAMERA: "nursery",
+                CONF_PRESENCE_ENTITY: "sensor.crib_state",
+                CONF_IN_BED_STATES: "baby",
+                CONF_EMPTY_STATES: "empty",
+                CONF_CAREGIVER_STATES: "Empty",
+            },
+            {CONF_EMPTY_STATES: "states_overlap"},
+        ),
+        (
+            {
+                CONF_PLACE_NAME: "Crib",
+                CONF_FRIGATE_CAMERA: "nursery",
+                CONF_PRESENCE_ENTITY: "binary_sensor.crib",
+                CONF_CAREGIVER_STATES: "on",
+            },
+            {CONF_CAREGIVER_STATES: "caregiver_needs_sensor"},
+        ),
+        (
+            {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "nursery", CONF_CAREGIVER_STATES: "adult"},
+            {CONF_CAREGIVER_STATES: "caregiver_needs_sensor"},
         ),
     ],
 )

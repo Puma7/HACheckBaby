@@ -99,6 +99,8 @@ class Signals:
     loud: Flag = field(default_factory=Flag)
     door_open: Flag = field(default_factory=Flag)
     person: Flag = field(default_factory=Flag)
+    # An adult at the bed, from a presence sensor with named states.
+    adult_at_bed: Flag = field(default_factory=Flag)
     pet_in_bed: Flag = field(default_factory=Flag)
     smoke: Flag = field(default_factory=Flag)
     presence: bool | None = None
@@ -177,12 +179,16 @@ class Signals:
             reading.last_breathing = None
 
     def caregiver_present(self, now: float, extra_s: float = 0.0) -> bool:
-        """Someone is with the child: door open (or just closed) or a person seen.
+        """Someone is with the child: door open (or just closed), a person or an adult at the bed seen.
 
         `extra_s` widens the look back, for a reading that arrives late.
         """
         within = CAREGIVER_LINGER_S + extra_s
-        return self.door_open.recently_active(now, within) or self.person.recently_active(now, within)
+        return (
+            self.door_open.recently_active(now, within)
+            or self.person.recently_active(now, within)
+            or self.adult_at_bed.recently_active(now, within)
+        )
 
     def distress(self, cry_confirm_s: float, scream_confirm_s: float, now: float) -> bool:
         """Crying or screaming long enough to count."""

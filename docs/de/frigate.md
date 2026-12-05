@@ -68,6 +68,7 @@ Frigate kann ab Version 0.17 ein kleines eigenes Bildmodell auf einen festen Aus
 Was dabei gilt:
 
 - Jeder Zustand, der in keiner Liste steht (hier `erwachsener`), macht das Bett **unbekannt, nicht leer**. Ein Erwachsener am Bett soll keine Alarme abschalten. Das gilt auch, wenn ein Radar-Abstand gleichzeitig „außerhalb des Betts“ meldet.
+- Trag `erwachsener` außerdem unter **Zustände für „jemand ist beim Kind“** ein: CheckBaby behandelt das dann wie eine offene Tür (Zustand „Betreut“), und wenn das Kind danach herausgenommen wird, kommt keine Warnung „Bett leer, niemand gesehen“.
 - „Bett leer“ pausiert die Alarme, die das Kind betreffen (der Zustand wird „Nicht im Bett“). Ein Modell, das ein Kind unter einer Decke für ein leeres Bett hält, ist deshalb gefährlich. Trag die Liste für „Bett leer“ erst ein, wenn das Modell ein paar Tage und Nächte lang richtig lag; bis dahin genügt es, den Sensor im Dashboard mitlaufen zu lassen.
 - Frigate meldet nur Änderungen. Bleibt das Modell hängen, sieht CheckBaby das nicht; überwacht wird nur, ob Frigate selbst erreichbar ist.
 - Das Labor und die Tests prüfen nur, wie CheckBaby die Zustände liest, nicht ein echtes Frigate-Modell.

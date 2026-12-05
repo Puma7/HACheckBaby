@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import json
 from typing import Any
 from unittest.mock import patch
@@ -36,6 +38,7 @@ from custom_components.checkbaby.const import (
     CONF_HEART_RATE_ENTITY,
     CONF_HEARTBEAT_BUTTONS,
     CONF_HUMIDITY_ENTITY,
+    CONF_CAREGIVER_STATES,
     CONF_IN_BED_STATES,
     CONF_INTERNET_ENTITY,
     CONF_LEVEL_ENTITY,
@@ -1113,6 +1116,62 @@ async def test_bed_from_named_states_such_as_a_frigate_state_classification(
     hass.states.async_set("sensor.nursery_crib", "unavailable")
     await _sound(hass, freezer, 2)
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+
+
+async def test_an_adult_state_counts_as_someone_with_the_child(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_PRESENCE_ENTITY: "sensor.nursery_crib",
+            CONF_IN_BED_STATES: "baby",
+            CONF_EMPTY_STATES: "empty",
+            CONF_CAREGIVER_STATES: "Adult",
+        }
+    )
+    hass.states.async_set("sensor.nursery_crib", "baby")
+    await _start(hass, entry, freezer)
+    hass.states.async_set("sensor.nursery_crib", "adult")
+    await _sound(hass, freezer, 2)
+    assert entry.runtime_data.coordinator.monitor.signals.caregiver_present(time.time())
+    assert state_of(hass, entry, "sensor", "state") == "attended"
+
+    hass.states.async_set("sensor.nursery_crib", "empty")
+    await _sound(hass, freezer, 60)
+    assert "bed_empty_unseen" not in str(pushes[PARENT_A])
+
+
+async def test_a_binary_presence_sensor_never_counts_as_an_adult(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    # Stored before the form rejected it: "on" as an adult would hide the child in bed.
+    entry = make_entry(
+        place={CONF_FRIGATE_CAMERA: CAMERA, CONF_PRESENCE_ENTITY: "binary_sensor.crib", CONF_CAREGIVER_STATES: "on"}
+    )
+    hass.states.async_set("binary_sensor.crib", "on")
+    await _start(hass, entry, freezer)
+    await _sound(hass, freezer, 2)
+    assert not entry.runtime_data.coordinator.monitor.signals.adult_at_bed.active
+
+
+async def test_bed_empty_with_nobody_seen_warns(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_PRESENCE_ENTITY: "sensor.nursery_crib",
+            CONF_IN_BED_STATES: "baby",
+            CONF_EMPTY_STATES: "empty",
+            CONF_CAREGIVER_STATES: "adult",
+        }
+    )
+    hass.states.async_set("sensor.nursery_crib", "baby")
+    await _start(hass, entry, freezer)
+    hass.states.async_set("sensor.nursery_crib", "empty")
+    await _sound(hass, freezer, 4)
+    assert any("nobody was seen" in str(push) for push in _real(pushes[PARENT_A]))
 
 
 async def test_an_outdated_subscription_drops_the_old_cameras_topics(

@@ -547,6 +547,13 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """
         answers: list[bool | None] = []
         now_answers: list[bool | None] = []
+        adult = False
+        # Only a sensor with its own states can name an adult; a binary sensor's "on" is the child.
+        if place.presence_entity and place.presence_entity.startswith("sensor.") and place.caregiver_states:
+            state = self.hass.states.get(place.presence_entity)
+            adult = state is not None and state.state.strip().lower() in place.caregiver_states
+        # Set on every refresh, so a place without the list (or a switch of place) clears it.
+        self.monitor.signals.adult_at_bed.set(adult, now)
         unsure = False
         if place.presence_entity:
             on = self._bed_state(place, place.presence_entity)

@@ -76,6 +76,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Abstand der KI-Routineprüfung | `number.baby_abstand_der_ki_routineprufung` | 2 bis 60 min | 10 min | Zeit zwischen den routinemäßigen KI-Bewertungen. |
 | Niedrigste Raumtemperatur | `number.baby_niedrigste_raumtemperatur` | 10 bis 22 °C | 16 °C | Unteres Ende des Bereichs für den Raumklima-Alarm. |
 | Höchste Raumtemperatur | `number.baby_hochste_raumtemperatur` | 18 bis 30 °C | 22 °C | Oberes Ende des Bereichs. |
+| Eskalation an alle nach | `number.baby_eskalation_an_alle_nach` | 60 bis 600 s | 180 s | Eine Warnung, die niemand beantwortet, geht nach dieser Zeit an alle Handys. |
 | Erinnerung an den Funktionstest | `number.baby_erinnerung_an_den_funktionstest` | 0 bis 90 Tage | 30 Tage | Nach so vielen Tagen ohne bestandenen Funktionstest erscheint ein Reparaturhinweis. 0 schaltet die Erinnerung ab. |
 
 ## Auswahlen
@@ -108,9 +109,9 @@ Der Zustellbericht des Testalarms nennt, welche Benachrichtigungsdienste die Nac
 
 | Name | Entitäts-ID | Bedeutung |
 |---|---|---|
-| Alarm | `event.baby_alarm` | Löst aus, wenn ein Alarm zum ersten Mal eine Benachrichtigung sendet und wenn er auf eine höhere Stufe steigt. Der Ereignistyp ist der Alarmgrund: `crying`, `no_breathing`, `airway_risk`, `prone_position`, `hazard`, `camera_view`, `left_bed`, `pet_in_bed`, `climate`, `smoke`, `monitoring_failure`, `internet_down`, `interruption`, `test`. Das Attribut `level` ist `warning` oder `critical`; die Einzelheiten des Alarms sind weitere Attribute. |
+| Alarm | `event.baby_alarm` | Löst aus, wenn ein Alarm zum ersten Mal eine Benachrichtigung sendet und wenn er auf eine höhere Stufe steigt. Der Ereignistyp ist der Alarmgrund: `crying`, `no_breathing`, `airway_risk`, `prone_position`, `hazard`, `camera_view`, `left_bed`, `bed_empty_unseen`, `pet_in_bed`, `climate`, `smoke`, `monitoring_failure`, `internet_down`, `interruption`, `test`. Das Attribut `level` ist `warning` oder `critical`; die Einzelheiten des Alarms sind weitere Attribute. |
 
-Das Ereignis löst nicht aus bei Hinweisen, bei Wiederholungen, bei der Wiederholung an alle Handys nach 180 Sekunden und bei Alarmen, die nur aufgezeichnet werden. Eine Warnung, die durch Schlummern zurückgehalten wird, löst aus, wenn sie nach der Ruhezeit gesendet wird.
+Das Ereignis löst nicht aus bei Hinweisen, bei Wiederholungen, bei der Wiederholung an alle Handys nach der Zeit unter „Eskalation an alle nach“ und bei Alarmen, die nur aufgezeichnet werden. Eine Warnung, die durch Schlummern zurückgehalten wird, löst aus, wenn sie nach der Ruhezeit gesendet wird.
 
 Wie du diese Entität, den Binärsensor „Unbeantworteter Alarm" oder den lokalen Alarm für ein Wanddisplay nutzt, steht unter [Wanddisplays und Tablets](how-it-works.md#wanddisplays-und-tablets).
 

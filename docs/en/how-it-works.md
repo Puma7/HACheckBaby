@@ -25,7 +25,7 @@ The sensor **State** has seven values. A change always depends on how long somet
 The rules are checked in this order:
 
 1. **Unknown** if a core source has a problem (see [the watchdog](#the-watchdog)) or privacy mode is on. A missing signal is never shown as "Asleep".
-2. **Attended** while the door contact is open or the camera sees a person (if you turned that option on), and for 20 seconds after the door closed or the person left.
+2. **Attended** while the door contact is open, the camera sees a person (if you turned that option on) or the bed sensor reports one of the states for "someone is with the child", and for 20 seconds after the door closed or the person left.
 3. **Not in bed** while the presence sensor is off.
 4. **Crying** once crying has been heard without a break for 8 seconds, or screaming for 3 seconds. If the crying time before a warning is shorter than 8 seconds (through "Sensitivity" or babysitter mode), the state follows that shorter time, so that it never lags behind the warning. The state stays "Crying" until neither has been heard for 60 seconds; then it becomes "Awake".
 5. Otherwise the state moves like this:
@@ -53,6 +53,7 @@ With the actions `checkbaby.start_sleep` and `checkbaby.end_sleep` you can set t
 | No breathing movement | Critical | See [Vital sources](vital-sources.md). Only recorded, not announced, while the switch "Breathing-movement alert" is off. |
 | Airway risk, Prone position, Loose objects in bed, Camera view blocked | Hint to critical | From the AI assessment only, see [AI assessment](ai-assessment.md). |
 | Left the bed | Warning | Toddler profile only: the presence sensor switches from on to off while nobody is with the child. |
+| Bed empty, nobody seen | Warning | Newborn and infant profiles: the presence sensor switches from on to off while nobody is with the child. A younger child cannot climb out, so either something is seriously wrong or the bed sensor is; a wrong "empty" pauses the alerts about the child. Ends when someone comes in or the bed reports the child again. |
 | Pet in bed | Warning | Frigate sees a cat or dog in the bed zone. |
 | Room climate | Hint or warning | The room temperature has been outside the range you set for 10 minutes. A warning if it is off by more than 3 °C, otherwise a hint. Humidity is displayed only. |
 | Smoke or CO | Critical | One of the configured detectors is on. Passed through even while Monitoring is off or privacy mode is on. |
@@ -61,7 +62,7 @@ With the actions `checkbaby.start_sleep` and `checkbaby.end_sleep` you can set t
 | Monitoring was interrupted | Warning | After a start: Monitoring was on and CheckBaby was not running for two minutes or longer. |
 | Test alert | Critical (or warning) | You pressed "Test alert". |
 
-Except for smoke and the test alert, alerts are only raised while **Monitoring is on and privacy mode is off**. While the state is "Attended", crying, no breathing movement, left the bed and the AI alerts are paused and cleared; monitoring failure, climate, pet, internet and smoke stay active.
+Except for smoke and the test alert, alerts are only raised while **Monitoring is on and privacy mode is off**. While the state is "Attended", crying, no breathing movement, left the bed, bed empty with nobody seen and the AI alerts are paused and cleared; monitoring failure, climate, pet, internet and smoke stay active.
 
 Screaming does not go straight to critical. It is treated like crying with a shorter confirmation time; it becomes critical through the "unanswered for three minutes" rule.
 
@@ -76,8 +77,8 @@ Nothing is sent. The alert shows in the two sensors and in the event log of the 
 ### Warning
 
 1. **At once:** a notification to the phone that is on duty (to all phones if "On duty" is "Everyone", and always to all in babysitter mode). It carries the camera picture and three buttons: **Seen**, **Quiet for 5 min** and **Live**, which opens your dashboard. On iOS it is sent as time-sensitive.
-2. **After 60 seconds without a reaction**, for crying and "left the bed" only: the local alarm is switched on. While the internet connectivity sensor is off, this happens at once.
-3. **After 180 seconds without a reaction:** the notification is sent once more, now to all phones.
+2. **After 60 seconds without a reaction**, for crying, "left the bed" and "bed empty, nobody seen" only: the local alarm is switched on. While the internet connectivity sensor is off, this happens at once.
+3. **After 180 seconds without a reaction** (the number "Escalate to everyone after", 60 to 600 seconds): the notification is sent once more, now to all phones.
 
 If the same warning ends and comes back within 120 seconds, it becomes active again without a new notification. This keeps a signal that flickers from buzzing your phone every few seconds. The rule only looks at a warning that was actually on the phones: a hint that ends, an alert that was only recorded, or a warning that was held back by "Quiet for 5 min" does not hold back the first notification of the next warning.
 
