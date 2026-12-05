@@ -176,11 +176,13 @@ class Signals:
         for reading in self.vitals.values():
             reading.last_breathing = None
 
-    def caregiver_present(self, now: float) -> bool:
-        """Someone is with the child: door open (or just closed) or a person seen."""
-        return self.door_open.recently_active(now, CAREGIVER_LINGER_S) or self.person.recently_active(
-            now, CAREGIVER_LINGER_S
-        )
+    def caregiver_present(self, now: float, extra_s: float = 0.0) -> bool:
+        """Someone is with the child: door open (or just closed) or a person seen.
+
+        `extra_s` widens the look back, for a reading that arrives late.
+        """
+        within = CAREGIVER_LINGER_S + extra_s
+        return self.door_open.recently_active(now, within) or self.person.recently_active(now, within)
 
     def distress(self, cry_confirm_s: float, scream_confirm_s: float, now: float) -> bool:
         """Crying or screaming long enough to count."""
