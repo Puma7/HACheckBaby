@@ -1,0 +1,209 @@
+# CheckBaby blueprint: someone in bed / bed empty (MR60BHA2 or similar)
+#
+# NOT A MEDICAL DEVICE and not a safety function: a radar presence sensor can
+# miss a small child under a thick sleeping bag, and it can see a parent, a pet
+# or a moving curtain. Seeed calls the number of targets of the MR60BHA2
+# experimental.
+#
+# UNTESTED ON A REAL INSTALLATION: this file was loaded into the automated test
+# environment of Home Assistant 2026.2, where a simulated presence sensor ran
+# the actions for "in bed" and "bed empty". It has never been imported into a
+# real Home Assistant and never run against a real radar.
+#
+# Install: copy this file to config/blueprints/automation/checkbaby/ or use
+# Settings -> Automations & scenes -> Blueprints -> Import blueprint.
+
+blueprint:
+  name: "CheckBaby: someone in bed / bed empty (radar)"
+  description: >-
+    Tells you, or runs actions, when the presence sensor of a radar such as the
+    Seeed MR60BHA2 changes: someone is in bed, or the bed is empty.
+
+
+    Each notification is sent by a run of its own, so a notify service that
+    does not exist only loses that one message.
+
+
+    **Debounce:** a change only counts once it has held for the time you set,
+    so a short dropout of the radar or turning over does not send anything. A
+    change from or to "unavailable" never counts; use the blueprint "radar
+    reading check" to hear about a radar that has no reading.
+
+
+    Before you rely on it, note what the sensor reports with the bed empty,
+    with an adult lying still, and when you lift the child out. CheckBaby is
+    not a medical device.
+  domain: automation
+  author: CheckBaby
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    presence:
+      name: Presence sensor
+      description: >-
+        On the MR60BHA2 kit with Seeed's firmware it is called "Person
+        Information".
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    enable_entity:
+      name: Enable switch (optional)
+      description: If set, nothing happens while this entity is off.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain:
+                - input_boolean
+                - switch
+                - binary_sensor
+                - schedule
+    enter_delay:
+      name: In bed for at least
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 600
+          step: 5
+          unit_of_measurement: s
+          mode: box
+    leave_delay:
+      name: Empty for at least
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 600
+          step: 5
+          unit_of_measurement: s
+          mode: box
+    notify_enter:
+      name: Notify when someone is in bed
+      default: false
+      selector:
+        boolean: {}
+    notify_leave:
+      name: Notify when the bed is empty
+      default: true
+      selector:
+        boolean: {}
+    notify_targets:
+      name: Notify services
+      description: One per line, for example notify.mobile_app_pixel_8.
+      default: []
+      selector:
+        text:
+          multiple: true
+    language:
+      name: Language of the messages
+      default: de
+      selector:
+        select:
+          options:
+            - label: Deutsch
+              value: de
+            - label: English
+              value: en
+    child_name:
+      name: Name of the child or the bed
+      default: Baby
+      selector:
+        text: {}
+    enter_actions:
+      name: Actions when someone is in bed (optional)
+      default: []
+      selector:
+        action: {}
+    leave_actions:
+      name: Actions when the bed is empty (optional)
+      default: []
+      selector:
+        action: {}
+
+mode: queued
+max: 20
+
+triggers:
+  - trigger: state
+    entity_id: !input presence
+    from: "off"
+    to: "on"
+    for:
+      seconds: !input enter_delay
+    id: enter
+  - trigger: state
+    entity_id: !input presence
+    from: "on"
+    to: "off"
+    for:
+      seconds: !input leave_delay
+    id: leave
+  # Each notification goes out in a run of its own, so that a notify service
+  # that does not exist cannot keep the other phones from being told.
+  - trigger: event
+    id: send
+    event_type: checkbaby_radar_notify
+
+variables:
+  enable_entity: !input enable_entity
+  notify_enter: !input notify_enter
+  notify_leave: !input notify_leave
+  targets: !input notify_targets
+  language: !input language
+  child: !input child_name
+  tag: "checkbaby_radar_presence_{{ this.entity_id | replace('automation.', '') }}"
+  message: >-
+    {% if trigger.id == 'enter' %}{{ 'Radar: jemand liegt im Bett.' if language == 'de' else 'Radar: someone is in bed.' }}{% else %}{{ 'Radar: das Bett ist leer.' if language == 'de' else 'Radar: the bed is empty.' }}{% endif %}
+
+conditions:
+  - condition: template
+    value_template: >-
+      {% if trigger.id == 'send' %}{{ trigger.event.data.automation == this.entity_id }}
+      {% else %}{{ enable_entity == '' or is_state(enable_entity, 'on') }}{% endif %}
+
+actions:
+  - if:
+      - condition: trigger
+        id: send
+    then:
+      - action: "{{ trigger.event.data.action }}"
+        data:
+          title: "{{ trigger.event.data.title }}"
+          message: "{{ trigger.event.data.message }}"
+          data: "{{ trigger.event.data.data }}"
+      - stop: sent
+  - action: logbook.log
+    continue_on_error: true
+    data:
+      name: "CheckBaby radar"
+      entity_id: "{{ trigger.entity_id }}"
+      message: "{{ message }}"
+  - if:
+      - condition: template
+        value_template: >-
+          {{ (trigger.id == 'enter' and notify_enter) or (trigger.id == 'leave' and notify_leave) }}
+    then:
+      - repeat:
+          for_each: "{{ targets }}"
+          sequence:
+            - event: checkbaby_radar_notify
+              event_data:
+                automation: "{{ this.entity_id }}"
+                action: >-
+                  {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
+                title: "{{ child }}"
+                message: "{{ message }}"
+                data:
+                  # One notification per bed: "empty" replaces "in bed".
+                  tag: "{{ tag }}"
+  - if:
+      - condition: trigger
+        id: enter
+    then:
+      - sequence: !input enter_actions
+        continue_on_error: true
+    else:
+      - sequence: !input leave_actions
+        continue_on_error: true
