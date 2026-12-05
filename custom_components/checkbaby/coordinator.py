@@ -316,6 +316,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._bed_window = (
             BedWindow(place.bed_distance_min_cm, place.bed_distance_max_cm) if place.distance_entity else None
         )
+        # A low rate of the radar of another place says nothing about this one.
+        self._low_rate_since = None
         if not place.frigate_camera:
             if place.level_entity:
                 watchdog.expect(SOURCE_AUDIO, core=True)

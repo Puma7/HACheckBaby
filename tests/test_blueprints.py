@@ -495,6 +495,43 @@ async def test_no_breathing_low_rate_before_zero_is_not_breathing(
     assert len(clears(calls["push"])) == 1
 
 
+@pytest.mark.parametrize("reported_s", [2, 20])
+async def test_no_breathing_low_rate_that_falls_silent_alarms_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]], reported_s: int
+) -> None:
+    """A 1.0 that stops being reported still raises exactly one alarm, early or late in the time."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "20")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "low_rate_counts": True, "silence_time": 30})
+    await breathe(hass, freezer, 30, rate="20")
+    await breathe(hass, freezer, reported_s, rate="1.0")
+    await advance(hass, freezer, 60)
+    assert len(calls["siren"]) == 1
+
+
+async def test_no_breathing_silence_from_before_monitoring_does_not_count(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Silence that began while monitoring was off raises nothing once it is switched on."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set("input_boolean.baby_monitor", "off")
+    hass.states.async_set(RATE, "20")
+    inputs = {**NO_BREATHING, "low_rate_counts": True, "silence_time": 30, "enable_entity": "input_boolean.baby_monitor"}
+    await use(hass, "radar_no_breathing.yaml", inputs)
+    await breathe(hass, freezer, 30, rate="20")
+    await breathe(hass, freezer, 10, rate="1.0")
+    hass.states.async_set("input_boolean.baby_monitor", "on")
+    await breathe(hass, freezer, 40, rate="1.0")
+    assert alarms(calls["push"]) == []
+
+    # Breathing seen while on, then silence: that counts.
+    await breathe(hass, freezer, 20, rate="20")
+    await breathe(hass, freezer, 32, rate="1.0")
+    assert len(alarms(calls["push"])) == 1
+
+
 async def test_no_breathing_low_rate_ignored_when_switched_off(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
 ) -> None:

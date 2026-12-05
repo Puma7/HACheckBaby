@@ -82,6 +82,9 @@ blueprint:
     while it is on, and afterwards until the radar has reported breathing at
     least 10 seconds after it changed.
 
+    - Silence that began while the enable switch was off does not count: the
+    radar must report breathing again after it is switched on.
+
     - The time cannot be set below 20 seconds: pauses of up to about ten
     seconds are part of normal newborn breathing.
 
@@ -347,8 +350,13 @@ conditions:
                    time. Only the first check in that 5-second window counts,
                    so one silence starts one alarm. #}
                 {% set age = now().timestamp() - seen_ts %}
+                {% set low = low_counts and is_number(s.state) and s.state | float < 5 %}
+                {# With low rates counted, a low rate that stopped being
+                   reported counts here only if the trigger "low" cannot have
+                   raised the alarm: it stopped more than 15 s before the
+                   time was up. #}
                 {{ is_number(s.state) and s.state | float > 0
-                   and not (low_counts and s.state | float < 5)
+                   and (not low or seen_ts - s.last_changed.timestamp() < silence_time - 15)
                    and age >= silence_time and age < silence_time + 5 }}
               {% elif trigger.id == 'low' %}
                 {# A rate of 5 or more just before the low one, and the low
@@ -385,8 +393,13 @@ conditions:
                 {% endif %}
               {% endfor %}
               {{ ns.ok }}
+          # Monitoring is on, and was on already when breathing was last seen:
+          # silence that began while it was off does not count.
           - condition: template
-            value_template: "{{ enable_entity == '' or is_state(enable_entity, 'on') }}"
+            value_template: >-
+              {% set e = states[enable_entity] if enable_entity != '' else none %}
+              {{ enable_entity == ''
+                 or (e is not none and e.state == 'on' and e.last_changed.timestamp() <= seen_ts) }}
 
 actions:
   - if:
