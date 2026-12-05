@@ -15,6 +15,7 @@ Die MQTT-Themen unten sind die aus dem Code. Sie folgen der Frigate-Dokumentatio
 | `<präfix>/available` | `online`; alles andere zählt als offline | Ausfallüberwachung: Frigate läuft. |
 | `<präfix>/<kamera>/audio/crying` | `ON` / `OFF` | Weinen ist zu hören. |
 | `<präfix>/<kamera>/audio/scream` | `ON` / `OFF` | Schreien ist zu hören. Es zählt wie Weinen, mit kürzerer Bestätigungszeit. |
+| `<präfix>/<kamera>/audio/cough` | `ON` / `OFF` | Husten. Jeder Wechsel auf `ON` zählt als ein Hustenanfall für den Sensor „Husten heute Nacht“ und den Nachtbericht. Löst nie einen Alarm aus. |
 | `<präfix>/<kamera>/audio/dBFS` | eine Zahl | Geräuschpegel. Speist den Pegelsensor, den gelernten Grundpegel und „laut". Zugleich der Beleg für die Ausfallüberwachung, dass Ton ankommt. |
 | `<präfix>/<kamera>/motion` | `ON` / `OFF` | Bewegung im Bild. |
 | `<präfix>/<kamera>/person` | eine Anzahl | Nur wenn „Eine von der Kamera erkannte Person zählt als Betreuung" an ist: Eine Anzahl über null heißt, jemand ist beim Kind. |
@@ -35,7 +36,8 @@ Ein Beispiel liegt in [`docs/examples/frigate-camera.yaml`](../examples/frigate-
 3. **Die Audio-Erkennung ist für die Kamera eingeschaltet**, und **`listen` enthält `crying` und `scream`**. Laut Frigate-Dokumentation ist die Standardliste `bark`, `fire_alarm`, `scream`, `speech`, `yell`. `crying` steht nicht darin; mit den Standardwerten meldet Frigate also nie Weinen. `yell` kannst du für eigene Zwecke ergänzen; CheckBaby ignoriert es.
 4. **Die Bewegungserkennung läuft** für die Kamera, damit `<kamera>/motion` veröffentlicht wird.
 5. Optional, für die Haustier-Warnung: Frigate verfolgt `cat` und `dog`, und eine Zone deckt das Bett ab. Trage den Namen der Zone im Schlafplatz ein.
-6. Optional, für „Person zählt als Betreuung": Frigate verfolgt `person`. Lass die Option aus, wenn Frigate das Kind selbst als Person erkennt. Sonst würde das Kind als seine eigene Betreuung zählen, und die Alarme würden pausieren.
+6. Optional, für die Husten-Zählung: `cough` in `listen` aufnehmen. Das Label kommt aus Frigates Audiomodell; wie zuverlässig es ein Baby husten hört, ist nicht gemessen.
+7. Optional, für „Person zählt als Betreuung": Frigate verfolgt `person`. Lass die Option aus, wenn Frigate das Kind selbst als Person erkennt. Sonst würde das Kind als seine eigene Betreuung zählen, und die Alarme würden pausieren.
 
 Frigates eigene Schwellen (`min_volume`, der `threshold` je Label, `max_not_heard`) entscheiden, wann `crying` auf `ON` und wieder auf `OFF` geht. CheckBaby legt danach seine eigenen Zeiten darüber, siehe [So funktioniert es](how-it-works.md).
 

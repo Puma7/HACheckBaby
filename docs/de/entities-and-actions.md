@@ -28,6 +28,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Letzter Schlaf | `sensor.baby_letzter_schlaf` | Dauer des letzten abgeschlossenen Schlafs in Minuten. |
 | Schlaf heute | `sensor.baby_schlaf_heute` | Stunden Schlaf seit Mitternacht. |
 | Weinen heute | `sensor.baby_weinen_heute` | Minuten im Zustand „Weint" seit Mitternacht. |
+| Husten heute Nacht | `sensor.baby_husten_heute_nacht` | Wie oft Frigate seit dem letzten 18:00 Uhr Husten gemeldet hat (jeder Wechsel auf „an“ zählt einmal). Nur mit `cough` in Frigates `listen`; nie ein Alarm. |
 | Aufgewacht heute Nacht | `sensor.baby_aufgewacht_heute_nacht` | Wie oft das Kind seit dem letzten 18:00 Uhr von schlafend oder unruhig auf wach oder weinend gewechselt ist. |
 | Atemrate (Schätzung) | `sensor.baby_atemrate_schatzung` | Atemzüge pro Minute, wie sie eine Vitalquelle meldet, die gerade Atembewegung sieht. Eine Schätzung aus einer nicht validierten Quelle, keine Messung. |
 | Herzrate (Schätzung) | `sensor.baby_herzrate_schatzung` | Der Wert des eingerichteten Herzraten-Sensors. Nur Anzeige; er löst nie einen Alarm aus. |
@@ -168,6 +169,7 @@ Einen eingebauten Sprachbefehl „Wie geht es dem Baby?" gibt es nicht. Du kanns
 | `slept_seconds` | Sekunden Schlaf in dieser Zeit |
 | `cried_seconds` | Sekunden im Zustand „Weint" |
 | `wakeups` | Anzahl der Aufwachphasen |
+| `coughs` | Anzahl der Hustenanfälle |
 | `sleep_phases` | Anzahl getrennter Schlafphasen |
 | `longest_stretch_seconds` | Längste Schlafphase in Sekunden |
 | `vital_sources` | Wie gut die Vitalquellen den Schlaf abgedeckt haben: unter `sources` je Quelle (`radar`, `video`) `watched_seconds` (Schlaf, in dem die Quelle eingerichtet war), `usable_percent` (Anteil davon mit brauchbarem Messwert), `dropouts` (Aussetzer) und `longest_dropout_seconds`; dazu `breathing_hints` (wie oft die Regel „keine Atembewegung“ galt) und `breathing_hints_shadow` (davon nur aufgezeichnet). Der Satz in `summary` nennt diese Zahlen ebenfalls. |

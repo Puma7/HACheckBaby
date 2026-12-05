@@ -304,6 +304,9 @@
       "wakeups_tonight": {
         "name": "Wake-ups tonight"
       },
+      "coughs_tonight": {
+        "name": "Coughing tonight"
+      },
       "breathing_rate": {
         "name": "Breathing rate (estimate)"
       },

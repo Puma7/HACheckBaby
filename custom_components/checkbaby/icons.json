@@ -47,6 +47,9 @@
       "wakeups_tonight": {
         "default": "mdi:weather-night"
       },
+      "coughs_tonight": {
+        "default": "mdi:lungs"
+      },
       "breathing_rate": {
         "default": "mdi:lungs"
       },

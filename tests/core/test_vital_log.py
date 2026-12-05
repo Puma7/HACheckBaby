@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from custom_components.checkbaby.monitor import COUGH_STALE_S
 from custom_components.checkbaby.report import night_report, night_report_text
 from custom_components.checkbaby.sleep_log import SleepLog
 from custom_components.checkbaby.types import ChildState
@@ -163,3 +164,55 @@ def test_night_report_names_each_source() -> None:
     assert "Vital-Engine: brauchbarer Messwert während 100 %" in night_report_text("de", "Mia", report)
     # Without vital sources the report stays as it was.
     assert "Radar" not in night_report_text("en", "Mia", night_report(sleep, 0.0, 3600.0))
+
+
+def test_night_report_counts_coughing() -> None:
+    sleep = SleepLog()
+    sleep.on_state(ChildState.AWAKE, ChildState.ASLEEP, 0.0, mode="night", place=None)
+    sleep.cough(100.0)
+    sleep.cough(200.0)
+    sleep.cough(5000.0)
+    report = night_report(sleep, 0.0, 3600.0)
+    assert report["coughs"] == 2
+    assert night_report_text("en", "Mia", report).endswith(" Coughing heard 2 time(s).")
+    assert "2-mal Husten gehört." in night_report_text("de", "Mia", report)
+
+    stored = sleep.to_dict()
+    assert stored["coughs"] == [100.0, 200.0, 5000.0]
+    copy = SleepLog()
+    copy.restore(stored)
+    assert copy.coughs == sleep.coughs
+    broken = SleepLog()
+    broken.restore({**stored, "coughs": [100.0, "x", 200.0]})
+    assert broken.coughs_between(0.0, 3600.0) == 2
+    SleepLog().restore({**stored, "coughs": None})
+
+    # Coughing is reported also when no sleep was recorded.
+    awake = SleepLog()
+    awake.cough(100.0)
+    text_en = night_report_text("en", "Mia", night_report(awake, 0.0, 3600.0))
+    assert text_en == "Mia: no sleep recorded since the evening. Coughing heard 1 time(s)."
+
+
+def test_cough_bouts_survive_restarts_place_changes_and_lost_offs() -> None:
+    night = Night()
+    monitor = night.monitor
+    monitor.set_cough(True, night.now)
+    assert len(monitor.sleep_log.coughs) == 1
+    # A replayed ON after a restart is the same bout.
+    restored = Night()
+    restored.monitor.restore(monitor.to_dict())
+    restored.monitor.set_cough(True, night.now + 30)
+    assert len(restored.monitor.sleep_log.coughs) == 1
+    # The OFF was lost: an ON long after the counted one is a new bout.
+    monitor.set_cough(True, night.now + 30)
+    assert len(monitor.sleep_log.coughs) == 1
+    monitor.set_cough(True, night.now + COUGH_STALE_S)
+    assert len(monitor.sleep_log.coughs) == 2
+    # A new place starts without the old camera's bout.
+    monitor.change_place(night.now + COUGH_STALE_S + 1)
+    monitor.set_cough(True, night.now + COUGH_STALE_S + 2)
+    assert len(monitor.sleep_log.coughs) == 3
+    monitor.set_cough(False, night.now + COUGH_STALE_S + 3)
+    monitor.set_cough(True, night.now + COUGH_STALE_S + 4)
+    assert len(monitor.sleep_log.coughs) == 4

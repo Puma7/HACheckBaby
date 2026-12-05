@@ -23,7 +23,8 @@
 #   Frigate camera name:      nursery
 #   Frigate zone of the bed:  nursery_bed
 # and CheckBaby subscribes to frigate/available, frigate/nursery/audio/crying,
-# frigate/nursery/audio/scream, frigate/nursery/audio/dBFS,
+# frigate/nursery/audio/scream, frigate/nursery/audio/cough,
+# frigate/nursery/audio/dBFS,
 # frigate/nursery/motion, frigate/nursery_bed/cat and frigate/nursery_bed/dog.
 
 mqtt:
@@ -79,6 +80,7 @@ cameras:
       listen:
         - crying
         - scream
+        - cough   # optional: counted for "Coughing tonight", never an alert
         # - yell   # optional for your own use; CheckBaby does not read it
       filters:
         crying:

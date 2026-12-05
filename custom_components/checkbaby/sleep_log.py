@@ -46,6 +46,8 @@ class SleepLog:
         self.sessions: list[SleepSession] = []
         self.wakeups: list[float] = []
         self.crying: list[Interval] = []
+        # When a coughing bout began (Frigate's audio label went on).
+        self.coughs: list[float] = []
 
     @property
     def current(self) -> SleepSession | None:
@@ -96,6 +98,15 @@ class SleepLog:
             for interval in self.crying
         )
 
+    def cough(self, now: float) -> None:
+        """A coughing bout began."""
+        self.coughs.append(now)
+        del self.coughs[:-MAX_INTERVALS]
+
+    def coughs_between(self, since: float, until: float) -> int:
+        """Number of coughing bouts that began within the window."""
+        return sum(1 for moment in self.coughs if since <= moment <= until)
+
     def wakeups_between(self, since: float, until: float) -> int:
         """Number of times the child woke within the window."""
         return sum(1 for moment in self.wakeups if since <= moment <= until)
@@ -115,6 +126,7 @@ class SleepLog:
             ],
             "wakeups": list(self.wakeups),
             "crying": [[interval.start, interval.end] for interval in self.crying],
+            "coughs": list(self.coughs),
         }
 
     def restore(self, raw: dict[str, Any] | None) -> None:
@@ -137,6 +149,12 @@ class SleepLog:
         for moment in raw.get("wakeups", []):
             try:
                 self.wakeups.append(float(moment))
+            except (TypeError, ValueError):
+                continue
+        coughs = raw.get("coughs")
+        for moment in coughs if isinstance(coughs, list) else []:
+            try:
+                self.coughs.append(float(moment))
             except (TypeError, ValueError):
                 continue
         for interval in raw.get("crying", []):

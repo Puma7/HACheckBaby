@@ -15,6 +15,7 @@ The MQTT topics below are the ones in the code. They follow the Frigate document
 | `<prefix>/available` | `online`, anything else counts as offline | Watchdog: Frigate is running. |
 | `<prefix>/<camera>/audio/crying` | `ON` / `OFF` | Crying is being heard. |
 | `<prefix>/<camera>/audio/scream` | `ON` / `OFF` | Screaming is being heard. It counts like crying, with a shorter confirmation time. |
+| `<prefix>/<camera>/audio/cough` | `ON` / `OFF` | Coughing. Each change to `ON` counts as one coughing bout for the sensor "Coughing tonight" and the night report. Never raises an alert. |
 | `<prefix>/<camera>/audio/dBFS` | a number | Sound level. Feeds the level sensor, the learned noise floor and "loud". Also the watchdog's proof that sound is arriving. |
 | `<prefix>/<camera>/motion` | `ON` / `OFF` | Movement in the picture. |
 | `<prefix>/<camera>/person` | a count | Only if "A person seen by the camera counts as a caregiver" is on: a count above zero means someone is with the child. |
@@ -35,7 +36,8 @@ An example is in [`docs/examples/frigate-camera.yaml`](../examples/frigate-camer
 3. **Audio detection is enabled for the camera** and **`listen` contains `crying` and `scream`**. According to the Frigate documentation the default list is `bark`, `fire_alarm`, `scream`, `speech`, `yell`. `crying` is not in it, so with the defaults Frigate never reports crying. You may add `yell` for your own use; CheckBaby ignores it.
 4. **Motion detection runs** for the camera, so that `<camera>/motion` is published.
 5. Optional, for the pet warning: Frigate tracks `cat` and `dog`, and a zone covers the bed. Enter the zone's name in the sleep place.
-6. Optional, for "person counts as caregiver": Frigate tracks `person`. Leave the option off if Frigate detects the child itself as a person, otherwise the child would count as its own caregiver and the alerts would pause.
+6. Optional, for counting coughs: add `cough` to `listen`. The label comes from Frigate's audio model; how reliably it hears a baby cough has not been measured.
+7. Optional, for "person counts as caregiver": Frigate tracks `person`. Leave the option off if Frigate detects the child itself as a person, otherwise the child would count as its own caregiver and the alerts would pause.
 
 Frigate's own thresholds (`min_volume`, the per-label `threshold`, `max_not_heard`) decide when `crying` switches to `ON` and back to `OFF`. CheckBaby then applies its own durations on top, see [How it works](how-it-works.md).
 
