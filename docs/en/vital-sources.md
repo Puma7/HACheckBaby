@@ -140,7 +140,7 @@ Newborns breathe irregularly. Pauses of up to about ten seconds are part of norm
 A 60 GHz radar module sold as a kit with a XIAO ESP32-C6. With ESPHome it reports breathing rate, heart rate, distance and the number of targets locally, without a cloud. An example configuration is in [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml); it is untested.
 
 - Enter its breathing rate entity under "Breathing rate sensor (radar)" and its heart rate entity under "Heart rate sensor (radar)".
-- Its presence entity ("Person Information") covers the whole room and is no "Presence sensor for the bed". Use the distance instead (see "Finding the bed by distance"). If you enter it anyway, CheckBaby notices that it belongs to the same device as the breathing rate and never lets it confirm a rate of 0.
+- Its presence entity ("Person Information") covers the whole room and is no "Presence sensor for the bed". Use the distance instead (see "Finding the bed by distance").
 - The plan is to use only the robust statement "target present and breathing movement seen: yes or no" at first, not the exact rate. That is how the integration treats it.
 - Before use with a child: test it on an adult against a smartwatch or pulse oximeter, hold your breath for 20 seconds and note what the sensor reports, and note what it reports for an empty bed.
 
