@@ -35,6 +35,9 @@
       "asleep_since": {
         "default": "mdi:clock-start"
       },
+      "tired_window": {
+        "default": "mdi:sleep"
+      },
       "last_sleep_duration": {
         "default": "mdi:timer-outline"
       },
@@ -107,6 +110,12 @@
       },
       "audio_relay_enabled": {
         "default": "mdi:speaker-wireless"
+      },
+      "awake_note": {
+        "default": "mdi:emoticon-happy-outline"
+      },
+      "tired_note": {
+        "default": "mdi:sleep"
       }
     },
     "number": {

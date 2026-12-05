@@ -34,6 +34,7 @@ from custom_components.checkbaby.const import (
     DOMAIN,
 )
 from custom_components.checkbaby.diagnostics import async_get_config_entry_diagnostics
+from custom_components.checkbaby.sleep_log import SleepSession
 
 from .conftest import (
     CAMERA,
@@ -626,3 +627,35 @@ async def test_without_a_report_the_night_is_recorded_at_noon(
     assert "morning_report" not in notices(hass)
     report = entry.runtime_data.coordinator.night_report()
     assert {"breath_rate_mean", "heart_rate_mean"} <= report.keys()
+
+
+@pytest.mark.parametrize("switched_on", [True, False])
+async def test_gentle_notes_when_switched_on(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    pushes: dict[str, list[ServiceCall]],
+    monkeypatch: pytest.MonkeyPatch,
+    switched_on: bool,
+) -> None:
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    if switched_on:
+        await turn_on(hass, entry, "tired_note")
+    coordinator = entry.runtime_data.coordinator
+    calm = iter([True])
+    monkeypatch.setattr(coordinator.monitor, "take_awake_note", lambda: next(calm, False))
+    low, high = coordinator.wake_window()
+    now = float(round(dt_util.utcnow().timestamp()))
+    coordinator.monitor.sleep_log.sessions.append(SleepSession(start=now - 7200, end=now - low - 30))
+    await _sound(hass, freezer, 4)
+
+    window = hass.states.get(entity_id(hass, entry, "sensor", "tired_window"))
+    assert window is not None
+    assert dt_util.parse_datetime(window.state) == dt_util.utc_from_timestamp(now - 30)
+    assert window.attributes["window_end"] == dt_util.utc_from_timestamp(now - low - 30 + high)
+    assert ("tired" in notices(hass)) is switched_on
+    assert "awake" in notices(hass)
+    count = len(_real(pushes[PARENT_A]))
+    await _sound(hass, freezer, 10)
+    assert len(_real(pushes[PARENT_A])) == count

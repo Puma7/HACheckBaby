@@ -23,6 +23,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Learned noise floor | `sensor.baby_learned_noise_floor` | Diagnostic. The learned level of the room in dBFS. |
 | Last movement | `sensor.baby_last_movement` | Time of the last movement reported. |
 | Asleep since | `sensor.baby_asleep_since` | Start of the current sleep. The sleep ends when the state becomes "Awake", "Crying", "Attended" or "Not in bed"; it keeps running while the state is "Unknown", so sleep times include stretches without a usable signal. |
+| Usually tired from | `sensor.baby_usually_tired_from` | While the child is awake after a sleep: the end of that sleep plus the usual wake window for the age (Sleep Foundation: 0–1 month 30–90 min, 1–4 months 1–3 h, 5–7 months 1.5–4.5 h, 7–10 months 1.5–6 h, 10–12 months 3–7.5 h, older 4–6 h). Attribute `window_end`: the end of that window. Wide guidance, not a schedule; every child differs. |
 | Last sleep | `sensor.baby_last_sleep` | Length of the last finished sleep in minutes. |
 | Sleep today | `sensor.baby_sleep_today` | Hours asleep since midnight. |
 | Crying today | `sensor.baby_crying_today` | Minutes in the state "Crying" since midnight. |
@@ -62,6 +63,8 @@ In automations and dashboards, check the real IDs on the device page before you 
 | AI assessment | `switch.baby_ai_assessment` | on | A pause button: switch it off to stop the automatic AI assessments. Being on does nothing by itself; the assessment runs once an AI task is chosen and the consent is given, in the setup or under Configure → AI assessment. |
 | Breathing-movement alert | `switch.baby_breathing_movement_alert` | off | Off: "no breathing movement" is only recorded (shadow mode). On: it raises a critical alert. Read [Vital sources](vital-sources.md) before you turn it on. |
 | Audio relay | `switch.baby_audio_relay` | off | Plays the room's audio stream on the speaker while there is noise. |
+| Note: awake but calm | `switch.baby_note_awake_but_calm` | off | Sends a quiet note to the phone on duty when the child woke from sleep and stayed calm (no crying) for a minute. Not an alert. |
+| Note: wake window begins | `switch.baby_note_wake_window_begins` | off | Sends a quiet note once the usual wake window begins (see "Usually tired from"), while monitoring is on. Not an alert. |
 
 ## Numbers
 

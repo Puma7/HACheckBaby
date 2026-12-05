@@ -20,6 +20,8 @@ SWITCHES: tuple[tuple[str, str, EntityCategory | None], ...] = (
     ("ai_assessment_enabled", "ai_enabled", EntityCategory.CONFIG),
     ("breathing_alert", "breathing_alert", EntityCategory.CONFIG),
     ("audio_relay_enabled", "vox_enabled", EntityCategory.CONFIG),
+    ("awake_note", "awake_note", EntityCategory.CONFIG),
+    ("tired_note", "tired_note", EntityCategory.CONFIG),
 )
 
 

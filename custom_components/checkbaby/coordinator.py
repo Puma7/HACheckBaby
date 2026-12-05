@@ -67,12 +67,13 @@ from .const import (
 from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
 from .notifier import Notifier
-from .profiles import AgeProfile, profile_for
+from .profiles import AgeProfile, age_in_days, profile_for
 from .radar import BedWindow, breathing_rate, in_window
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
 from .settings import Settings
 from .texts import assessment_text, function_test_text, state_name, text
+from .wake_window import wake_window_s
 from .types import AlertLevel, ChildState, Stage
 from .vox import VoxAction
 
@@ -124,6 +125,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._shown_heart_rate: float | None = None
         self._bed_window: BedWindow | None = None
         self._test_due: bool | None = None
+        # The end of the sleep whose wake window was already noted.
+        self._tired_told: float | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._source_unsubs: list[CALLBACK_TYPE] = []
@@ -646,6 +649,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
         snapshot = self.monitor.snapshot(now, *self._day_and_night_start())
         self._update_nights(snapshot)
+        self._gentle_notes(snapshot, now)
         # The heart rate is not part of the snapshot; its entity follows it all the same.
         if (
             snapshot != self.data
@@ -656,6 +660,28 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._shown_heart_rate = self.heart_rate
             self.async_set_updated_data(snapshot)
         self._schedule_save()
+
+    def wake_window(self) -> tuple[float, float]:
+        """The usual wake window for the child's age today, in seconds."""
+        return wake_window_s(age_in_days(self.birth_date, dt_util.now().date()))
+
+    def _gentle_notes(self, snapshot: Snapshot, now: float) -> None:
+        """Information pushes that are switched on: awake but calm, tired window begins."""
+        notes: list[tuple[str, str]] = []
+        if self.monitor.take_awake_note():
+            notes.append((text(self.language, "awake_note", child=self.child_name), "awake"))
+        awake = snapshot.awake_since
+        if awake is not None and awake != self._tired_told and self.settings.armed and not self.settings.privacy:
+            low, high = self.wake_window()
+            if awake + low <= now < awake + high:
+                self._tired_told = awake
+                if self.settings.tired_note:
+                    minutes = round((now - awake) / 60)
+                    notes.append((text(self.language, "tired_note", child=self.child_name, minutes=minutes), "tired"))
+        for message, topic in notes:
+            self.config_entry.async_create_background_task(
+                self.hass, self.notifier.async_send_text(message, topic=topic), f"{DOMAIN} {topic} note"
+            )
 
     def _update_nights(self, snapshot: Snapshot) -> None:
         """Average the rates while asleep; close the night in the morning.

@@ -34,6 +34,9 @@ MICROPHONE = "microphone"
 VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
 
 
+# Awake after sleep and calm this long: the child woke without crying.
+AWAKE_CALM_S = 60.0
+
 @dataclass(frozen=True)
 class Snapshot:
     """What the entities show."""
@@ -58,6 +61,7 @@ class Snapshot:
     humidity: float | None
     last_motion: float | None
     asleep_since: float | None
+    awake_since: float | None
     last_sleep_s: float | None
     slept_today_s: float
     cried_today_s: float
@@ -89,6 +93,9 @@ class Monitor:
         self.night_history = NightHistory()
         self.function_test = FunctionTest(created=now)
         self._function_test_result: dict[str, Any] | None = None
+        # When the child woke from sleep without crying; a note follows once it stays calm.
+        self._woke_at: float | None = None
+        self._awake_note = False
         self.vox = VoxController()
         self.durations = Durations()
         self.state = ChildState.UNKNOWN
@@ -173,6 +180,9 @@ class Monitor:
         )
         if new_state is not self.state:
             self._enter(new_state, now)
+        if self._woke_at is not None and now - self._woke_at >= AWAKE_CALM_S:
+            self._woke_at = None
+            self._awake_note = active and settings.awake_note
         if self.state is ChildState.ATTENDED:
             self.left_unattended = False
             # The child may be lifted out; breathing has to be seen again afterwards.
@@ -264,6 +274,8 @@ class Monitor:
         self.sleep_log.on_state(
             previous, new_state, now, mode=self.settings.mode.value, place=self.settings.active_place
         )
+        woke = new_state is ChildState.AWAKE and previous in (ChildState.ASLEEP, ChildState.RESTLESS)
+        self._woke_at = now if woke else None
         self.state = new_state
         self.state_since = now
         self._log("state", now, previous=previous.value, state=new_state.value)
@@ -357,6 +369,11 @@ class Monitor:
         self._log("function_test_started", now)
         self.test_alert(now)
 
+    def take_awake_note(self) -> bool:
+        """True once after the child woke and stayed calm, if that note is switched on."""
+        note, self._awake_note = self._awake_note, False
+        return note
+
     def take_function_test_result(self) -> dict[str, Any] | None:
         """Return and forget the result of a function test that has just ended."""
         result, self._function_test_result = self._function_test_result, None
@@ -428,6 +445,7 @@ class Monitor:
             humidity=signals.humidity,
             last_motion=self.last_motion,
             asleep_since=self.sleep_log.asleep_since(),
+            awake_since=self.sleep_log.awake_since(),
             last_sleep_s=self.sleep_log.last_session_seconds(),
             slept_today_s=self.sleep_log.slept_between(day_start, now),
             cried_today_s=self.sleep_log.cried_between(day_start, now),
