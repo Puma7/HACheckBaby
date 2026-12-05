@@ -628,6 +628,10 @@ async def test_without_a_report_the_night_is_recorded_at_noon(
     report = entry.runtime_data.coordinator.night_report()
     assert {"breath_rate_mean", "heart_rate_mean"} <= report.keys()
 
+    # From 18:00 a new night runs; it is not closed before the next morning.
+    await _at_local(freezer, 18.5)
+    await _sound(hass, freezer, 60)
+    assert len(history.nights) == 1
 
 @pytest.mark.parametrize("switched_on", [True, False])
 async def test_gentle_notes_when_switched_on(

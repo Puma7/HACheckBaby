@@ -140,7 +140,8 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
     # mould, neither is urgent at night.
     dry_or_damp = humidity_outside(signals.humidity, settings.humidity_min, settings.humidity_max)
     if ctx.durations.held("humidity", dry_or_damp, now) >= CLIMATE_HOLD_S and signals.humidity is not None:
-        desired.append(Desired(AlertKind.HUMIDITY, AlertLevel.INFO, {"humidity": round(signals.humidity)}))
+        # One decimal, so that 34.9 % is not shown as an in-range 35 %.
+        desired.append(Desired(AlertKind.HUMIDITY, AlertLevel.INFO, {"humidity": round(signals.humidity, 1)}))
 
     if signals.pet_in_bed.active:
         desired.append(Desired(AlertKind.PET_IN_BED, AlertLevel.WARNING))

@@ -159,6 +159,19 @@ async def test_same_child_cannot_be_added_twice(hass: HomeAssistant, config_entr
             },
             {CONF_EMPTY_STATES: "states_overlap"},
         ),
+        (
+            {
+                CONF_PLACE_NAME: "Crib",
+                CONF_FRIGATE_CAMERA: "nursery",
+                CONF_PRESENCE_ENTITY: "binary_sensor.crib",
+                CONF_CAREGIVER_STATES: "on",
+            },
+            {CONF_CAREGIVER_STATES: "caregiver_needs_sensor"},
+        ),
+        (
+            {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "nursery", CONF_CAREGIVER_STATES: "adult"},
+            {CONF_CAREGIVER_STATES: "caregiver_needs_sensor"},
+        ),
     ],
 )
 async def test_place_needs_a_name_and_a_sound_source(

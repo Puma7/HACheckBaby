@@ -97,6 +97,8 @@ _VITAL_SENSOR_MAX_AGE = 120.0
 _REFRESH_SECONDS = 60.0
 # Without a morning report the night is recorded at noon.
 _NIGHT_CLOSES_HOUR = 12.0
+# The night is named after its evening: from this hour on a new night runs.
+_EVENING_HOUR = 18.0
 # A morning report later than this many hours after its time is not sent (Home Assistant was down).
 _MORNING_REPORT_LATE_H = 2.0
 _SAVE_DELAY_SECONDS = 15
@@ -528,10 +530,13 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """
         answers: list[bool | None] = []
         now_answers: list[bool | None] = []
-        if place.presence_entity and place.caregiver_states:
+        adult = False
+        # Only a sensor with its own states can name an adult; a binary sensor's "on" is the child.
+        if place.presence_entity and place.presence_entity.startswith("sensor.") and place.caregiver_states:
             state = self.hass.states.get(place.presence_entity)
             adult = state is not None and state.state.strip().lower() in place.caregiver_states
-            self.monitor.signals.adult_at_bed.set(adult, now)
+        # Set on every refresh, so a place without the list (or a switch of place) clears it.
+        self.monitor.signals.adult_at_bed.set(adult, now)
         if place.presence_entity:
             on = self._bed_state(place, place.presence_entity)
             answers.append(on)
@@ -648,7 +653,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._heartbeat()
 
         snapshot = self.monitor.snapshot(now, *self._day_and_night_start())
-        self._update_nights(snapshot)
+        self._update_nights(snapshot, now)
         self._gentle_notes(snapshot, now)
         # The heart rate is not part of the snapshot; its entity follows it all the same.
         if (
@@ -683,22 +688,29 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 self.hass, self.notifier.async_send_text(message, topic=topic), f"{DOMAIN} {topic} note"
             )
 
-    def _update_nights(self, snapshot: Snapshot) -> None:
+    def _update_nights(self, snapshot: Snapshot, now: float) -> None:
         """Average the rates while asleep; close the night in the morning.
 
         The night is closed, and the morning report sent, at the hour set in
         "Morning report hour". With the report off it is closed at noon, so
-        that the record of earlier nights still grows.
+        that the record of earlier nights still grows. From 18:00 on a new
+        night has begun and is not closed before the next morning.
+
+        Only the radar's rates are averaged; a video rate is a different
+        measurement and is left out.
         """
         _, night_start = self._day_and_night_start()
         history = self.monitor.night_history
         if snapshot.state in (ChildState.ASLEEP, ChildState.RESTLESS):
-            history.sample(night_start, snapshot.breathing_rate, self.heart_rate)
+            radar = self.monitor.signals.vitals.get("radar")
+            breath = radar.rate if radar is not None and radar.usable(now) else None
+            history.sample(night_start, now, breath, self.heart_rate)
         local = dt_util.now()
         hour = local.hour + local.minute / 60
         report_hour = self.settings.morning_report_hour
-        send = 0 < report_hour <= hour < report_hour + _MORNING_REPORT_LATE_H
-        if not (send or hour >= _NIGHT_CLOSES_HOUR) or history.closed(night_start):
+        send = 0 < report_hour <= hour <= report_hour + _MORNING_REPORT_LATE_H
+        noon = _NIGHT_CLOSES_HOUR <= hour < _EVENING_HOUR
+        if not (send or noon) or history.closed(night_start):
             return
         report = self.night_report()
         trend = history.close(
@@ -717,7 +729,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """Local midnight, and the most recent 18:00."""
         local = dt_util.now()
         day_start = dt_util.start_of_local_day(local)
-        evening = day_start + timedelta(hours=18)
+        evening = day_start + timedelta(hours=_EVENING_HOUR)
         if local < evening:
             evening -= timedelta(days=1)
         return day_start.timestamp(), evening.timestamp()

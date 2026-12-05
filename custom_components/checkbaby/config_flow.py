@@ -241,6 +241,11 @@ def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str
         errors[CONF_IN_BED_STATES] = "states_required"
     elif _overlap(data):
         errors[CONF_EMPTY_STATES] = "states_overlap"
+    elif parse_states(data.get(CONF_CAREGIVER_STATES)) and not str(data.get(CONF_PRESENCE_ENTITY, "")).startswith(
+        "sensor."
+    ):
+        # A binary sensor only knows on and off; "on" as an adult would hide the child in bed.
+        errors[CONF_CAREGIVER_STATES] = "caregiver_needs_sensor"
     return data, errors
 
 

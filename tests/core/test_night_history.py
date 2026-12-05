@@ -4,27 +4,51 @@ from __future__ import annotations
 
 from typing import Any
 
-from custom_components.checkbaby.night_history import MAX_NIGHTS, MIN_SAMPLES, NightHistory
+from custom_components.checkbaby.night_history import MAX_NIGHTS, MAX_STEP_S, MIN_SECONDS, NightHistory
 from custom_components.checkbaby.report import morning_report_text
 
 DAY = 86400.0
 
 
 def _night(history: NightHistory, night: float, breath: float | None, heart: float | None, **kw: Any) -> dict[str, Any]:
-    for _ in range(MIN_SAMPLES):
-        history.sample(night, breath, heart)
+    for second in range(int(MIN_SECONDS) + 1):
+        history.sample(night, night + second, breath, heart)
     values = {"coughs": 0, "slept_s": 36000.0, "wakeups": 1} | kw
     return history.close(night, **values)
 
 
 def test_rates_are_averaged_only_with_enough_readings() -> None:
     history = NightHistory()
-    history.sample(0.0, 30.0, 120.0)
+    history.sample(0.0, 0.0, 30.0, 120.0)
     assert history.means(0.0) == (None, None)
     assert history.means(DAY) == (None, None)
-    for _ in range(MIN_SAMPLES):
-        history.sample(0.0, 32.0, None)
+    # Readings every 2 s: 300 of them make ten minutes. Half at 30, half at 34.
+    for tick in range(1, 301):
+        history.sample(0.0, tick * 2.0, 30.0 if tick <= 150 else 34.0, None)
     assert history.means(0.0) == (32.0, None)
+
+
+def test_readings_count_for_their_time_not_their_number() -> None:
+    history = NightHistory()
+    # A burst of refreshes in the same second adds no time.
+    for _ in range(1000):
+        history.sample(0.0, 0.0, 30.0, 110.0)
+    assert history.means(0.0) == (None, None)
+    # A long gap (Home Assistant down) counts for at most MAX_STEP_S.
+    history.sample(0.0, 5000.0, 30.0, 110.0)
+    assert history._breath.seconds == MAX_STEP_S
+    # A clock going back adds nothing.
+    history.sample(0.0, 4000.0, 30.0, 110.0)
+    assert history._breath.seconds == MAX_STEP_S
+
+
+def test_a_closed_night_takes_no_more_readings() -> None:
+    history = NightHistory()
+    _night(history, 0.0, 30.0, 110.0)
+    frozen = history.means(0.0)
+    for second in range(2000):
+        history.sample(0.0, 1000.0 + second, 60.0, 200.0)
+    assert history.means(0.0) == frozen
 
 
 def test_first_nights_have_no_average_and_no_flag() -> None:
@@ -60,20 +84,23 @@ def test_history_is_bounded_and_survives_a_restart() -> None:
     history = NightHistory()
     for day in range(MAX_NIGHTS + 5):
         _night(history, day * DAY, 30.0, None)
-    history.sample(99 * DAY, 31.0, 100.0)
+    history.sample(99 * DAY, 99 * DAY, 31.0, 100.0)
     assert len(history.nights) == MAX_NIGHTS
 
     restored = NightHistory()
     restored.restore(history.to_dict())
     assert restored.nights == history.nights
-    for _ in range(MIN_SAMPLES):
-        restored.sample(99 * DAY, 31.0, 100.0)
+    # The time of the last reading is not stored: the first one after a restart adds nothing.
+    for second in range(int(MIN_SECONDS) + 1):
+        restored.sample(99 * DAY, 99 * DAY + 1000 + second, 31.0, 100.0)
     assert restored.means(99 * DAY) == (31.0, 100.0)
 
 
 def test_broken_stored_data_is_dropped() -> None:
     history = NightHistory()
     history.restore(None)
+    history.restore({"nights": None})
+    assert history.nights == []
     history.restore({"nights": [{"coughs": 1}, {"night": 5.0, "breath_rate": "31.5"}], "breath": "x"})
     assert history.nights == [
         {"night": 5.0, "coughs": 0, "slept_s": 0, "wakeups": 0, "breath_rate": 31.5, "heart_rate": None}
