@@ -29,6 +29,8 @@ from .watchdog import Watchdog
 RECHECK_AFTER_S = 15.0
 MAX_EVENTS = 300
 MICROPHONE = "microphone"
+# Watchdog name of the sound level source (const.SOURCE_AUDIO).
+AUDIO = "audio_level"
 # Watchdog names of the sources behind the breathing-movement hint.
 VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
 
@@ -201,10 +203,13 @@ class Monitor:
             if kind in self.alerts.active:
                 self.alerts.clear(kind, now)
                 self._log("alert_cleared", now, kind=kind.value)
+        signals = self.signals
+        crying = [flag.since for flag in (signals.crying, signals.scream) if flag.active]
         result = self.function_test.update(
             now,
-            level_updated=self.signals.level_updated,
-            crying=self.signals.crying.active or self.signals.scream.active,
+            sound_expected=self.watchdog.expects(AUDIO),
+            level_changed=signals.level_changed,
+            crying_since=max(crying, default=None),
             problems=bool(self.problems),
         )
         if result is not None:
@@ -324,10 +329,14 @@ class Monitor:
 
     # -- user actions ------------------------------------------------------
 
-    def acknowledge(self, now: float) -> int:
-        """Someone has seen the alerts."""
+    def acknowledge(self, now: float, *, from_push: bool = False) -> int:
+        """Someone has seen the alerts.
+
+        Only "Seen" on a phone counts for the function test: a button in Home
+        Assistant proves nothing about the push.
+        """
         test = self.alerts.active.get(AlertKind.TEST)
-        if test is not None and not test.acked:
+        if from_push and test is not None and not test.acked:
             self.function_test.seen()
         count = self.alerts.acknowledge(now)
         self._log("acknowledged", now, count=count)
@@ -452,6 +461,9 @@ class Monitor:
         if not raw:
             return
         self.alerts.restore(raw.get("alerts"))
+        # A test alert does not outlive a restart: a running function test does not either,
+        # and a test alert left over would ring without a test behind it.
+        self.alerts.active.pop(AlertKind.TEST, None)
         self.sleep_log.restore(raw.get("sleep_log"))
         self.vital_log.restore(raw.get("vital_log"))
         self.function_test.restore(raw.get("function_test"))

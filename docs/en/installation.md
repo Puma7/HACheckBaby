@@ -132,7 +132,7 @@ Repeat the test from time to time, and after every update of Home Assistant, Fri
 
 1. It sends a critical test alert. Answer it on the phone with **"Seen"**.
 2. Play a recording of a crying baby next to the camera (phone, speaker) until it is detected.
-3. The result then appears in Home Assistant's notifications and on the phone on duty, with ✓ or ✗ per step: sound arrives, crying is detected, test alert answered with "Seen", no monitoring problem.
+3. The result then appears in Home Assistant's notifications and on the phone on duty, with ✓ or ✗ per step: sound arrives (a new level after the start), crying is detected (it must start after the test began), test alert answered with "Seen" on the phone (the acknowledge button in Home Assistant does not count), no monitoring problem.
 
 The test ends as soon as the first three steps worked, otherwise after five minutes. If the last passed test is longer ago than set in **Function test reminder** (default 30 days, 0 switches it off), a note appears under Settings → Repairs.
 

@@ -695,7 +695,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         action = event.data.get("action")
         entry_id = self.config_entry.entry_id
         if action == f"{ACTION_ACK}_{entry_id}":
-            self.acknowledge()
+            self.acknowledge(from_push=True)
         elif action == f"{ACTION_SNOOZE}_{entry_id}":
             self.snooze(SNOOZE_SECONDS)
 
@@ -806,9 +806,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             await self._async_subscribe_sources()
         self.async_refresh_now()
 
-    def acknowledge(self) -> int:
-        """Acknowledge all active alerts."""
-        count = self.monitor.acknowledge(self._now())
+    def acknowledge(self, *, from_push: bool = False) -> int:
+        """Acknowledge all active alerts; `from_push` for "Seen" on a phone."""
+        count = self.monitor.acknowledge(self._now(), from_push=from_push)
         self.async_refresh_now()
         return count
 
