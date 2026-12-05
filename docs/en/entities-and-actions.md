@@ -73,9 +73,9 @@ In automations and dashboards, check the real IDs on the device page before you 
 | No breathing movement before an alert | `number.baby_no_breathing_movement_before_an_alert` | 20 to 60 s | 20 s | Cannot be set below 20 seconds, see [Vital sources](vital-sources.md#why-20-seconds-is-the-floor). |
 | AI routine check interval | `number.baby_ai_routine_check_interval` | 2 to 60 min | 10 min | Time between routine AI assessments. |
 | Lowest room temperature | `number.baby_lowest_room_temperature` | 10 to 22 °C | 16 °C | Lower end of the range for the climate alert. |
-| Highest room temperature | `number.baby_highest_room_temperature` | 18 to 30 °C | 22 °C | Upper end of the range. |
+| Highest room temperature | `number.baby_highest_room_temperature` | 18 to 30 °C | 22 °C | Upper end of the range. With the lower end set above the upper end there is no hint. |
 | Lowest humidity | `number.baby_lowest_humidity` | 20 to 50 % | 35 % | Lower end of the range for the humidity hint. |
-| Highest humidity | `number.baby_highest_humidity` | 45 to 80 % | 60 % | Upper end of the range. |
+| Highest humidity | `number.baby_highest_humidity` | 45 to 80 % | 60 % | Upper end of the range. With the lower end set above the upper end there is no hint. |
 | Escalate to everyone after | `number.baby_escalate_to_everyone_after` | 60 to 600 s | 180 s | A warning nobody answers is sent to all phones after this long. |
 | Function test reminder | `number.baby_function_test_reminder` | 0 to 90 days | 30 days | After this many days without a passed function test a repair note appears. 0 switches the reminder off. |
 
