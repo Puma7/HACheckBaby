@@ -170,7 +170,7 @@ Wenn du eine Einstellung oder einen Schlafplatz änderst, wird der Eintrag neu g
 ### Dashboard und Automationen
 
 - Ein Beispiel-Dashboard liegt in [`docs/examples/dashboard.de.yaml`](../examples/dashboard.de.yaml). Die Datei erklärt am Anfang, wie du sie verwendest.
-- Zwei Automations-Vorlagen (Blueprints) liegen in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/). Kopiere sie auf deinem Home Assistant nach `config/blueprints/automation/checkbaby/`, oder nutze **Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren** mit der Adresse der Datei auf GitHub. HACS installiert keine Blueprints.
+- Fünf Automations-Vorlagen (Blueprints) liegen in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/). Kopiere sie auf deinem Home Assistant nach `config/blueprints/automation/checkbaby/`, oder nutze **Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren** mit der Adresse der Datei auf GitHub. HACS installiert keine Blueprints.
 
 ### Updates
 
