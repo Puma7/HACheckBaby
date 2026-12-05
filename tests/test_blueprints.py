@@ -16,6 +16,7 @@ from typing import Any
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components import automation
 from homeassistant.components.blueprint import BLUEPRINT_SCHEMA
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -132,24 +133,23 @@ async def test_no_breathing_alarm_repeats_and_ends(
     await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
     await breathe(hass, freezer, 30)
 
-    hass.states.async_set(RATE, "0")
-    await advance(hass, freezer, 18)
+    await breathe(hass, freezer, 18, rate="0")
     assert alarms(calls["push"]) == []
-    await advance(hass, freezer, 4)
+    await breathe(hass, freezer, 4, rate="0")
     pushed = alarms(calls["push"])
     assert len(pushed) == 1
     assert pushed[0].data["data"]["push"]["sound"]["critical"] == 1
     assert "Kein Medizinprodukt" in pushed[0].data["message"]
     assert len(calls["siren"]) == 1
 
-    await advance(hass, freezer, 32)
+    await breathe(hass, freezer, 32, rate="0")
     assert len(alarms(calls["push"])) == 2
     assert len(calls["siren"]) == 1
 
     hass.states.async_set(RATE, "28")
     await advance(hass, freezer, 2)
     assert len(clears(calls["push"])) == 1
-    assert "wieder Atembewegung" in calls["push"][-1].data["message"]
+    assert "wieder eine Atemrate" in calls["push"][-1].data["message"]
 
 
 async def test_no_breathing_unavailable_does_not_end_alarm(
@@ -161,8 +161,7 @@ async def test_no_breathing_unavailable_does_not_end_alarm(
     hass.states.async_set(RATE, "30")
     await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
     await breathe(hass, freezer, 30)
-    hass.states.async_set(RATE, "0")
-    await advance(hass, freezer, 22)
+    await breathe(hass, freezer, 22, rate="0")
     hass.states.async_set(RATE, "unavailable")
     await advance(hass, freezer, 32)
     assert len(alarms(calls["push"])) == 2
@@ -200,8 +199,7 @@ async def test_no_breathing_stays_silent(
         await breathe(hass, freezer, 4)
     elif scenario == "motion_on":
         hass.states.async_set(MOTION, "on")
-    hass.states.async_set(RATE, "0")
-    await advance(hass, freezer, 60)
+    await breathe(hass, freezer, 60, rate="0")
     assert alarms(calls["push"]) == []
     assert calls["log"] == []
 
@@ -214,8 +212,7 @@ async def test_no_breathing_record_only(
     hass.states.async_set(RATE, "30")
     await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "record_only": True})
     await breathe(hass, freezer, 30)
-    hass.states.async_set(RATE, "0")
-    await advance(hass, freezer, 22)
+    await breathe(hass, freezer, 22, rate="0")
     assert calls["push"] == []
     assert calls["siren"] == []
     assert len(calls["log"]) == 1
@@ -368,8 +365,7 @@ async def test_no_breathing_cleared_after_repeat_cap(
     hass.states.async_set(RATE, "30")
     await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "max_repeats": 2})
     await breathe(hass, freezer, 30)
-    hass.states.async_set(RATE, "0")
-    await advance(hass, freezer, 22 + 30 * 5)
+    await breathe(hass, freezer, 22 + 30 * 5, rate="0")
     assert len(alarms(calls["push"])) == 2
     hass.states.async_set(PRESENCE, "off")
     await advance(hass, freezer, 2)
@@ -420,3 +416,191 @@ async def test_missing_reported_when_enabled(
     await advance(hass, freezer, 2)
     assert len(alarms(calls["push"])) == 1
     assert "ohne Messwert" in alarms(calls["push"])[0].data["title"]
+
+
+async def test_no_breathing_survives_bad_target_and_failing_action(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A notify service that does not exist and a local action that fails do not stop the alarm."""
+
+    async def broken(call: ServiceCall) -> None:
+        raise HomeAssistantError("lamp unreachable")
+
+    hass.services.async_register("light", "turn_on", broken)
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    inputs = {
+        **NO_BREATHING,
+        "notify_targets": ["notify.mobile_app_typo", PHONE],
+        "extra_actions": [{"action": "light.turn_on", "target": {"entity_id": "light.lamp"}}],
+    }
+    await use(hass, "radar_no_breathing.yaml", inputs)
+    await breathe(hass, freezer, 30)
+    await breathe(hass, freezer, 22 + 30, rate="0")
+    assert len(alarms(calls["push"])) == 2
+    hass.states.async_set(RATE, "30")
+    await advance(hass, freezer, 2)
+    assert len(clears(calls["push"])) == 1
+
+
+async def test_no_breathing_ignores_a_zero_that_is_not_reported_again(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A radar that went silent on 0 is a missing reading, not a child without breathing movement."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+    hass.states.async_set(RATE, "0")
+    await advance(hass, freezer, 60)
+    assert alarms(calls["push"]) == []
+
+
+async def test_no_breathing_needs_breathing_after_sign_of_life(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A rate last reported before a movement does not count as breathing seen after it."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+    hass.states.async_set(MOTION, "on")
+    await advance(hass, freezer, 4)
+    hass.states.async_set(MOTION, "off")
+    await advance(hass, freezer, 20)
+    await breathe(hass, freezer, 60, rate="0")
+    assert alarms(calls["push"]) == []
+
+
+async def test_range_hint_at_start_and_when_bed_occupied(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A rate that is already outside the range is reported after a start, and when someone gets into bed."""
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "75")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await hass.async_start()
+    await breathe(hass, freezer, 130, rate="75")
+    assert len(alarms(calls["push"])) == 1
+    hass.states.async_set(PRESENCE, "off")
+    await breathe(hass, freezer, 4, rate="75")
+    assert len(clears(calls["push"])) == 1
+    hass.states.async_set(PRESENCE, "on")
+    await breathe(hass, freezer, 4, rate="75")
+    assert len(alarms(calls["push"])) == 2
+
+
+async def test_missing_at_start_is_reported_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A radar that fails during the start delay is reported by its own trigger only."""
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await hass.async_start()
+    await breathe(hass, freezer, 4)
+    hass.states.async_set(RATE, "unavailable")
+    await advance(hass, freezer, 200)
+    assert len(alarms(calls["push"])) == 1
+
+
+async def test_hint_cleared_when_monitoring_switched_off(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Switching the enable switch off ends an open hint and clears it."""
+    hass.states.async_set("input_boolean.baby_monitor", "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", {**READING, "enable_entity": "input_boolean.baby_monitor"})
+    await breathe(hass, freezer, 4)
+    hass.states.async_set(RATE, "unavailable")
+    await advance(hass, freezer, 130)
+    assert len(alarms(calls["push"])) == 1
+    hass.states.async_set("input_boolean.baby_monitor", "off")
+    await advance(hass, freezer, 2)
+    assert len(clears(calls["push"])) == 1
+
+
+async def test_range_off_when_limits_are_swapped(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A lowest rate above the highest switches the range check off instead of flagging every rate."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", {**READING, "low": 60, "high": 20})
+    await breathe(hass, freezer, 120, rate="40")
+    assert alarms(calls["push"]) == []
+
+
+async def test_presence_with_bad_target(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A notify service that does not exist does not keep the others or the actions from running."""
+    hass.states.async_set(PRESENCE, "on")
+    await use(hass, "radar_bed_presence.yaml", {**PRESENCE_INPUTS, "notify_targets": ["notify.typo", PHONE]})
+    hass.states.async_set(PRESENCE, "off")
+    await advance(hass, freezer, 32)
+    assert [c.data["message"] for c in calls["push"]] == ["Radar: das Bett ist leer."]
+    assert len(calls["siren"]) == 1
+
+
+async def test_no_breathing_when_rate_is_not_reported_again(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """The MR60BHA2 drops a rate of 0 and leaves the last value: no new report while in bed is the alarm."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+    await advance(hass, freezer, 15)
+    assert alarms(calls["push"]) == []
+    await advance(hass, freezer, 10)
+    assert len(alarms(calls["push"])) == 1
+    await advance(hass, freezer, 60)
+    assert len(calls["siren"]) == 1, "one silence starts one alarm"
+    assert len(alarms(calls["push"])) == 3
+    await breathe(hass, freezer, 32)
+    assert len(clears(calls["push"])) == 1
+    assert "wieder eine Atemrate" in calls["push"][-1].data["message"]
+
+
+async def test_no_breathing_silent_when_bed_empty_and_rate_stands(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """The component publishes 0 with "no target"; with presence off nothing counts."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+    hass.states.async_set(PRESENCE, "off")
+    hass.states.async_set(RATE, "0")
+    await advance(hass, freezer, 120)
+    assert alarms(calls["push"]) == []
+    assert calls["log"] == []
+
+
+async def test_standing_zero_with_empty_bed_is_not_missing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """The MR60BHA2 publishes 0 with "no target" and may not repeat it: an empty bed is no fault."""
+    hass.states.async_set(PRESENCE, "off")
+    hass.states.async_set(RATE, "0")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await advance(hass, freezer, 400)
+    assert alarms(calls["push"]) == []
+
+
+async def test_standing_rate_in_bed_says_it_may_be_no_breathing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """A rate that stands while someone is in bed is reported, and the text names both causes."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 4)
+    await advance(hass, freezer, 200)
+    pushed = alarms(calls["push"])
+    assert len(pushed) == 1
+    assert "keine Atmung mehr" in pushed[0].data["message"]

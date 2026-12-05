@@ -20,6 +20,10 @@ blueprint:
     Seeed MR60BHA2 changes: someone is in bed, or the bed is empty.
 
 
+    Each notification is sent by a run of its own, so a notify service that
+    does not exist only loses that one message.
+
+
     **Debounce:** a change only counts once it has held for the time you set,
     so a short dropout of the radar or turning over does not send anything. A
     change from or to "unavailable" never counts; use the blueprint "radar
@@ -119,7 +123,7 @@ blueprint:
         action: {}
 
 mode: queued
-max: 4
+max: 20
 
 triggers:
   - trigger: state
@@ -136,6 +140,11 @@ triggers:
     for:
       seconds: !input leave_delay
     id: leave
+  # Each notification goes out in a run of its own, so that a notify service
+  # that does not exist cannot keep the other phones from being told.
+  - trigger: event
+    id: send
+    event_type: checkbaby_radar_notify
 
 variables:
   enable_entity: !input enable_entity
@@ -150,10 +159,23 @@ variables:
 
 conditions:
   - condition: template
-    value_template: "{{ enable_entity == '' or is_state(enable_entity, 'on') }}"
+    value_template: >-
+      {% if trigger.id == 'send' %}{{ trigger.event.data.automation == this.entity_id }}
+      {% else %}{{ enable_entity == '' or is_state(enable_entity, 'on') }}{% endif %}
 
 actions:
+  - if:
+      - condition: trigger
+        id: send
+    then:
+      - action: "{{ trigger.event.data.action }}"
+        data:
+          title: "{{ trigger.event.data.title }}"
+          message: "{{ trigger.event.data.message }}"
+          data: "{{ trigger.event.data.data }}"
+      - stop: sent
   - action: logbook.log
+    continue_on_error: true
     data:
       name: "CheckBaby radar"
       entity_id: "{{ trigger.entity_id }}"
@@ -166,21 +188,22 @@ actions:
       - repeat:
           for_each: "{{ targets }}"
           sequence:
-            - action: >-
-                {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
-              continue_on_error: true
-              data:
+            - event: checkbaby_radar_notify
+              event_data:
+                automation: "{{ this.entity_id }}"
+                action: >-
+                  {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
                 title: "{{ child }}"
                 message: "{{ message }}"
                 data:
                   # One notification per bed: "empty" replaces "in bed".
                   tag: "{{ tag }}"
-  - choose:
-      - conditions:
-          - condition: trigger
-            id: enter
-        sequence: !input enter_actions
-      - conditions:
-          - condition: trigger
-            id: leave
-        sequence: !input leave_actions
+  - if:
+      - condition: trigger
+        id: enter
+    then:
+      - sequence: !input enter_actions
+        continue_on_error: true
+    else:
+      - sequence: !input leave_actions
+        continue_on_error: true
