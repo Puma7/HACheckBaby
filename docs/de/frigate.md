@@ -54,6 +54,22 @@ Solange ein Schlafplatz eine Frigate-Kamera nutzt, werden diese Quellen überwac
 
 `mqtt`, `frigate` und `audio_level` sind Kernquellen. Solange eine davon gestört ist, weiß CheckBaby nicht, wie es dem Kind geht, und der Zustand zeigt „Unbekannt" statt „Schläft".
 
+## Das Bett mit der Zustandsklassifikation erkennen (ab Frigate 0.17)
+
+Frigate kann ab Version 0.17 ein kleines eigenes Bildmodell auf einen festen Ausschnitt des Kamerabilds trainieren ([State Classification](https://docs.frigate.video/configuration/custom_classification/state_classification)). Es läuft lokal auf dem Prozessor, braucht eine CPU mit AVX und AVX2 und zum Trainieren einmal Internet für die Grundgewichte. Damit bekommt CheckBaby eine Bett-Präsenz aus der Kamera, ohne Cloud und ohne KI-Aufruf.
+
+1. In Frigate unter **Classification** ein Modell anlegen, zum Beispiel `bett`, mit Klassen wie `leer`, `baby_im_bett` und `erwachsener`. Den Ausschnitt eng um die Matratze ziehen.
+2. Beispielbilder zuordnen. Frigate rät zu abwechslungsreichen Bildern statt vieler fast gleicher: Tag und Nacht (Infrarot), mit und ohne Decke, Puppe in verschiedenen Lagen, leeres Bett mit Kuscheltier.
+3. Frigate veröffentlicht den Zustand auf `frigate/<kamera>/classification/<modell>`, nur bei einer Änderung; die Frigate-Integration macht daraus einen Sensor.
+4. In CheckBaby diesen Sensor im Schlafplatz unter **Präsenzsensor für das Bett** eintragen, unter **Zustände für „im Bett“** z. B. `baby_im_bett` und unter **Zustände für „Bett leer“** z. B. `leer`. Groß- und Kleinschreibung zählt nicht.
+
+Was dabei gilt:
+
+- Jeder Zustand, der in keiner Liste steht (hier `erwachsener`), macht das Bett **unbekannt, nicht leer**. Ein Erwachsener am Bett soll keine Alarme abschalten. Das gilt auch, wenn ein Radar-Abstand gleichzeitig „außerhalb des Betts“ meldet.
+- „Bett leer“ pausiert die Alarme, die das Kind betreffen (der Zustand wird „Nicht im Bett“). Ein Modell, das ein Kind unter einer Decke für ein leeres Bett hält, ist deshalb gefährlich. Trag die Liste für „Bett leer“ erst ein, wenn das Modell ein paar Tage und Nächte lang richtig lag; bis dahin genügt es, den Sensor im Dashboard mitlaufen zu lassen.
+- Frigate meldet nur Änderungen. Bleibt das Modell hängen, sieht CheckBaby das nicht; überwacht wird nur, ob Frigate selbst erreichbar ist.
+- Das Labor und die Tests prüfen nur, wie CheckBaby die Zustände liest, nicht ein echtes Frigate-Modell.
+
 ## Ohne Frigate
 
 Ein Schlafplatz kann stattdessen gewöhnliche Home-Assistant-Entitäten nutzen. Lass **Name der Frigate-Kamera** leer und fülle aus:

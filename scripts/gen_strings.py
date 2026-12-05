@@ -11,11 +11,11 @@ KINDS = ["crying", "no_breathing", "airway_risk", "prone_position", "hazard", "c
 def build(t):
     """t maps a key to text in one language."""
     place_data = {k: t[f"place.{k}"] for k in ["name", "frigate_camera", "camera_entity", "bed_zone", "door_entity",
-        "person_is_caregiver", "presence_entity", "temperature_entity", "humidity_entity", "breath_rate_entity",
+        "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "temperature_entity", "humidity_entity", "breath_rate_entity",
         "heart_rate_entity", "distance_entity", "bed_distance_min_cm", "bed_distance_max_cm", "engine_id",
         "audio_stream_url", "cry_entity", "motion_entity", "level_entity"]}
     place_desc = {k: t[f"place_desc.{k}"] for k in ["frigate_camera", "camera_entity", "bed_zone", "door_entity",
-        "person_is_caregiver", "presence_entity", "breath_rate_entity", "distance_entity", "bed_distance_min_cm",
+        "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "breath_rate_entity", "distance_entity", "bed_distance_min_cm",
         "bed_distance_max_cm", "engine_id", "audio_stream_url", "cry_entity"]}
     notify_data = {k: t[f"opt.{k}"] for k in ["notify_services", "local_alarm_entities"]}
     notify_desc = {k: t[f"opt_desc.{k}"] for k in ["notify_services", "local_alarm_entities"]}
@@ -32,7 +32,8 @@ def build(t):
         return {"title": t[title], "description": t[desc], "data": {k: t[f"opt.{k}"] for k in keys},
                 "data_description": {k: t[f"opt_desc.{k}"] for k in keys if f"opt_desc.{k}" in t}}
     place_errors = {"name_required": t["err.name_required"], "no_sound_source": t["err.no_sound_source"],
-        "bad_distance_window": t["err.bad_distance_window"]}
+        "bad_distance_window": t["err.bad_distance_window"], "states_required": t["err.states_required"],
+        "states_overlap": t["err.states_overlap"]}
     target_errors = {"no_alert_target": t["err.no_alert_target"], "only_babysitter": t["err.only_babysitter"],
         "ai_consent_required": t["err.ai_consent_required"]}
     def names(domain, keys):
@@ -126,6 +127,9 @@ EN = {
  "place.temperature_entity": "Room temperature", "place.humidity_entity": "Room humidity", "place.breath_rate_entity": "Breathing rate sensor (radar)",
  "place.heart_rate_entity": "Heart rate sensor (radar)", "place.engine_id": "Vital engine ID", "place.audio_stream_url": "Audio stream address",
  "place.cry_entity": "Crying sensor", "place.motion_entity": "Motion sensor", "place.level_entity": "Sound level sensor",
+ "place.in_bed_states": "States for \"in bed\"", "place.empty_states": "States for \"bed empty\"",
+ "place_desc.in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
+ "place_desc.empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
  "place.distance_entity": "Distance sensor (radar)", "place.bed_distance_min_cm": "Bed from (distance)", "place.bed_distance_max_cm": "Bed up to (distance)",
  "place_desc.distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
  "place_desc.bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
@@ -135,7 +139,7 @@ EN = {
  "place_desc.bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
  "place_desc.door_entity": "While the door is open someone is with the child and child-related alerts pause.",
  "place_desc.person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
- "place_desc.presence_entity": "On while the child is in bed, for example a zone of a presence radar. Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
+ "place_desc.presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
  "place_desc.breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
  "place_desc.engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
  "place_desc.audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
@@ -158,7 +162,7 @@ EN = {
  "opt_desc.internet_entity": "While it is off, the local alarm fires at once.",
  "opt_desc.ai_task_entities": "An \"AI task\" is Home Assistant's connection to an AI model. It appears in this list once you have added an AI integration under Settings > Devices & services, for example Google Gemini, OpenRouter or Ollama; it is usually named after the provider. An empty list means that no such integration is set up yet. If you choose several, they are asked in this order and the first one that answers is used. A cloud model receives camera pictures of the child; a local model keeps them at home.",
  "opt_desc.ai_consent": "Required to use the AI assessment. Check your provider's terms on how pictures are used. With this set, the assessment runs by itself while monitoring is on; the switch \"AI assessment\" pauses it.",
- "err.bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".", "err.name_required": "Enter a name.", "err.no_sound_source": "Enter a Frigate camera or choose a crying sensor: without a sound source the monitor cannot hear the child.",
+ "err.states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".", "err.states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.", "err.bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".", "err.name_required": "Enter a name.", "err.no_sound_source": "Enter a Frigate camera or choose a crying sensor: without a sound source the monitor cannot hear the child.",
  "err.no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
  "err.only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.", "err.ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
  "err.must_acknowledge": "Confirm the notice to continue.", "abort.already_configured": "A child with this name is already set up.",
@@ -222,6 +226,9 @@ DE = {
  "place.temperature_entity": "Raumtemperatur", "place.humidity_entity": "Luftfeuchte", "place.breath_rate_entity": "Atemraten-Sensor (Radar)",
  "place.heart_rate_entity": "Herzraten-Sensor (Radar)", "place.engine_id": "ID der Vital-Engine", "place.audio_stream_url": "Adresse des Ton-Streams",
  "place.cry_entity": "Wein-Sensor", "place.motion_entity": "Bewegungssensor", "place.level_entity": "Geräuschpegel-Sensor",
+ "place.in_bed_states": "Zustände für „im Bett“", "place.empty_states": "Zustände für „Bett leer“",
+ "place_desc.in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
+ "place_desc.empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
  "place.distance_entity": "Abstandssensor (Radar)", "place.bed_distance_min_cm": "Bett ab (Abstand)", "place.bed_distance_max_cm": "Bett bis (Abstand)",
  "place_desc.distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
  "place_desc.bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
@@ -231,7 +238,7 @@ DE = {
  "place_desc.bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
  "place_desc.door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
  "place_desc.person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
- "place_desc.presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars. Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
+ "place_desc.presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
  "place_desc.breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
  "place_desc.engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
  "place_desc.audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
@@ -254,7 +261,7 @@ DE = {
  "opt_desc.internet_entity": "Solange er aus ist, löst der lokale Alarm sofort aus.",
  "opt_desc.ai_task_entities": "Eine „KI-Aufgabe“ ist der Anschluss von Home Assistant an ein KI-Modell. Sie erscheint in dieser Liste, sobald du unter Einstellungen > Geräte & Dienste eine KI-Integration hinzugefügt hast, zum Beispiel Google Gemini, OpenRouter oder Ollama; sie heißt meist wie der Anbieter. Eine leere Liste bedeutet, dass noch keine solche Integration eingerichtet ist. Wählst du mehrere, werden sie in dieser Reihenfolge gefragt, und die erste, die antwortet, wird verwendet. Ein Cloud-Modell erhält Kamerabilder des Kindes; ein lokales Modell behält sie im Haus.",
  "opt_desc.ai_consent": "Nötig, um die KI-Bewertung zu nutzen. Prüfe in den Bedingungen deines Anbieters, wie Bilder verwendet werden. Ist das gesetzt, läuft die Bewertung von selbst, solange die Überwachung an ist; der Schalter „KI-Bewertung“ pausiert sie.",
- "err.bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.", "err.name_required": "Bitte einen Namen eingeben.", "err.no_sound_source": "Bitte eine Frigate-Kamera eintragen oder einen Wein-Sensor wählen: Ohne Tonquelle kann die Überwachung das Kind nicht hören.",
+ "err.states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".", "err.states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.", "err.states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.", "err.states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.", "err.bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.", "err.name_required": "Bitte einen Namen eingeben.", "err.no_sound_source": "Bitte eine Frigate-Kamera eintragen oder einen Wein-Sensor wählen: Ohne Tonquelle kann die Überwachung das Kind nicht hören.",
  "err.no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
  "err.only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.", "err.ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
  "err.must_acknowledge": "Bitte den Hinweis bestätigen, um fortzufahren.", "abort.already_configured": "Ein Kind mit diesem Namen ist bereits eingerichtet.",
