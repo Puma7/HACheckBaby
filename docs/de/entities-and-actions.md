@@ -170,6 +170,7 @@ Einen eingebauten Sprachbefehl „Wie geht es dem Baby?" gibt es nicht. Du kanns
 | `wakeups` | Anzahl der Aufwachphasen |
 | `sleep_phases` | Anzahl getrennter Schlafphasen |
 | `longest_stretch_seconds` | Längste Schlafphase in Sekunden |
+| `vital_sources` | Wie gut die Vitalquellen den Schlaf abgedeckt haben: unter `sources` je Quelle (`radar`, `video`) `watched_seconds` (Schlaf, in dem die Quelle eingerichtet war), `usable_percent` (Anteil davon mit brauchbarem Messwert), `dropouts` (Aussetzer) und `longest_dropout_seconds`; dazu `breathing_hints` (wie oft die Regel „keine Atembewegung“ galt) und `breathing_hints_shadow` (davon nur aufgezeichnet). Der Satz in `summary` nennt diese Zahlen ebenfalls. |
 | `summary` | Ein Satz mit diesen Zahlen |
 
 Ein neuer Schlaf, der weniger als 20 Minuten nach dem Ende des letzten beginnt, zählt als Fortsetzung derselben Schlafphase.

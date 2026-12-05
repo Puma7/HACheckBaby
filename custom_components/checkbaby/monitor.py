@@ -18,6 +18,7 @@ from .rules import RULE_KINDS, Durations, RuleContext, evaluate
 from .settings import Settings
 from .signals import Signals
 from .sleep_log import SleepLog
+from .vital_log import VitalLog
 from .state_machine import DEFAULT_TIMES, StateTimes, next_state
 from .types import AI_KINDS, AlertKind, AlertLevel, ChildState
 from .vox import VoxAction, VoxController
@@ -81,6 +82,9 @@ class Monitor:
         self.watchdog = Watchdog(now)
         self.alerts = AlertManager(alert_times)
         self.sleep_log = SleepLog()
+        self.vital_log = VitalLog()
+        # The vital sources the active place has; None counts whatever has reported.
+        self.expected_vitals: set[str] | None = None
         self.vox = VoxController()
         self.durations = Durations()
         self.state = ChildState.UNKNOWN
@@ -191,10 +195,22 @@ class Monitor:
                 self._log("alert", now, kind=item.kind.value, level=int(item.level), shadow=item.shadow, detail=item.detail)
                 if item.kind is AlertKind.NO_BREATHING:
                     self._ai_request = "no_breathing"
+                    self.vital_log.hint(now, shadow=item.shadow)
         for kind in RULE_KINDS - wanted:
             if kind in self.alerts.active:
                 self.alerts.clear(kind, now)
                 self._log("alert_cleared", now, kind=kind.value)
+        # The configured sources count from the start, also before their first reading.
+        names = self.expected_vitals if self.expected_vitals is not None else set(self.signals.vitals)
+        self.vital_log.update(
+            None if self.state is ChildState.UNKNOWN else self.state in (ChildState.ASLEEP, ChildState.RESTLESS),
+            {
+                name: reading is not None and reading.usable(now)
+                for name in names
+                for reading in (self.signals.vitals.get(name),)
+            },
+            now,
+        )
         if not active or self.state is ChildState.ATTENDED:
             # The AI alerts pause with the child-related rules.
             for kind in AI_KINDS:
@@ -407,6 +423,7 @@ class Monitor:
             "settings": self.settings.to_dict(),
             "alerts": self.alerts.to_dict(),
             "sleep_log": self.sleep_log.to_dict(),
+            "vital_log": self.vital_log.to_dict(),
             "baseline_db": self.signals.baseline_db,
         }
 
@@ -416,6 +433,7 @@ class Monitor:
             return
         self.alerts.restore(raw.get("alerts"))
         self.sleep_log.restore(raw.get("sleep_log"))
+        self.vital_log.restore(raw.get("vital_log"))
         baseline = raw.get("baseline_db")
         if isinstance(baseline, (int, float)):
             self.signals.baseline_db = float(baseline)

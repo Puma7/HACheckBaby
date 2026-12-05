@@ -114,7 +114,7 @@ If you switch the alert on while a recorded alert is active, it notifies at once
 
 The switch also decides how much a lost source matters. While it is off, a radar sensor without a reading (`vital_sensor`) or a vital engine that is offline (`engine`) is shown in the list of monitoring problems and as a hint, but sends no notification. While it is on, an alert depends on these sources: losing one raises the warning "Monitoring failure", which becomes critical after five minutes.
 
-A sensible way to use shadow mode: let it run for at least 14 nights, download the diagnostics each morning or record the sensor "Alert level" with its attributes, and count how often the rule held although everything was fine. An evaluation tool for this is not built yet.
+A sensible way to use shadow mode: let it run for at least 14 nights, download the diagnostics each morning or record the sensor "Alert level" with its attributes, and count how often the rule held although everything was fine. The night report helps (button "Send night report" or the action `checkbaby.night_report`): for each vital source it gives the share of the sleep with a usable reading, how often the source dropped out and for how long at most, and how often the rule held, and how many of those were only recorded. A source that drops out often at night is not fit for the alert, however rarely it raises a false one. Whether a recorded rule was a false alarm can only be judged by someone who looked; CheckBaby does not count that for you.
 
 ### Why 20 seconds is the floor
 

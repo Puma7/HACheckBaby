@@ -83,6 +83,10 @@ _EN: dict[str, str] = {
         "cried {cried} min, longest stretch {longest} min."
     ),
     "report_none": "{child}: no sleep recorded since the evening.",
+    "report_vital": " {source}: usable reading for {percent} % of the sleep, {dropouts} dropout(s), longest {longest} min.",
+    "report_hints": " Breathing-movement hints: {hints}, of them {shadow} only recorded (shadow mode).",
+    "vital_radar": "Radar",
+    "vital_video": "Vital engine",
 }
 
 _DE: dict[str, str] = {
@@ -162,6 +166,10 @@ _DE: dict[str, str] = {
         "{cried} min geweint, längste Schlafphase {longest} min."
     ),
     "report_none": "{child}: seit dem Abend kein Schlaf aufgezeichnet.",
+    "report_vital": " {source}: brauchbarer Messwert während {percent} % des Schlafs, {dropouts} Aussetzer, längster {longest} min.",
+    "report_hints": " Atembewegungs-Hinweise: {hints}, davon {shadow} nur aufgezeichnet (Schattenmodus).",
+    "vital_radar": "Radar",
+    "vital_video": "Vital-Engine",
 }
 
 _TEXTS = {"en": _EN, "de": _DE}

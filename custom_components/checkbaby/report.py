@@ -8,9 +8,10 @@ from .monitor import Snapshot
 from .sleep_log import SleepLog
 from .texts import alert_message, problem_names, state_name, text
 from .types import AlertLevel, ChildState
+from .vital_log import VitalLog
 
 
-def night_report(log: SleepLog, since: float, now: float) -> dict[str, Any]:
+def night_report(log: SleepLog, since: float, now: float, vitals: VitalLog | None = None) -> dict[str, Any]:
     """Numbers for the time since `since` (usually the evening before)."""
     stretches = [
         min(session.end if session.end is not None else now, now) - max(session.start, since)
@@ -25,6 +26,7 @@ def night_report(log: SleepLog, since: float, now: float) -> dict[str, Any]:
         "wakeups": log.wakeups_between(since, now),
         "sleep_phases": len(stretches),
         "longest_stretch_seconds": round(max(stretches, default=0.0)),
+        "vital_sources": (vitals or VitalLog()).summary(since, now),
     }
 
 
@@ -33,16 +35,40 @@ def night_report_text(language: str, child: str, report: dict[str, Any]) -> str:
     slept = int(report["slept_seconds"])
     if slept <= 0:
         return text(language, "report_none", child=child)
-    return text(
-        language,
-        "report",
-        child=child,
-        hours=slept // 3600,
-        minutes=(slept % 3600) // 60,
-        wakeups=report["wakeups"],
-        cried=round(int(report["cried_seconds"]) / 60),
-        longest=round(int(report["longest_stretch_seconds"]) / 60),
-    )
+    parts = [
+        text(
+            language,
+            "report",
+            child=child,
+            hours=slept // 3600,
+            minutes=(slept % 3600) // 60,
+            wakeups=report["wakeups"],
+            cried=round(int(report["cried_seconds"]) / 60),
+            longest=round(int(report["longest_stretch_seconds"]) / 60),
+        )
+    ]
+    vitals: dict[str, Any] = report.get("vital_sources") or {}
+    for name, numbers in vitals.get("sources", {}).items():
+        parts.append(
+            text(
+                language,
+                "report_vital",
+                source=text(language, f"vital_{name}") if name in ("radar", "video") else name,
+                percent=numbers["usable_percent"],
+                dropouts=numbers["dropouts"],
+                longest=round(int(numbers["longest_dropout_seconds"]) / 60),
+            )
+        )
+    if vitals.get("sources") or vitals.get("breathing_hints"):
+        parts.append(
+            text(
+                language,
+                "report_hints",
+                hints=vitals.get("breathing_hints", 0),
+                shadow=vitals.get("breathing_hints_shadow", 0),
+            )
+        )
+    return "".join(parts)
 
 
 def quick_check_text(language: str, child: str, snapshot: Snapshot, now: float) -> str:

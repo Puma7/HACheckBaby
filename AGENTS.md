@@ -20,7 +20,7 @@ Read `docs/MASTERPLAN.md` (German) before changing behaviour: it holds the archi
 
 ## Layout
 
-- `monitor.py` is the core: signals in, child state and notifications out. It and everything it uses (`signals.py`, `state_machine.py`, `rules.py`, `alerts.py`, `watchdog.py`, `sleep_log.py`, `ai_schema.py`, `ai_policy.py`, `climate.py`, `vox.py`, `texts.py`, `push.py`, `report.py`, `settings.py`, `types.py`, `profiles.py`) has no Home Assistant imports and no clock of its own: every method takes `now`. Tests in `tests/core/` replay whole nights against it.
+- `monitor.py` is the core: signals in, child state and notifications out. It and everything it uses (`signals.py`, `state_machine.py`, `rules.py`, `alerts.py`, `watchdog.py`, `sleep_log.py`, `vital_log.py`, `radar.py`, `ai_schema.py`, `ai_policy.py`, `climate.py`, `vox.py`, `texts.py`, `push.py`, `report.py`, `settings.py`, `types.py`, `profiles.py`) has no Home Assistant imports and no clock of its own: every method takes `now`. Tests in `tests/core/` replay whole nights against it.
 - `coordinator.py` connects the core to Home Assistant: MQTT and entity sources in, service calls out. `notifier.py` sends pushes and drives the local alarm. The platform files only read the snapshot.
 - The runtime data class, `SleepPlace` and the `CheckBabyConfigEntry` alias live in `models.py`; import them from there, not from the package root.
 - Sleep places are config sub-entries of a child; options hold who is told and what else is connected; everything the entities change lives in `Settings` and is persisted with `Store`.
