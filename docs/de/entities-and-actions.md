@@ -75,7 +75,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Keine Atembewegung bis zum Alarm | `number.baby_keine_atembewegung_bis_zum_alarm` | 20 bis 60 s | 20 s | Lässt sich nicht unter 20 Sekunden stellen, siehe [Vitalquellen](vital-sources.md#warum-20-sekunden-die-untergrenze-sind). |
 | Abstand der KI-Routineprüfung | `number.baby_abstand_der_ki_routineprufung` | 2 bis 60 min | 10 min | Zeit zwischen den routinemäßigen KI-Bewertungen. |
 | Niedrigste Raumtemperatur | `number.baby_niedrigste_raumtemperatur` | 10 bis 22 °C | 16 °C | Unteres Ende des Bereichs für den Raumklima-Alarm. |
-| Höchste Raumtemperatur | `number.baby_hochste_raumtemperatur` | 18 bis 30 °C | 22 °C | Oberes Ende des Bereichs. Liegt das untere Ende über dem oberen, kommt kein Hinweis. |
+| Höchste Raumtemperatur | `number.baby_hochste_raumtemperatur` | 18 bis 30 °C | 22 °C | Oberes Ende des Bereichs. |
 | Niedrigste Luftfeuchte | `number.baby_niedrigste_luftfeuchte` | 20 bis 50 % | 35 % | Unteres Ende des Bereichs für den Luftfeuchte-Hinweis. |
 | Höchste Luftfeuchte | `number.baby_hochste_luftfeuchte` | 45 bis 80 % | 60 % | Oberes Ende des Bereichs. Liegt das untere Ende über dem oberen, kommt kein Hinweis. |
 | Eskalation an alle nach | `number.baby_eskalation_an_alle_nach` | 60 bis 600 s | 180 s | Eine Warnung, die niemand beantwortet, geht nach dieser Zeit an alle Handys. |
