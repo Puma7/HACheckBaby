@@ -83,6 +83,8 @@ class Monitor:
         self.alerts = AlertManager(alert_times)
         self.sleep_log = SleepLog()
         self.vital_log = VitalLog()
+        # The vital sources the active place has; None counts whatever has reported.
+        self.expected_vitals: set[str] | None = None
         self.vox = VoxController()
         self.durations = Durations()
         self.state = ChildState.UNKNOWN
@@ -189,9 +191,15 @@ class Monitor:
             if kind in self.alerts.active:
                 self.alerts.clear(kind, now)
                 self._log("alert_cleared", now, kind=kind.value)
+        # The configured sources count from the start, also before their first reading.
+        names = self.expected_vitals if self.expected_vitals is not None else set(self.signals.vitals)
         self.vital_log.update(
-            self.state in (ChildState.ASLEEP, ChildState.RESTLESS),
-            {name: reading.usable(now) for name, reading in self.signals.vitals.items()},
+            None if self.state is ChildState.UNKNOWN else self.state in (ChildState.ASLEEP, ChildState.RESTLESS),
+            {
+                name: reading is not None and reading.usable(now)
+                for name in names
+                for reading in (self.signals.vitals.get(name),)
+            },
             now,
         )
         if not active or self.state is ChildState.ATTENDED:

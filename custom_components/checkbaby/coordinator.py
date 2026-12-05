@@ -247,6 +247,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._mqtt_expected = False
         self._mqtt_subscribed = False
         place = self.active_place
+        self.monitor.expected_vitals = set()
         if place is None:
             # Nothing is being monitored, and the state must say so.
             watchdog.expect(SOURCE_PLACE, core=True)
@@ -282,6 +283,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if place.cry_entity:
                 watchdog.expect(SOURCE_CRY_SENSOR, core=True)
 
+        # The vital sources this place has, counted in the night report from the start.
+        self.monitor.expected_vitals = {
+            name for name, on in ((VITAL_RADAR, place.breath_rate_entity), (VITAL_VIDEO, place.engine_id)) if on
+        }
         if not (place.frigate_camera or place.engine_id):
             return
         self._mqtt_expected = True
