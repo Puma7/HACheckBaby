@@ -33,5 +33,6 @@ All examples are untested on real hardware. Each file says so at the top and exp
 | [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml) | Outage buzzer (dead-man buzzer): an ESP32 with a buzzer that sounds when Home Assistant stops sending its sign of life |
 | [`quiet_house.yaml`](../../blueprints/automation/checkbaby/quiet_house.yaml) | Automation blueprint: run actions while the child sleeps and when it wakes |
 | [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml) | Automation blueprint: a light shows warning and critical alerts by colour |
+| [`gentle_soothing.yaml`](../../blueprints/automation/checkbaby/gentle_soothing.yaml) | Automation blueprint: quiet white noise and/or a dim night light while the child is restless; stops on crying, sleep, a visit or after a set time |
 
 The plan behind the project, including what is not built yet, is in [MASTERPLAN.md](../MASTERPLAN.md) (German).

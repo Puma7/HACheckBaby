@@ -171,7 +171,8 @@ Changing a setting or a sleep place reloads the entry. Your settings, active ale
 ### Dashboard and automations
 
 - An example dashboard is in [`docs/examples/dashboard.yaml`](../examples/dashboard.yaml). The file explains at its top how to use it.
-- Two blueprints are in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/). Copy them to `config/blueprints/automation/checkbaby/` on your Home Assistant, or use **Settings → Automations & scenes → Blueprints → Import blueprint** with the address of the file on GitHub. HACS does not install blueprints.
+- Blueprints are in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/). Copy them to `config/blueprints/automation/checkbaby/` on your Home Assistant, or use **Settings → Automations & scenes → Blueprints → Import blueprint** with the address of the file on GitHub. HACS does not install blueprints.
+- With `gentle_soothing.yaml`, white noise can hide crying from the camera's microphone. Keep the speaker away from the camera and the volume low, and run the function test once while the white noise plays.
 
 ### Updates
 

@@ -33,5 +33,6 @@ Alle Beispiele sind an echter Hardware ungetestet. Jede Datei sagt das am Anfang
 | [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml) | Ausfall-Summer („Dead-Man-Summer"): ein ESP32 mit Summer, der ertönt, wenn Home Assistant sein Lebenszeichen nicht mehr sendet |
 | [`quiet_house.yaml`](../../blueprints/automation/checkbaby/quiet_house.yaml) | Automations-Vorlage: Aktionen ausführen, solange das Kind schläft und wenn es aufwacht |
 | [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml) | Automations-Vorlage: Eine Lampe zeigt Warnungen und kritische Alarme farbig an |
+| [`gentle_soothing.yaml`](../../blueprints/automation/checkbaby/gentle_soothing.yaml) | Automations-Vorlage: leises weißes Rauschen und/oder ein schwaches Nachtlicht, solange das Kind unruhig ist; endet bei Weinen, Schlaf, Besuch oder nach einer eingestellten Zeit |
 
 Der Plan hinter dem Projekt, einschließlich dessen, was noch nicht gebaut ist, steht in [MASTERPLAN.md](../MASTERPLAN.md).
