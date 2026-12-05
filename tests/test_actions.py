@@ -633,6 +633,7 @@ async def test_without_a_report_the_night_is_recorded_at_noon(
     await _sound(hass, freezer, 60)
     assert len(history.nights) == 1
 
+
 @pytest.mark.parametrize("switched_on", [True, False])
 async def test_gentle_notes_when_switched_on(
     hass: HomeAssistant,
