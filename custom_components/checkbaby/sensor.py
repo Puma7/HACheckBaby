@@ -46,14 +46,6 @@ class CheckBabySensorDescription(SensorEntityDescription):
     attributes_fn: Callable[[Snapshot, CheckBabyCoordinator], dict[str, Any]] | None = None
 
 
-def _tired_window(snapshot: Snapshot, coordinator: CheckBabyCoordinator) -> tuple[float | None, float | None]:
-    """From when to when the child usually gets tired again, while it is awake."""
-    if snapshot.awake_since is None:
-        return None, None
-    low, high = coordinator.wake_window()
-    return snapshot.awake_since + low, snapshot.awake_since + high
-
-
 def _assessment_attributes(snapshot: Snapshot, coordinator: CheckBabyCoordinator) -> dict[str, Any]:
     assessment = snapshot.assessment
     if assessment is None:
@@ -119,8 +111,8 @@ SENSORS: tuple[CheckBabySensorDescription, ...] = (
     CheckBabySensorDescription(
         key="tired_window",
         device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda snap, coordinator: _time(_tired_window(snap, coordinator)[0]),
-        attributes_fn=lambda snap, coordinator: {"window_end": _time(_tired_window(snap, coordinator)[1])},
+        value_fn=lambda snap, _: _time(snap.tired_from),
+        attributes_fn=lambda snap, _: {"window_end": _time(snap.tired_until)},
     ),
     CheckBabySensorDescription(
         key="last_sleep_duration",

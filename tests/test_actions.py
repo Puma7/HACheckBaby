@@ -667,7 +667,8 @@ async def test_gentle_notes_when_switched_on(
     coordinator = entry.runtime_data.coordinator
     calm = iter([True])
     monkeypatch.setattr(coordinator.monitor, "take_awake_note", lambda: next(calm, False))
-    low, high = coordinator.wake_window()
+    assert coordinator.monitor.wake_window is not None
+    low, high = coordinator.monitor.wake_window
     now = float(round(dt_util.utcnow().timestamp()))
     coordinator.monitor.sleep_log.sessions.append(SleepSession(start=now - 7200, end=now - low - 30))
     await _sound(hass, freezer, 4)

@@ -25,7 +25,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Gelernter Grundpegel | `sensor.baby_gelernter_grundpegel` | Diagnose. Der gelernte Pegel des Raums in dBFS. |
 | Letzte Bewegung | `sensor.baby_letzte_bewegung` | Zeitpunkt der letzten gemeldeten Bewegung. |
 | Schläft seit | `sensor.baby_schlaft_seit` | Beginn des laufenden Schlafs. Der Schlaf endet, wenn der Zustand „Wach", „Weint", „Betreut" oder „Nicht im Bett" wird; er läuft weiter, solange der Zustand „Unbekannt" ist. Schlafzeiten enthalten deshalb auch Strecken ohne brauchbares Signal. |
-| Meist müde ab | `sensor.baby_meist_mude_ab` | Solange das Kind nach einem Schlaf wach ist: das Ende dieses Schlafs plus das übliche Wachfenster für das Alter (Sleep Foundation: 0–1 Monat 30–90 min, 1–4 Monate 1–3 h, 5–7 Monate 1,5–4,5 h, 7–10 Monate 1,5–6 h, 10–12 Monate 3–7,5 h, älter 4–6 h). Attribut `window_end`: das Ende dieses Fensters. Grobe Orientierung, kein Plan; jedes Kind ist anders. |
+| Meist müde ab | `sensor.baby_meist_mude_ab` | Solange das Kind nach einem Schlaf auf ist (auch außerhalb des Betts; leer, solange der Zustand unbekannt ist): das Ende dieses Schlafs plus das übliche Wachfenster für das Alter (Sleep Foundation: 0–1 Monat 30–90 min, 1–4 Monate (bis Tag 152) 1–3 h, 5–7 Monate 1,5–4,5 h, 7–10 Monate 1,5–6 h, 10–12 Monate 3–7,5 h, älter 4–6 h). Attribut `window_end`: das Ende dieses Fensters. Grobe Orientierung, kein Plan; jedes Kind ist anders. |
 | Letzter Schlaf | `sensor.baby_letzter_schlaf` | Dauer des letzten abgeschlossenen Schlafs in Minuten. |
 | Schlaf heute | `sensor.baby_schlaf_heute` | Stunden Schlaf seit Mitternacht. |
 | Weinen heute | `sensor.baby_weinen_heute` | Minuten im Zustand „Weint" seit Mitternacht. |
@@ -66,7 +66,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Atembewegungs-Alarm | `switch.baby_atembewegungs_alarm` | aus | Aus: „keine Atembewegung" wird nur aufgezeichnet (Schattenmodus). An: Es löst einen kritischen Alarm aus. Lies [Vitalquellen](vital-sources.md), bevor du ihn einschaltest. |
 | Ton-Weiterleitung | `switch.baby_ton_weiterleitung` | aus | Spielt den Ton-Stream des Zimmers auf dem Lautsprecher, solange es Geräusch gibt. |
 | Hinweis: wach, aber ruhig | `switch.baby_hinweis_wach_aber_ruhig` | aus | Schickt dem Handy im Dienst einen leisen Hinweis, wenn das Kind aus dem Schlaf aufgewacht und eine Minute lang ruhig geblieben ist (kein Weinen). Kein Alarm. |
-| Hinweis: Wachfenster beginnt | `switch.baby_hinweis_wachfenster_beginnt` | aus | Schickt einen leisen Hinweis, sobald das übliche Wachfenster beginnt (siehe „Meist müde ab“), solange die Überwachung an ist. Kein Alarm. |
+| Hinweis: Wachfenster beginnt | `switch.baby_hinweis_wachfenster_beginnt` | aus | Schickt einen leisen Hinweis, sobald das übliche Wachfenster beginnt (siehe „Meist müde ab“), solange die Überwachung an ist: einmal je Aufwachen, auch über einen Neustart hinweg. Während eines Fensters eingeschaltet, kommt er für dieses Fenster noch. Kein Alarm, und er wird nicht wiederholt, wenn das Handy ihn verpasst hat. |
 
 ## Zahlen
 

@@ -130,7 +130,6 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._bed_window: BedWindow | None = None
         self._test_due: bool | None = None
         # The end of the sleep whose wake window was already noted.
-        self._tired_told: float | None = None
         self._subscribe_generation = 0
         self._in_bed_since: datetime | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
@@ -695,9 +694,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._last_heartbeat = now
             self._heartbeat()
 
+        self.monitor.wake_window = wake_window_s(age_in_days(self.birth_date, dt_util.now().date()))
         snapshot = self.monitor.snapshot(now, *self._day_and_night_start())
         self._update_nights(snapshot, now)
-        self._gentle_notes(snapshot, now)
+        self._gentle_notes(now)
         # The heart rate is not part of the snapshot; its entity follows it all the same.
         if (
             snapshot != self.data
@@ -709,23 +709,19 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.async_set_updated_data(snapshot)
         self._schedule_save()
 
-    def wake_window(self) -> tuple[float, float]:
-        """The usual wake window for the child's age today, in seconds."""
-        return wake_window_s(age_in_days(self.birth_date, dt_util.now().date()))
+    def _gentle_notes(self, now: float) -> None:
+        """Information pushes that are switched on: awake but calm, tired window begins.
 
-    def _gentle_notes(self, snapshot: Snapshot, now: float) -> None:
-        """Information pushes that are switched on: awake but calm, tired window begins."""
+        Like the other notes they are sent once and not retried: a missed note
+        is no safety matter, and a late one would no longer fit.
+        """
         notes: list[tuple[str, str]] = []
         if self.monitor.take_awake_note():
             notes.append((text(self.language, "awake_note", child=self.child_name), "awake"))
-        awake = snapshot.awake_since
-        if awake is not None and awake != self._tired_told and self.settings.armed and not self.settings.privacy:
-            low, high = self.wake_window()
-            if awake + low <= now < awake + high:
-                self._tired_told = awake
-                if self.settings.tired_note:
-                    minutes = round((now - awake) / 60)
-                    notes.append((text(self.language, "tired_note", child=self.child_name, minutes=minutes), "tired"))
+        awake_s = self.monitor.take_tired_note(now)
+        if awake_s is not None:
+            minutes = round(awake_s / 60)
+            notes.append((text(self.language, "tired_note", child=self.child_name, minutes=minutes), "tired"))
         for message, topic in notes:
             self.config_entry.async_create_background_task(
                 self.hass, self.notifier.async_send_text(message, topic=topic), f"{DOMAIN} {topic} note"
