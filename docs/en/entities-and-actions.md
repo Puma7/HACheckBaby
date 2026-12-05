@@ -109,7 +109,7 @@ The delivery report of the test alert lists which notify services accepted the m
 |---|---|---|
 | Alert | `event.baby_alert` | Fires when an alert first sends a notification and when it rises to a higher level. The event type is the alert reason: `crying`, `no_breathing`, `airway_risk`, `prone_position`, `hazard`, `camera_view`, `left_bed`, `bed_empty_unseen`, `pet_in_bed`, `climate`, `smoke`, `monitoring_failure`, `internet_down`, `interruption`, `test`. The attribute `level` is `warning` or `critical`; the alert's details are further attributes. |
 
-The event does not fire for hints, for repeats, for the repeat to all phones after 180 seconds, or for alerts that are only recorded. A warning that is held back by snooze fires when it is sent after the quiet time.
+The event does not fire for hints, for repeats, for the repeat to all phones after the time set under "Escalate to everyone after", or for alerts that are only recorded. A warning that is held back by snooze fires when it is sent after the quiet time.
 
 How to use this entity, the binary sensor "Unanswered alert" or the local alarm for a wall display is described under [Wall displays and tablets](how-it-works.md#wall-displays-and-tablets).
 
