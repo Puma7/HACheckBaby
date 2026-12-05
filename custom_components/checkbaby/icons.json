@@ -128,6 +128,9 @@
       "escalate_s": {
         "default": "mdi:account-multiple-plus-outline"
       },
+      "morning_report_hour": {
+        "default": "mdi:weather-sunset-up"
+      },
       "function_test_days": {
         "default": "mdi:calendar-check-outline"
       }

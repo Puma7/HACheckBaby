@@ -85,6 +85,13 @@ _EN: dict[str, str] = {
     ),
     "report_none": "{child}: no sleep recorded since the evening.",
     "report_coughs": " Coughing heard {coughs} time(s).",
+    "morning_title": "Good morning. ",
+    "morning_coughs": " The {nights} nights before: {mean} on average.",
+    "morning_rate": " Average {name} while asleep: {value} per minute (own average {mean}).",
+    "morning_rate_new": " Average {name} while asleep: {value} per minute (too few nights yet for an own average).",
+    "morning_breath": "breathing rate",
+    "morning_heart": "heart rate",
+    "morning_high": " That is clearly above {child}'s own average. A warm room, a cold or a fever can cause it. CheckBaby is not a medical device; if you are worried, ask your paediatrician.",
     "function_test_started": (
         "Function test running for {minutes} min. 1) A critical test alert is on its way: answer it on the phone"
         " with “Seen”. 2) Play a recording of a crying baby next to the camera until it is detected."
@@ -181,6 +188,13 @@ _DE: dict[str, str] = {
     ),
     "report_none": "{child}: seit dem Abend kein Schlaf aufgezeichnet.",
     "report_coughs": " {coughs}-mal Husten gehört.",
+    "morning_title": "Guten Morgen. ",
+    "morning_coughs": " In den {nights} Nächten davor im Schnitt {mean}-mal.",
+    "morning_rate": " Mittlere {name} im Schlaf: {value} pro Minute (eigener Schnitt {mean}).",
+    "morning_rate_new": " Mittlere {name} im Schlaf: {value} pro Minute (noch zu wenige Nächte für einen eigenen Schnitt).",
+    "morning_breath": "Atemfrequenz",
+    "morning_heart": "Herzfrequenz",
+    "morning_high": " Das liegt deutlich über dem eigenen Schnitt von {child}. Das kann an einem warmen Zimmer, einer Erkältung oder Fieber liegen. CheckBaby ist kein Medizinprodukt; wenn du dir Sorgen machst, frag die Kinderärztin oder den Kinderarzt.",
     "function_test_started": (
         "Funktionstest läuft {minutes} min. 1) Ein kritischer Testalarm ist unterwegs: Beantworte ihn auf dem Handy"
         " mit „Gesehen“. 2) Spiel neben der Kamera eine Aufnahme eines weinenden Babys ab, bis sie erkannt wird."

@@ -76,6 +76,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Highest room temperature | `number.baby_highest_room_temperature` | 18 to 30 °C | 22 °C | Upper end of the range. |
 | Lowest humidity | `number.baby_lowest_humidity` | 20 to 50 % | 35 % | Lower end of the range for the humidity hint. |
 | Highest humidity | `number.baby_highest_humidity` | 45 to 80 % | 60 % | Upper end of the range. |
+| Morning report hour | `number.baby_morning_report_hour` | 0 to 12 h | 7 | When the [morning report](#the-morning-report) is sent, in steps of a quarter hour (7.5 = 07:30). 0 switches it off. |
 | Escalate to everyone after | `number.baby_escalate_to_everyone_after` | 60 to 600 s | 180 s | A warning nobody answers is sent to all phones after this long. |
 | Function test reminder | `number.baby_function_test_reminder` | 0 to 90 days | 30 days | After this many days without a passed function test a repair note appears. 0 switches the reminder off. |
 
@@ -177,9 +178,20 @@ A voice command "How is the baby?" is not built in. You can call `checkbaby.quic
 | `sleep_phases` | Number of separate sleep phases |
 | `longest_stretch_seconds` | Longest sleep phase in seconds |
 | `vital_sources` | How well the vital sources covered the sleep: under `sources`, per source (`radar`, `video`), `watched_seconds` (sleep during which the source was set up), `usable_percent` (share of it with a usable reading), `dropouts` and `longest_dropout_seconds`; plus `breathing_hints` (how often the rule "no breathing movement" held) and `breathing_hints_shadow` (of them only recorded). The sentence in `summary` names these numbers too. |
+| `breath_rate_mean`, `heart_rate_mean` | Average radar breathing and heart rate while asleep this night, or `null` with fewer than 10 minutes of readings |
 | `summary` | One sentence with these numbers |
 
 A new sleep that starts less than 20 minutes after the last one ended counts as a continuation of the same sleep phase.
+
+### The morning report
+
+At the hour set in "Morning report hour" (default 7:00, 0 = off) CheckBaby sends the night report on its own, to the phone on duty and into Home Assistant's notifications, if any sleep was recorded. It adds, compared with the child's own earlier nights (at most the 7 before, nights without recorded sleep left out):
+
+- the coughing bouts, next to the average of the nights before;
+- the average radar breathing and heart rate while asleep, next to the child's own average (from 3 earlier nights with readings on);
+- a hint when this night was clearly above that average: the heart rate by more than 15 per minute, the breathing rate by more than a quarter. A warm room, a cold or a fever can cause that. It is information for the morning, never an alert, and CheckBaby is not a medical device.
+
+The night is recorded when the report is sent; with the report off, at noon. If Home Assistant was down at the report time, a report more than 2 hours late is not sent.
 
 ### Example: use a return value
 

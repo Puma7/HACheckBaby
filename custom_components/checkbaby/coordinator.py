@@ -70,7 +70,7 @@ from .notifier import Notifier
 from .profiles import AgeProfile, profile_for
 from .radar import BedWindow, breathing_rate, in_window
 from .function_test import DURATION_S as FUNCTION_TEST_S
-from .report import night_report, night_report_text, quick_check_text
+from .report import morning_report_text, night_report, night_report_text, quick_check_text
 from .settings import Settings
 from .texts import assessment_text, function_test_text, state_name, text
 from .types import AlertLevel, ChildState, Stage
@@ -94,6 +94,10 @@ _ENGINE_VALID = ("periodic", "gross_motion", "no_motion")
 _VITAL_SENSOR_MAX_AGE = 120.0
 # Entities are told about a new snapshot at least this often, even if nothing changed.
 _REFRESH_SECONDS = 60.0
+# Without a morning report the night is recorded at noon.
+_NIGHT_CLOSES_HOUR = 12.0
+# A morning report later than this many hours after its time is not sent (Home Assistant was down).
+_MORNING_REPORT_LATE_H = 2.0
 _SAVE_DELAY_SECONDS = 15
 
 
@@ -641,6 +645,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._heartbeat()
 
         snapshot = self.monitor.snapshot(now, *self._day_and_night_start())
+        self._update_nights(snapshot)
         # The heart rate is not part of the snapshot; its entity follows it all the same.
         if (
             snapshot != self.data
@@ -651,6 +656,36 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._shown_heart_rate = self.heart_rate
             self.async_set_updated_data(snapshot)
         self._schedule_save()
+
+    def _update_nights(self, snapshot: Snapshot) -> None:
+        """Average the rates while asleep; close the night in the morning.
+
+        The night is closed, and the morning report sent, at the hour set in
+        "Morning report hour". With the report off it is closed at noon, so
+        that the record of earlier nights still grows.
+        """
+        _, night_start = self._day_and_night_start()
+        history = self.monitor.night_history
+        if snapshot.state in (ChildState.ASLEEP, ChildState.RESTLESS):
+            history.sample(night_start, snapshot.breathing_rate, self.heart_rate)
+        local = dt_util.now()
+        hour = local.hour + local.minute / 60
+        report_hour = self.settings.morning_report_hour
+        send = 0 < report_hour <= hour < report_hour + _MORNING_REPORT_LATE_H
+        if not (send or hour >= _NIGHT_CLOSES_HOUR) or history.closed(night_start):
+            return
+        report = self.night_report()
+        trend = history.close(
+            night_start, coughs=report["coughs"], slept_s=report["slept_seconds"], wakeups=report["wakeups"]
+        )
+        if send and report["slept_seconds"] > 0:
+            self.config_entry.async_create_background_task(
+                self.hass,
+                self.notifier.async_send_text(
+                    morning_report_text(self.language, self.child_name, report, trend), topic="morning_report"
+                ),
+                f"{DOMAIN} morning report",
+            )
 
     def _day_and_night_start(self) -> tuple[float, float]:
         """Local midnight, and the most recent 18:00."""
@@ -870,5 +905,6 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         now = self._now()
         _, night_start = self._day_and_night_start()
         report = night_report(self.monitor.sleep_log, night_start, now, self.monitor.vital_log)
+        report["breath_rate_mean"], report["heart_rate_mean"] = self.monitor.night_history.means(night_start)
         report["summary"] = night_report_text(self.language, self.child_name, report)
         return report

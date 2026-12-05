@@ -491,6 +491,9 @@
       "escalate_s": {
         "name": "Escalate to everyone after"
       },
+      "morning_report_hour": {
+        "name": "Morning report hour"
+      },
       "function_test_days": {
         "name": "Function test reminder"
       }
