@@ -35,6 +35,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Position | `sensor.baby_position` | Body position from the last AI assessment: `supine`, `prone`, `side`, `sitting`, `standing`, `unknown`. |
 | Monitoring problems | `sensor.baby_monitoring_problems` | Diagnostic. Number of monitoring problems. Attribute `problems`: their names. |
 | AI calls in the last hour | `sensor.baby_ai_calls_in_the_last_hour` | Diagnostic. How much of the hourly AI budget is used. |
+| Last passed function test | `sensor.baby_last_passed_function_test` | Diagnostic. A timestamp; attributes `last_run` (last test, passed or not), `steps` (result per step: `true`, `false`, `null` for "does not apply") and `running`. |
 | Age profile | `sensor.baby_age_profile` | Diagnostic. `newborn`, `infant` or `toddler`, from the birth date. |
 
 ## Binary sensors
@@ -73,6 +74,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | AI routine check interval | `number.baby_ai_routine_check_interval` | 2 to 60 min | 10 min | Time between routine AI assessments. |
 | Lowest room temperature | `number.baby_lowest_room_temperature` | 10 to 22 °C | 16 °C | Lower end of the range for the climate alert. |
 | Highest room temperature | `number.baby_highest_room_temperature` | 18 to 30 °C | 22 °C | Upper end of the range. |
+| Function test reminder | `number.baby_function_test_reminder` | 0 to 90 days | 30 days | After this many days without a passed function test a repair note appears. 0 switches the reminder off. |
 
 ## Selects
 
@@ -93,6 +95,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Quick check | `button.baby_quick_check` | Sums up in one or two sentences how the child is right now. | In Home Assistant's notifications and on the phone on duty. |
 | AI check now | `button.baby_ai_check_now` | Asks the AI about a fresh camera image, regardless of the switch "AI assessment", the budget and whether Monitoring is on. No image is sent while privacy mode is on. | In Home Assistant's notifications and on the phone on duty: the AI's verdict with confidence and reason, or the reason why no check ran. See [AI assessment](ai-assessment.md#the-result-of-ai-check-now). |
 | Send night report | `button.baby_send_night_report` | Sums up the night since the most recent 18:00. | In Home Assistant's notifications and on the phone on duty. |
+| Start function test | `button.baby_start_function_test` | Diagnostic. Starts the guided function test (see [Installation](installation.md)): a critical test alert and five minutes in which a played recording of crying should be detected. | Instructions and result in Home Assistant's notifications and on the phone on duty. |
 | Test alert | `button.baby_test_alert` | Diagnostic. Starts a critical test alert. | On all phones and in Home Assistant's notifications, where a delivery report is written as well. The report stays after the test is answered. |
 
 "Home Assistant's notifications" are the bell in the sidebar. A result is always written there, so that pressing a button shows something even when no phone is set up or reachable. A newer result of the same button replaces the older one, there and on the phone.

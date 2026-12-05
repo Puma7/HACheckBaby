@@ -50,6 +50,11 @@ NUMBERS: tuple[CheckBabyNumberDescription, ...] = (
         key="temp_max", native_min_value=18, native_max_value=30, native_step=0.5,
         native_unit_of_measurement=UnitOfTemperature.CELSIUS, device_class=NumberDeviceClass.TEMPERATURE,
     ),
+    # 0 switches the reminder off.
+    CheckBabyNumberDescription(
+        key="function_test_days", native_min_value=0, native_max_value=90, native_step=1,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+    ),
 )  # fmt: skip
 
 

@@ -17,6 +17,7 @@ from .profiles import AgeProfile
 from .rules import RULE_KINDS, Durations, RuleContext, evaluate
 from .settings import Settings
 from .signals import Signals
+from .function_test import FunctionTest
 from .sleep_log import SleepLog
 from .vital_log import VitalLog
 from .state_machine import DEFAULT_TIMES, StateTimes, next_state
@@ -84,6 +85,8 @@ class Monitor:
         self.alerts = AlertManager(alert_times)
         self.sleep_log = SleepLog()
         self.vital_log = VitalLog()
+        self.function_test = FunctionTest(created=now)
+        self._function_test_result: dict[str, Any] | None = None
         self.vox = VoxController()
         self.durations = Durations()
         self.state = ChildState.UNKNOWN
@@ -198,6 +201,15 @@ class Monitor:
             if kind in self.alerts.active:
                 self.alerts.clear(kind, now)
                 self._log("alert_cleared", now, kind=kind.value)
+        result = self.function_test.update(
+            now,
+            level_updated=self.signals.level_updated,
+            crying=self.signals.crying.active or self.signals.scream.active,
+            problems=bool(self.problems),
+        )
+        if result is not None:
+            self._function_test_result = result
+            self._log("function_test", now, passed=result["passed"], steps=result["steps"])
         self.vital_log.update(
             self.state in (ChildState.ASLEEP, ChildState.RESTLESS),
             {name: reading.usable(now) for name, reading in self.signals.vitals.items()},
@@ -314,6 +326,9 @@ class Monitor:
 
     def acknowledge(self, now: float) -> int:
         """Someone has seen the alerts."""
+        test = self.alerts.active.get(AlertKind.TEST)
+        if test is not None and not test.acked:
+            self.function_test.seen()
         count = self.alerts.acknowledge(now)
         self._log("acknowledged", now, count=count)
         return count
@@ -331,6 +346,17 @@ class Monitor:
         self.alerts.forget_cooldown(AlertKind.TEST)
         self.alerts.raise_alert(AlertKind.TEST, level, {}, now)
         self._log("test_alert", now, level=int(level))
+
+    def start_function_test(self, now: float) -> None:
+        """Begin the guided function test: it starts with a critical test alert."""
+        self.function_test.start(now)
+        self._log("function_test_started", now)
+        self.test_alert(now)
+
+    def take_function_test_result(self) -> dict[str, Any] | None:
+        """Return and forget the result of a function test that has just ended."""
+        result, self._function_test_result = self._function_test_result, None
+        return result
 
     def report_interruption(self, seconds: float, now: float) -> None:
         """Monitoring was down while armed, e.g. during a restart."""
@@ -417,6 +443,7 @@ class Monitor:
             "alerts": self.alerts.to_dict(),
             "sleep_log": self.sleep_log.to_dict(),
             "vital_log": self.vital_log.to_dict(),
+            "function_test": self.function_test.to_dict(),
             "baseline_db": self.signals.baseline_db,
         }
 
@@ -427,6 +454,7 @@ class Monitor:
         self.alerts.restore(raw.get("alerts"))
         self.sleep_log.restore(raw.get("sleep_log"))
         self.vital_log.restore(raw.get("vital_log"))
+        self.function_test.restore(raw.get("function_test"))
         baseline = raw.get("baseline_db")
         if isinstance(baseline, (int, float)):
             self.signals.baseline_db = float(baseline)

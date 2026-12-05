@@ -128,7 +128,13 @@ Sieh zwei Minuten nach der Einrichtung auf der Geräteseite nach dem Binärsenso
 2. Spiele neben der Kamera eine Aufnahme eines weinenden Babys in realistischer Lautstärke ab.
 3. Mit den Standardwerten wechselt der Zustand nach etwa 8 Sekunden erkanntem Weinen auf „Weint", und nach 15 Sekunden kommt eine Warnung. Die Verzögerung der Erkennung in Frigate kommt obendrauf.
 
-Wiederhole den Testalarm von Zeit zu Zeit und nach jedem Update von Home Assistant, Frigate oder der Home-Assistant-App. Ein geführter Funktionstest mit monatlicher Erinnerung ist geplant, aber noch nicht umgesetzt.
+Wiederhole den Test von Zeit zu Zeit und nach jedem Update von Home Assistant, Frigate oder der Home-Assistant-App, am besten als **Funktionstest** (Taste „Funktionstest starten“ unter „Diagnose“). Er prüft die ganze Kette in fünf Minuten:
+
+1. Er sendet einen kritischen Testalarm. Beantworte ihn auf dem Handy mit **„Gesehen“**.
+2. Spiel neben der Kamera eine Aufnahme eines weinenden Babys ab (Handy, Lautsprecher), bis sie erkannt wird.
+3. Das Ergebnis steht danach in den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst, mit ✓ oder ✗ je Schritt: Ton kommt an, Weinen wird erkannt, Testalarm mit „Gesehen“ beantwortet, keine Störung.
+
+Der Test endet, sobald die ersten drei Schritte geklappt haben, sonst nach fünf Minuten. Liegt der letzte bestandene Test länger zurück als unter **Erinnerung an den Funktionstest** eingestellt (Standard 30 Tage, 0 schaltet ab), erscheint unter Einstellungen → Reparaturen ein Hinweis.
 
 ## Später, wenn du es brauchst
 
