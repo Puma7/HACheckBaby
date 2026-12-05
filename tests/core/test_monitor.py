@@ -657,13 +657,42 @@ def test_lifting_a_child_out_is_not_leaving_the_bed() -> None:
     assert night.pushes(AlertKind.LEFT_BED) == []
 
 
-def test_newborn_profile_has_no_left_bed_alert() -> None:
-    night = Night(profile=AgeProfile.NEWBORN)
+@pytest.mark.parametrize("profile", [AgeProfile.NEWBORN, AgeProfile.INFANT])
+def test_bed_empty_without_anyone_seen_warns_for_a_younger_child(profile: AgeProfile) -> None:
+    night = Night(profile=profile)
     night.monitor.set_presence(True, night.now)
     night.advance(5)
     night.monitor.set_presence(False, night.now)
     night.advance(5)
     assert night.pushes(AlertKind.LEFT_BED) == []
+    assert len(night.pushes(AlertKind.BED_EMPTY_UNSEEN)) == 1
+
+    # Someone comes in: the warning ends.
+    night.monitor.signals.door_open.set(True, night.now)
+    night.advance(2)
+    assert AlertKind.BED_EMPTY_UNSEEN not in night.monitor.alerts.active
+
+
+def test_bed_empty_while_an_adult_is_at_the_bed_is_no_warning() -> None:
+    night = Night(profile=AgeProfile.NEWBORN)
+    night.monitor.set_presence(True, night.now)
+    night.monitor.signals.adult_at_bed.set(True, night.now)
+    night.advance(5)
+    night.monitor.signals.adult_at_bed.set(False, night.now)
+    night.monitor.set_presence(False, night.now)
+    night.advance(60)
+    assert night.pushes(AlertKind.BED_EMPTY_UNSEEN) == []
+
+
+@pytest.mark.parametrize(("escalate_s", "escalated"), [(180.0, False), (60.0, True)])
+def test_escalation_time_is_a_setting(escalate_s: float, escalated: bool) -> None:
+    night = Night(profile=AgeProfile.NEWBORN, escalate_s=escalate_s)
+    night.monitor.set_presence(True, night.now)
+    night.advance(5)
+    night.monitor.set_presence(False, night.now)
+    night.advance(90)
+    stages = [n.stage for n in night.sent if n.kind is AlertKind.BED_EMPTY_UNSEEN]
+    assert (Stage.ESCALATE in stages) is escalated
 
 
 def test_pet_in_bed_warns() -> None:

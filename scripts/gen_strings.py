@@ -5,17 +5,17 @@ Edit the EN and DE tables below, never the JSON files: both languages then alway
 """
 import json, pathlib, sys
 
-KINDS = ["crying", "no_breathing", "airway_risk", "prone_position", "hazard", "camera_view", "left_bed",
+KINDS = ["crying", "no_breathing", "airway_risk", "prone_position", "hazard", "camera_view", "left_bed", "bed_empty_unseen",
          "pet_in_bed", "climate", "smoke", "monitoring_failure", "internet_down", "interruption", "test"]
 
 def build(t):
     """t maps a key to text in one language."""
     place_data = {k: t[f"place.{k}"] for k in ["name", "frigate_camera", "camera_entity", "bed_zone", "door_entity",
-        "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "temperature_entity", "humidity_entity", "breath_rate_entity",
+        "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "caregiver_states", "temperature_entity", "humidity_entity", "breath_rate_entity",
         "heart_rate_entity", "distance_entity", "bed_distance_min_cm", "bed_distance_max_cm", "engine_id",
         "audio_stream_url", "cry_entity", "motion_entity", "level_entity"]}
     place_desc = {k: t[f"place_desc.{k}"] for k in ["frigate_camera", "camera_entity", "bed_zone", "door_entity",
-        "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "breath_rate_entity", "distance_entity", "bed_distance_min_cm",
+        "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "caregiver_states", "breath_rate_entity", "distance_entity", "bed_distance_min_cm",
         "bed_distance_max_cm", "engine_id", "audio_stream_url", "cry_entity"]}
     notify_data = {k: t[f"opt.{k}"] for k in ["notify_services", "local_alarm_entities"]}
     notify_desc = {k: t[f"opt_desc.{k}"] for k in ["notify_services", "local_alarm_entities"]}
@@ -106,7 +106,7 @@ def build(t):
             "binary_sensor": names("binary_sensor", ["crying", "motion", "in_bed", "attended", "breathing_movement",
                 "alert_active", "monitoring_problem", "ai_available", "quiet_time", "audio_relay"]),
             "switch": names("switch", ["monitoring", "privacy_mode", "ai_assessment_enabled", "breathing_alert", "audio_relay_enabled"]),
-            "number": names("number", ["cry_warning_s", "cry_critical_s", "noise_margin_db", "no_breathing_s", "ai_interval_min", "temp_min", "temp_max", "function_test_days"]),
+            "number": names("number", ["cry_warning_s", "cry_critical_s", "noise_margin_db", "no_breathing_s", "ai_interval_min", "temp_min", "temp_max", "escalate_s", "function_test_days"]),
             "select": select,
             "button": names("button", ["acknowledge", "snooze", "quick_check", "assess_now", "night_report", "test_alert", "function_test"]),
             "event": {"alert": {"name": t["event.alert"], "state_attributes": {"event_type": {"state": {k: t[f"kind.{k}"] for k in KINDS}}}}},
@@ -127,6 +127,8 @@ EN = {
  "place.temperature_entity": "Room temperature", "place.humidity_entity": "Room humidity", "place.breath_rate_entity": "Breathing rate sensor (radar)",
  "place.heart_rate_entity": "Heart rate sensor (radar)", "place.engine_id": "Vital engine ID", "place.audio_stream_url": "Audio stream address",
  "place.cry_entity": "Crying sensor", "place.motion_entity": "Motion sensor", "place.level_entity": "Sound level sensor",
+ "place.caregiver_states": "States for \"someone is with the child\"", "place_desc.caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
+ "number.escalate_s": "Escalate to everyone after",
  "place.in_bed_states": "States for \"in bed\"", "place.empty_states": "States for \"bed empty\"",
  "place_desc.in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
  "place_desc.empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
@@ -173,7 +175,7 @@ EN = {
  "sensor.state.crying": "Crying", "sensor.state.attended": "Attended", "sensor.state.unknown": "Unknown",
  "sensor.alert_level": "Alert level", "sensor.alert_level.none": "None", "sensor.alert_level.info": "Hint", "sensor.alert_level.warning": "Warning", "sensor.alert_level.critical": "Critical",
  "sensor.alert_reason": "Alert reason", "kind.none": "None", "kind.crying": "Crying", "kind.no_breathing": "No breathing movement", "kind.airway_risk": "Airway risk",
- "kind.prone_position": "Prone position", "kind.hazard": "Loose objects in bed", "kind.camera_view": "Camera view blocked", "kind.left_bed": "Left the bed",
+ "kind.prone_position": "Prone position", "kind.hazard": "Loose objects in bed", "kind.camera_view": "Camera view blocked", "kind.left_bed": "Left the bed", "kind.bed_empty_unseen": "Bed empty, nobody seen",
  "kind.pet_in_bed": "Pet in bed", "kind.climate": "Room climate", "kind.smoke": "Smoke or CO", "kind.monitoring_failure": "Monitoring failure",
  "kind.internet_down": "No internet", "kind.interruption": "Monitoring was interrupted", "kind.test": "Test alert",
  "sensor.noise_level": "Sound level", "sensor.noise_floor": "Learned noise floor", "sensor.last_motion": "Last movement", "sensor.asleep_since": "Asleep since",
@@ -228,6 +230,8 @@ DE = {
  "place.temperature_entity": "Raumtemperatur", "place.humidity_entity": "Luftfeuchte", "place.breath_rate_entity": "Atemraten-Sensor (Radar)",
  "place.heart_rate_entity": "Herzraten-Sensor (Radar)", "place.engine_id": "ID der Vital-Engine", "place.audio_stream_url": "Adresse des Ton-Streams",
  "place.cry_entity": "Wein-Sensor", "place.motion_entity": "Bewegungssensor", "place.level_entity": "Geräuschpegel-Sensor",
+ "place.caregiver_states": "Zustände für „jemand ist beim Kind“", "place_desc.caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
+ "number.escalate_s": "Eskalation an alle nach",
  "place.in_bed_states": "Zustände für „im Bett“", "place.empty_states": "Zustände für „Bett leer“",
  "place_desc.in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
  "place_desc.empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
@@ -274,7 +278,7 @@ DE = {
  "sensor.state.crying": "Weint", "sensor.state.attended": "Betreut", "sensor.state.unknown": "Unbekannt",
  "sensor.alert_level": "Alarmstufe", "sensor.alert_level.none": "Keine", "sensor.alert_level.info": "Hinweis", "sensor.alert_level.warning": "Warnung", "sensor.alert_level.critical": "Kritisch",
  "sensor.alert_reason": "Alarmgrund", "kind.none": "Keiner", "kind.crying": "Weinen", "kind.no_breathing": "Keine Atembewegung", "kind.airway_risk": "Risiko für die Atemwege",
- "kind.prone_position": "Bauchlage", "kind.hazard": "Lose Gegenstände im Bett", "kind.camera_view": "Kamerablick verdeckt", "kind.left_bed": "Bett verlassen",
+ "kind.prone_position": "Bauchlage", "kind.hazard": "Lose Gegenstände im Bett", "kind.camera_view": "Kamerablick verdeckt", "kind.left_bed": "Bett verlassen", "kind.bed_empty_unseen": "Bett leer, niemand gesehen",
  "kind.pet_in_bed": "Haustier im Bett", "kind.climate": "Raumklima", "kind.smoke": "Rauch oder CO", "kind.monitoring_failure": "Überwachung gestört",
  "kind.internet_down": "Kein Internet", "kind.interruption": "Überwachung war unterbrochen", "kind.test": "Testalarm",
  "sensor.noise_level": "Geräuschpegel", "sensor.noise_floor": "Gelernter Grundpegel", "sensor.last_motion": "Letzte Bewegung", "sensor.asleep_since": "Schläft seit",

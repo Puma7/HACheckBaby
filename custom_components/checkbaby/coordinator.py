@@ -521,6 +521,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """
         answers: list[bool | None] = []
         now_answers: list[bool | None] = []
+        if place.presence_entity and place.caregiver_states:
+            state = self.hass.states.get(place.presence_entity)
+            adult = state is not None and state.state.strip().lower() in place.caregiver_states
+            self.monitor.signals.adult_at_bed.set(adult, now)
         if place.presence_entity:
             on = self._bed_state(place, place.presence_entity)
             answers.append(on)

@@ -26,6 +26,7 @@
           "presence_entity": "Presence sensor for the bed",
           "in_bed_states": "States for \"in bed\"",
           "empty_states": "States for \"bed empty\"",
+          "caregiver_states": "States for \"someone is with the child\"",
           "temperature_entity": "Room temperature",
           "humidity_entity": "Room humidity",
           "breath_rate_entity": "Breathing rate sensor (radar)",
@@ -48,6 +49,7 @@
           "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
           "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
           "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
+          "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
           "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
           "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
           "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
@@ -190,6 +192,7 @@
             "presence_entity": "Presence sensor for the bed",
             "in_bed_states": "States for \"in bed\"",
             "empty_states": "States for \"bed empty\"",
+            "caregiver_states": "States for \"someone is with the child\"",
             "temperature_entity": "Room temperature",
             "humidity_entity": "Room humidity",
             "breath_rate_entity": "Breathing rate sensor (radar)",
@@ -212,6 +215,7 @@
             "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
             "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
             "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
+            "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
             "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
             "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
             "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
@@ -234,6 +238,7 @@
             "presence_entity": "Presence sensor for the bed",
             "in_bed_states": "States for \"in bed\"",
             "empty_states": "States for \"bed empty\"",
+            "caregiver_states": "States for \"someone is with the child\"",
             "temperature_entity": "Room temperature",
             "humidity_entity": "Room humidity",
             "breath_rate_entity": "Breathing rate sensor (radar)",
@@ -256,6 +261,7 @@
             "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
             "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
             "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
+            "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
             "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
             "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
             "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
@@ -354,6 +360,7 @@
           "hazard": "Loose objects in bed",
           "camera_view": "Camera view blocked",
           "left_bed": "Left the bed",
+          "bed_empty_unseen": "Bed empty, nobody seen",
           "pet_in_bed": "Pet in bed",
           "climate": "Room climate",
           "smoke": "Smoke or CO",
@@ -474,6 +481,9 @@
       "temp_max": {
         "name": "Highest room temperature"
       },
+      "escalate_s": {
+        "name": "Escalate to everyone after"
+      },
       "function_test_days": {
         "name": "Function test reminder"
       }
@@ -548,6 +558,7 @@
               "hazard": "Loose objects in bed",
               "camera_view": "Camera view blocked",
               "left_bed": "Left the bed",
+              "bed_empty_unseen": "Bed empty, nobody seen",
               "pet_in_bed": "Pet in bed",
               "climate": "Room climate",
               "smoke": "Smoke or CO",

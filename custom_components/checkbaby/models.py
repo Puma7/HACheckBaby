@@ -15,6 +15,7 @@ from .const import (
     CONF_BED_DISTANCE_MIN,
     CONF_BED_ZONE,
     CONF_BREATH_RATE_ENTITY,
+    CONF_CAREGIVER_STATES,
     CONF_CAMERA_ENTITY,
     CONF_CRY_ENTITY,
     CONF_DISTANCE_ENTITY,
@@ -84,6 +85,7 @@ class SleepPlace:
     bed_distance_max_cm: float = DEFAULT_BED_DISTANCE_MAX
     in_bed_states: tuple[str, ...] = ()
     empty_states: tuple[str, ...] = ()
+    caregiver_states: tuple[str, ...] = ()
 
     @classmethod
     def from_data(cls, place_id: str, name: str, data: Mapping[str, Any]) -> SleepPlace:
@@ -111,6 +113,7 @@ class SleepPlace:
             bed_distance_max_cm=_float(data, CONF_BED_DISTANCE_MAX, DEFAULT_BED_DISTANCE_MAX),
             in_bed_states=parse_states(data.get(CONF_IN_BED_STATES)),
             empty_states=parse_states(data.get(CONF_EMPTY_STATES)),
+            caregiver_states=parse_states(data.get(CONF_CAREGIVER_STATES)),
         )
 
 

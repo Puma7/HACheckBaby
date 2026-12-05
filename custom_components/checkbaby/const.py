@@ -48,6 +48,7 @@ CONF_LEVEL_ENTITY: Final = "level_entity"
 CONF_DISTANCE_ENTITY: Final = "distance_entity"
 CONF_IN_BED_STATES: Final = "in_bed_states"
 CONF_EMPTY_STATES: Final = "empty_states"
+CONF_CAREGIVER_STATES: Final = "caregiver_states"
 CONF_BED_DISTANCE_MIN: Final = "bed_distance_min_cm"
 CONF_BED_DISTANCE_MAX: Final = "bed_distance_max_cm"
 DEFAULT_BED_DISTANCE_MIN: Final = 20

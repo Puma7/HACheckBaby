@@ -26,6 +26,7 @@
           "presence_entity": "Präsenzsensor für das Bett",
           "in_bed_states": "Zustände für „im Bett“",
           "empty_states": "Zustände für „Bett leer“",
+          "caregiver_states": "Zustände für „jemand ist beim Kind“",
           "temperature_entity": "Raumtemperatur",
           "humidity_entity": "Luftfeuchte",
           "breath_rate_entity": "Atemraten-Sensor (Radar)",
@@ -48,6 +49,7 @@
           "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
           "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
           "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
+          "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
           "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
           "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
           "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
@@ -190,6 +192,7 @@
             "presence_entity": "Präsenzsensor für das Bett",
             "in_bed_states": "Zustände für „im Bett“",
             "empty_states": "Zustände für „Bett leer“",
+            "caregiver_states": "Zustände für „jemand ist beim Kind“",
             "temperature_entity": "Raumtemperatur",
             "humidity_entity": "Luftfeuchte",
             "breath_rate_entity": "Atemraten-Sensor (Radar)",
@@ -212,6 +215,7 @@
             "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
             "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
             "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
+            "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
             "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
             "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
             "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
@@ -234,6 +238,7 @@
             "presence_entity": "Präsenzsensor für das Bett",
             "in_bed_states": "Zustände für „im Bett“",
             "empty_states": "Zustände für „Bett leer“",
+            "caregiver_states": "Zustände für „jemand ist beim Kind“",
             "temperature_entity": "Raumtemperatur",
             "humidity_entity": "Luftfeuchte",
             "breath_rate_entity": "Atemraten-Sensor (Radar)",
@@ -256,6 +261,7 @@
             "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
             "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
             "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
+            "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
             "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
             "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
             "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
@@ -354,6 +360,7 @@
           "hazard": "Lose Gegenstände im Bett",
           "camera_view": "Kamerablick verdeckt",
           "left_bed": "Bett verlassen",
+          "bed_empty_unseen": "Bett leer, niemand gesehen",
           "pet_in_bed": "Haustier im Bett",
           "climate": "Raumklima",
           "smoke": "Rauch oder CO",
@@ -474,6 +481,9 @@
       "temp_max": {
         "name": "Höchste Raumtemperatur"
       },
+      "escalate_s": {
+        "name": "Eskalation an alle nach"
+      },
       "function_test_days": {
         "name": "Erinnerung an den Funktionstest"
       }
@@ -548,6 +558,7 @@
               "hazard": "Lose Gegenstände im Bett",
               "camera_view": "Kamerablick verdeckt",
               "left_bed": "Bett verlassen",
+              "bed_empty_unseen": "Bett leer, niemand gesehen",
               "pet_in_bed": "Haustier im Bett",
               "climate": "Raumklima",
               "smoke": "Rauch oder CO",

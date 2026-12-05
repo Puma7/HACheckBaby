@@ -21,6 +21,7 @@ RULE_KINDS = frozenset(
         AlertKind.CRYING,
         AlertKind.NO_BREATHING,
         AlertKind.LEFT_BED,
+        AlertKind.BED_EMPTY_UNSEEN,
         AlertKind.PET_IN_BED,
         AlertKind.CLIMATE,
         AlertKind.SMOKE,
@@ -165,7 +166,11 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
             )
         )
 
-    if ctx.left_unattended and left_bed_alert_applies(ctx.profile):
-        desired.append(Desired(AlertKind.LEFT_BED, AlertLevel.WARNING))
+    if ctx.left_unattended:
+        # A toddler may climb out. A younger child cannot: an empty bed nobody
+        # came to is either something serious or a bed sensor that is wrong, and
+        # a wrong "empty" pauses the alerts about the child.
+        kind = AlertKind.LEFT_BED if left_bed_alert_applies(ctx.profile) else AlertKind.BED_EMPTY_UNSEEN
+        desired.append(Desired(kind, AlertLevel.WARNING))
 
     return desired

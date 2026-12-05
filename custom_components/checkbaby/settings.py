@@ -37,6 +37,8 @@ class Settings:
     snooze_until: float = 0.0
     # Remind of the function test this many days after it last passed; 0 = never.
     function_test_days: float = 30.0
+    # A warning nobody answers goes to every phone after this long.
+    escalate_s: float = 180.0
 
     def cry_warning_delay(self) -> float:
         """Seconds of crying before a warning, scaled by sensitivity and mode."""

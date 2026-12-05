@@ -36,6 +36,7 @@ class AlertKind(StrEnum):
     HAZARD = "hazard"
     CAMERA_VIEW = "camera_view"
     LEFT_BED = "left_bed"
+    BED_EMPTY_UNSEEN = "bed_empty_unseen"
     PET_IN_BED = "pet_in_bed"
     CLIMATE = "climate"
     SMOKE = "smoke"

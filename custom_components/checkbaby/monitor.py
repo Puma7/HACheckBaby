@@ -148,6 +148,8 @@ class Monitor:
         self.alerts.everyone = settings.mode.value == "babysitter"
         self.alerts.local_immediately = self.signals.internet is False
         self.alerts.snooze_until = settings.snooze_until
+        if self.alerts.times.warning_escalate_s != settings.escalate_s:
+            self.alerts.times = replace(self.alerts.times, warning_escalate_s=settings.escalate_s)
 
         problems = self.watchdog.problems(now)
         if self.signals.microphone_flat(now):
