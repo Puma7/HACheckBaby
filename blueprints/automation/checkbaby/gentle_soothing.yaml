@@ -1,0 +1,199 @@
+# CheckBaby blueprint: gentle soothing during light fussing
+#
+# Tested only in Home Assistant's automated test environment (see
+# tests/test_blueprints.py), with simulated speakers and lights. Not yet tried
+# with a real speaker in a real nursery.
+#
+# Install: copy this file to config/blueprints/automation/checkbaby/ or use
+# Settings -> Automations & scenes -> Blueprints -> Import blueprint.
+
+blueprint:
+  name: "CheckBaby: gentle soothing"
+  description: >-
+    When the child is restless for a while, plays white noise quietly and/or
+    turns on a dim night light. Stops as soon as the child really cries, falls
+    asleep again, someone comes in or the bed is empty, and at the latest
+    after the time you set.
+
+
+    Crying that CheckBaby recognizes stops it: parents come before a machine.
+    The crying alerts of CheckBaby are not changed by this blueprint.
+
+
+    Important: white noise can hide crying from the microphone, and crying that
+    is not recognized does not stop it. Keep the speaker away from the camera
+    and the volume low, and press "Start function test" once while the white
+    noise plays: if the crying recording is not detected, turn the volume down
+    or move the speaker. CheckBaby is not a medical device.
+
+
+    Use a speaker and a light meant for the nursery: at the end the speaker is
+    stopped (whatever it plays then) and the light is switched off; their
+    earlier volume or brightness is not restored. Use a sound that lasts at
+    least as long as "Stop after", such as a long or looping white-noise file
+    or a stream. If Home Assistant restarts while soothing runs, the stop
+    after the set time is lost: stop the speaker and light by hand then.
+  domain: automation
+  author: CheckBaby
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    state_sensor:
+      name: State sensor
+      description: >-
+        The sensor "State" of the child (its ID ends in "_state" on an English
+        Home Assistant, in "_zustand" on a German one).
+      selector:
+        entity:
+          filter:
+            - integration: checkbaby
+              domain: sensor
+    fussing_for:
+      name: Restless for
+      description: How long the child must be restless before soothing starts.
+      default: 30
+      selector:
+        number:
+          min: 10
+          max: 300
+          unit_of_measurement: s
+    speaker:
+      name: Speaker (optional)
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: media_player
+    sound:
+      name: Sound to play
+      description: A URL or a media ID the speaker can play, for example a white-noise file under /local/.
+      default: ""
+      selector:
+        text: {}
+    volume:
+      name: Volume
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 50
+          unit_of_measurement: "%"
+    night_light:
+      name: Night light (optional)
+      default: []
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light
+    brightness:
+      name: Night light brightness
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: "%"
+    max_minutes:
+      name: Stop after
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: min
+
+mode: single
+max_exceeded: silent
+
+variables:
+  state_sensor: !input state_sensor
+  speaker: !input speaker
+  sound: !input sound
+  volume: !input volume
+  night_light: !input night_light
+  brightness: !input brightness
+
+triggers:
+  - trigger: state
+    entity_id: !input state_sensor
+    to: restless
+    for:
+      seconds: !input fussing_for
+  # A child already restless when Home Assistant starts or the automation is
+  # reloaded gives no new change to "restless"; look again after the wait.
+  - trigger: homeassistant
+    event: start
+    id: resume
+  - trigger: event
+    event_type: automation_reloaded
+    id: resume
+
+actions:
+  - if:
+      - condition: trigger
+        id: resume
+    then:
+      - delay:
+          seconds: !input fussing_for
+  - condition: or
+    conditions:
+      - condition: not
+        conditions:
+          - condition: trigger
+            id: resume
+      - condition: state
+        entity_id: !input state_sensor
+        state: restless
+        for:
+          seconds: !input fussing_for
+  # A device that fails must not keep the others from being stopped later.
+  - if:
+      - condition: template
+        value_template: "{{ speaker | length > 0 and sound | length > 0 }}"
+    then:
+      - action: media_player.volume_set
+        continue_on_error: true
+        target:
+          entity_id: "{{ speaker }}"
+        data:
+          volume_level: "{{ volume / 100 }}"
+      - action: media_player.play_media
+        continue_on_error: true
+        target:
+          entity_id: "{{ speaker }}"
+        data:
+          media_content_id: "{{ sound }}"
+          media_content_type: music
+  - if:
+      - condition: template
+        value_template: "{{ night_light | length > 0 }}"
+    then:
+      - action: light.turn_on
+        continue_on_error: true
+        target:
+          entity_id: "{{ night_light }}"
+        data:
+          brightness_pct: "{{ brightness }}"
+  # Looks at the state as it is now too, so a change while the devices were
+  # starting is not missed. Anything but restless or calm awake stops it.
+  - wait_template: "{{ states(state_sensor) not in ['restless', 'awake'] }}"
+    timeout:
+      minutes: !input max_minutes
+  - if:
+      - condition: template
+        value_template: "{{ speaker | length > 0 and sound | length > 0 }}"
+    then:
+      - action: media_player.media_stop
+        continue_on_error: true
+        target:
+          entity_id: "{{ speaker }}"
+  - if:
+      - condition: template
+        value_template: "{{ night_light | length > 0 }}"
+    then:
+      - action: light.turn_off
+        continue_on_error: true
+        target:
+          entity_id: "{{ night_light }}"

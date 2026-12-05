@@ -36,5 +36,6 @@ Alle Beispiele sind an echter Hardware ungetestet. Jede Datei sagt das am Anfang
 | [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Automations-Vorlage ohne die Integration: Atembewegungs-Hinweis direkt vom Radar (MR60BHA2: keine neue Atemrate bei belegtem Bett), startet im Aufzeichnungsmodus |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Automations-Vorlage: Radar ohne Messwert, geschätzte Atemrate außerhalb eines Bereichs, mit Entprellung |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Automations-Vorlage: jemand im Bett / Bett leer laut Radar, mit Entprellung |
+| [`gentle_soothing.yaml`](../../blueprints/automation/checkbaby/gentle_soothing.yaml) | Automations-Vorlage: leises weißes Rauschen und/oder ein schwaches Nachtlicht, solange das Kind unruhig ist; endet bei Weinen, Schlaf, Besuch oder nach einer eingestellten Zeit |
 
 Der Plan hinter dem Projekt, einschließlich dessen, was noch nicht gebaut ist, steht in [MASTERPLAN.md](../MASTERPLAN.md).

@@ -36,5 +36,6 @@ All examples are untested on real hardware. Each file says so at the top and exp
 | [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Automation blueprint without the integration: breathing-movement hint straight from the radar (MR60BHA2: no new breathing rate while the bed is occupied), starts in record-only mode |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Automation blueprint: radar without a reading, estimated breathing rate outside a range, debounced |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Automation blueprint: someone in bed / bed empty according to the radar, debounced |
+| [`gentle_soothing.yaml`](../../blueprints/automation/checkbaby/gentle_soothing.yaml) | Automation blueprint: quiet white noise and/or a dim night light while the child is restless; stops on crying, sleep, a visit or after a set time |
 
 The plan behind the project, including what is not built yet, is in [MASTERPLAN.md](../MASTERPLAN.md) (German).
