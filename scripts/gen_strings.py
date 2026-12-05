@@ -42,7 +42,7 @@ def build(t):
         return {"name": t[f"{domain}.{key}"], "state": {s: t[f"{domain}.{key}.{s}"] for s in states}}
     sensor = names("sensor", ["noise_level", "noise_floor", "last_motion", "asleep_since", "last_sleep_duration",
         "sleep_today", "crying_today", "wakeups_tonight", "coughs_tonight", "breathing_rate", "heart_rate", "monitoring_problems",
-        "ai_calls_last_hour"])
+        "ai_calls_last_hour", "last_function_test"])
     sensor["state"] = with_states("sensor", "state", ["empty", "asleep", "restless", "awake", "crying", "attended", "unknown"])
     sensor["alert_level"] = with_states("sensor", "alert_level", ["none", "info", "warning", "critical"])
     sensor["alert_reason"] = {"name": t["sensor.alert_reason"], "state": {"none": t["kind.none"], **{k: t[f"kind.{k}"] for k in KINDS}}}
@@ -106,14 +106,14 @@ def build(t):
             "binary_sensor": names("binary_sensor", ["crying", "motion", "in_bed", "attended", "breathing_movement",
                 "alert_active", "monitoring_problem", "ai_available", "quiet_time", "audio_relay"]),
             "switch": names("switch", ["monitoring", "privacy_mode", "ai_assessment_enabled", "breathing_alert", "audio_relay_enabled"]),
-            "number": names("number", ["cry_warning_s", "cry_critical_s", "noise_margin_db", "no_breathing_s", "ai_interval_min", "temp_min", "temp_max"]),
+            "number": names("number", ["cry_warning_s", "cry_critical_s", "noise_margin_db", "no_breathing_s", "ai_interval_min", "temp_min", "temp_max", "function_test_days"]),
             "select": select,
-            "button": names("button", ["acknowledge", "snooze", "quick_check", "assess_now", "night_report", "test_alert"]),
+            "button": names("button", ["acknowledge", "snooze", "quick_check", "assess_now", "night_report", "test_alert", "function_test"]),
             "event": {"alert": {"name": t["event.alert"], "state_attributes": {"event_type": {"state": {k: t[f"kind.{k}"] for k in KINDS}}}}},
         },
         "selector": {"test_level": {"options": {"warning": t["sensor.alert_level.warning"], "critical": t["sensor.alert_level.critical"]}}},
         "services": services,
-        "issues": {k: {"title": t[f"issue.{k}"], "description": t[f"issue.{k}.desc"]} for k in ["no_alert_target", "no_sleep_place", "mqtt_missing"]},
+        "issues": {k: {"title": t[f"issue.{k}"], "description": t[f"issue.{k}.desc"]} for k in ["no_alert_target", "no_sleep_place", "mqtt_missing", "function_test_due"]},
         "exceptions": {"entry_required": {"message": t["exc.entry_required"]}},
     }
 
@@ -184,6 +184,8 @@ EN = {
  "sensor.ai_assessment": "AI assessment", "sensor.ai_assessment.ok": "All fine", "sensor.ai_assessment.attention": "Take a look", "sensor.ai_assessment.warning": "Warning", "sensor.ai_assessment.critical": "Critical",
  "sensor.position": "Position", "sensor.position.supine": "On the back", "sensor.position.prone": "On the tummy", "sensor.position.side": "On the side",
  "sensor.position.sitting": "Sitting", "sensor.position.standing": "Standing", "sensor.position.unknown": "Unknown",
+ "sensor.last_function_test": "Last passed function test", "number.function_test_days": "Function test reminder", "button.function_test": "Start function test",
+ "issue.function_test_due": "Time for a CheckBaby function test for {child}", "issue.function_test_due.desc": "The last passed function test is longer ago than set in \"Function test reminder\". Press \"Start function test\" on the device page: it sends a critical test alert, which you answer with \"Seen\", and asks you to play a recording of a crying baby next to the camera. The note goes away once a test has passed. Set the reminder to 0 to switch it off.",
  "sensor.age_profile": "Age profile", "sensor.age_profile.newborn": "Newborn", "sensor.age_profile.infant": "Infant", "sensor.age_profile.toddler": "Toddler",
  "binary_sensor.crying": "Crying", "binary_sensor.motion": "Movement", "binary_sensor.in_bed": "In bed", "binary_sensor.attended": "Someone is with the child",
  "binary_sensor.breathing_movement": "Breathing movement", "binary_sensor.alert_active": "Unanswered alert", "binary_sensor.monitoring_problem": "Monitoring problem",
@@ -283,6 +285,8 @@ DE = {
  "sensor.ai_assessment": "KI-Bewertung", "sensor.ai_assessment.ok": "Alles in Ordnung", "sensor.ai_assessment.attention": "Bitte ansehen", "sensor.ai_assessment.warning": "Warnung", "sensor.ai_assessment.critical": "Kritisch",
  "sensor.position": "Lage", "sensor.position.supine": "Rückenlage", "sensor.position.prone": "Bauchlage", "sensor.position.side": "Seitenlage",
  "sensor.position.sitting": "Sitzt", "sensor.position.standing": "Steht", "sensor.position.unknown": "Unbekannt",
+ "sensor.last_function_test": "Letzter bestandener Funktionstest", "number.function_test_days": "Erinnerung an den Funktionstest", "button.function_test": "Funktionstest starten",
+ "issue.function_test_due": "Zeit für einen CheckBaby-Funktionstest für {child}", "issue.function_test_due.desc": "Der letzte bestandene Funktionstest liegt länger zurück als unter „Erinnerung an den Funktionstest“ eingestellt. Drück auf der Geräteseite „Funktionstest starten“: Er sendet einen kritischen Testalarm, den du mit „Gesehen“ beantwortest, und bittet dich, neben der Kamera eine Aufnahme eines weinenden Babys abzuspielen. Der Hinweis verschwindet, sobald ein Test bestanden ist. Stell die Erinnerung auf 0, um sie abzuschalten.",
  "sensor.age_profile": "Altersprofil", "sensor.age_profile.newborn": "Neugeborenes", "sensor.age_profile.infant": "Säugling", "sensor.age_profile.toddler": "Kleinkind",
  "binary_sensor.crying": "Weinen", "binary_sensor.motion": "Bewegung", "binary_sensor.in_bed": "Im Bett", "binary_sensor.attended": "Jemand ist beim Kind",
  "binary_sensor.breathing_movement": "Atembewegung", "binary_sensor.alert_active": "Unbeantworteter Alarm", "binary_sensor.monitoring_problem": "Störung der Überwachung",

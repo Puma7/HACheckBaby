@@ -37,6 +37,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Lage | `sensor.baby_lage` | Körperlage aus der letzten KI-Bewertung: `supine` (Rückenlage), `prone` (Bauchlage), `side` (Seitenlage), `sitting`, `standing`, `unknown`. |
 | Störungen der Überwachung | `sensor.baby_storungen_der_uberwachung` | Diagnose. Anzahl der Störungen. Attribut `problems`: ihre Namen. |
 | KI-Aufrufe in der letzten Stunde | `sensor.baby_ki_aufrufe_in_der_letzten_stunde` | Diagnose. Wie viel vom stündlichen KI-Budget verbraucht ist. |
+| Letzter bestandener Funktionstest | `sensor.baby_letzter_bestandener_funktionstest` | Diagnose. Zeitpunkt; Attribute `last_run` (letzter Test, bestanden oder nicht), `steps` (Ergebnis je Schritt: `true`, `false`, `null` für „trifft nicht zu“) und `running`. |
 | Altersprofil | `sensor.baby_altersprofil` | Diagnose. `newborn` (Neugeborenes), `infant` (Säugling) oder `toddler` (Kleinkind), aus dem Geburtsdatum. |
 
 ## Binärsensoren
@@ -75,6 +76,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Abstand der KI-Routineprüfung | `number.baby_abstand_der_ki_routineprufung` | 2 bis 60 min | 10 min | Zeit zwischen den routinemäßigen KI-Bewertungen. |
 | Niedrigste Raumtemperatur | `number.baby_niedrigste_raumtemperatur` | 10 bis 22 °C | 16 °C | Unteres Ende des Bereichs für den Raumklima-Alarm. |
 | Höchste Raumtemperatur | `number.baby_hochste_raumtemperatur` | 18 bis 30 °C | 22 °C | Oberes Ende des Bereichs. |
+| Erinnerung an den Funktionstest | `number.baby_erinnerung_an_den_funktionstest` | 0 bis 90 Tage | 30 Tage | Nach so vielen Tagen ohne bestandenen Funktionstest erscheint ein Reparaturhinweis. 0 schaltet die Erinnerung ab. |
 
 ## Auswahlen
 
@@ -95,6 +97,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Schnell-Check | `button.baby_schnell_check` | Fasst in ein oder zwei Sätzen zusammen, wie es dem Kind gerade geht. | In den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst. |
 | KI-Check jetzt | `button.baby_ki_check_jetzt` | Fragt die KI zu einem frischen Kamerabild, unabhängig vom Schalter „KI-Bewertung", vom Budget und davon, ob die Überwachung an ist. Solange der Privatmodus an ist, wird kein Bild gesendet. | In den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst: das Urteil der KI mit Sicherheit und Begründung, oder der Grund, warum kein Check lief. Siehe [KI-Bewertung](ai-assessment.md#das-ergebnis-von-ki-check-jetzt). |
 | Nachtbericht senden | `button.baby_nachtbericht_senden` | Fasst die Nacht seit dem letzten 18:00 Uhr zusammen. | In den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst. |
+| Funktionstest starten | `button.baby_funktionstest_starten` | Diagnose. Startet den geführten Funktionstest (siehe [Installation](installation.md)): einen kritischen Testalarm und fünf Minuten, in denen eine abgespielte Weinaufnahme erkannt werden soll. | Anleitung und Ergebnis in den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst. |
 | Testalarm | `button.baby_testalarm` | Diagnose. Startet einen kritischen Testalarm. | Auf allen Handys und in den Benachrichtigungen von Home Assistant, wo zusätzlich ein Zustellbericht geschrieben wird. Der Bericht bleibt stehen, auch nachdem der Test beantwortet ist. |
 
 Die „Benachrichtigungen von Home Assistant" sind die Glocke in der Seitenleiste. Ein Ergebnis wird immer dorthin geschrieben, damit ein Tastendruck auch dann etwas zeigt, wenn kein Handy eingerichtet oder erreichbar ist. Ein neueres Ergebnis derselben Taste ersetzt das ältere, dort und auf dem Handy.

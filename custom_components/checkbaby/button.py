@@ -27,6 +27,10 @@ async def _test_alert(coordinator: CheckBabyCoordinator) -> None:
     coordinator.test_alert()
 
 
+async def _function_test(coordinator: CheckBabyCoordinator) -> None:
+    coordinator.start_function_test()
+
+
 async def _assess(coordinator: CheckBabyCoordinator) -> None:
     await coordinator.async_assess_and_tell()
 
@@ -46,6 +50,7 @@ BUTTONS: tuple[tuple[str, Callable[[CheckBabyCoordinator], Awaitable[None]], Ent
     ("assess_now", _assess, None),
     ("night_report", _night_report, None),
     ("test_alert", _test_alert, EntityCategory.DIAGNOSTIC),
+    ("function_test", _function_test, EntityCategory.DIAGNOSTIC),
 )
 
 

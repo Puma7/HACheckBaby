@@ -128,7 +128,13 @@ Two minutes after the setup, look at the binary sensor **Monitoring problem** on
 2. Play a recording of a crying baby next to the camera at a realistic volume.
 3. With the default settings the state changes to "Crying" after about 8 seconds of detected crying and a warning arrives after 15 seconds. Frigate's own detection delay comes on top.
 
-Repeat the test alert from time to time, and after every update of Home Assistant, Frigate or the companion app. A guided function test with a monthly reminder is planned but not implemented yet.
+Repeat the test from time to time, and after every update of Home Assistant, Frigate or the companion app, best as a **function test** (button "Start function test" under Diagnostic). It checks the whole chain in five minutes:
+
+1. It sends a critical test alert. Answer it on the phone with **"Seen"**.
+2. Play a recording of a crying baby next to the camera (phone, speaker) until it is detected.
+3. The result then appears in Home Assistant's notifications and on the phone on duty, with ✓ or ✗ per step: sound arrives (a new level after the start), crying is detected (it must start after the test began), test alert answered with "Seen" on the phone (the acknowledge button in Home Assistant does not count), no monitoring problem.
+
+The test ends as soon as the first three steps worked, otherwise after five minutes. If the last passed test is longer ago than set in **Function test reminder** (default 30 days, 0 switches it off), a note appears under Settings → Repairs.
 
 ## Later, when you need it
 

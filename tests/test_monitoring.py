@@ -757,9 +757,15 @@ async def test_issues_for_missing_mqtt_targets_and_places(hass: HomeAssistant) -
     assert registry.async_get_issue(DOMAIN, f"no_alert_target_{needs_mqtt.entry_id}") is None
     assert "mqtt" in needs_mqtt.runtime_data.coordinator.monitor.watchdog.problems(dt_util.utcnow().timestamp())
 
+    # A due function-test reminder goes with the child, too.
+    ir.async_create_issue(
+        hass, DOMAIN, f"function_test_due_{entry.entry_id}", is_fixable=False,
+        severity=ir.IssueSeverity.WARNING, translation_key="function_test_due",
+    )  # fmt: skip
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert registry.async_get_issue(DOMAIN, f"no_alert_target_{entry.entry_id}") is None
+    assert registry.async_get_issue(DOMAIN, f"function_test_due_{entry.entry_id}") is None
 
 
 @pytest.mark.parametrize("missing", [PARENT_A])

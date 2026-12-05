@@ -319,6 +319,9 @@
       "ai_calls_last_hour": {
         "name": "AI calls in the last hour"
       },
+      "last_function_test": {
+        "name": "Last passed function test"
+      },
       "state": {
         "name": "State",
         "state": {
@@ -470,6 +473,9 @@
       },
       "temp_max": {
         "name": "Highest room temperature"
+      },
+      "function_test_days": {
+        "name": "Function test reminder"
       }
     },
     "select": {
@@ -524,6 +530,9 @@
       },
       "test_alert": {
         "name": "Test alert"
+      },
+      "function_test": {
+        "name": "Start function test"
       }
     },
     "event": {
@@ -674,6 +683,10 @@
     "mqtt_missing": {
       "title": "CheckBaby needs MQTT for {child}",
       "description": "The sleep place uses a Frigate camera or the vital engine, but the MQTT integration is not set up. Set up MQTT; CheckBaby then connects by itself."
+    },
+    "function_test_due": {
+      "title": "Time for a CheckBaby function test for {child}",
+      "description": "The last passed function test is longer ago than set in \"Function test reminder\". Press \"Start function test\" on the device page: it sends a critical test alert, which you answer with \"Seen\", and asks you to play a recording of a crying baby next to the camera. The note goes away once a test has passed. Set the reminder to 0 to switch it off."
     }
   },
   "exceptions": {

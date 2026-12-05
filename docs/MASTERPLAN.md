@@ -656,7 +656,7 @@ Beim Nachstellen im Labor zusätzlich gefunden: Direkt nach einem Neustart von H
 | Punkt aus dem Plan | Stand |
 |---|---|
 | Prüfungen am echten System (Phase 0) | Offen, brauchen deine Hardware |
-| Geführter Funktionstest im Einrichtungsdialog | Nicht gebaut; es gibt den Testalarm-Knopf und die Checkliste |
+| Geführter Funktionstest im Einrichtungsdialog | Als Taste „Funktionstest starten“ mit Erinnerung (Reparaturhinweis, Standard 30 Tage) gebaut, nicht als Schritt im Einrichtungsdialog. Die Sirene prüft er nicht eigens; ihre Erreichbarkeit fließt in „keine Störung“ ein |
 | Warnung *vor* einem Update oder Neustart | Nicht gebaut; gemeldet wird beim Herunterfahren und nach der Unterbrechung |
 | Kalibrier-Assistent für Schwellen | Nicht gebaut; die Grundlinie lernt selbst |
 | Sprachbefehl „Wie geht es dem Kind?" | Nicht als eigener Befehl; die Aktion `quick_check` lässt sich in ein Skript für den Sprachassistenten legen |

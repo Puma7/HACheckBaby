@@ -319,6 +319,9 @@
       "ai_calls_last_hour": {
         "name": "KI-Aufrufe in der letzten Stunde"
       },
+      "last_function_test": {
+        "name": "Letzter bestandener Funktionstest"
+      },
       "state": {
         "name": "Zustand",
         "state": {
@@ -470,6 +473,9 @@
       },
       "temp_max": {
         "name": "Höchste Raumtemperatur"
+      },
+      "function_test_days": {
+        "name": "Erinnerung an den Funktionstest"
       }
     },
     "select": {
@@ -524,6 +530,9 @@
       },
       "test_alert": {
         "name": "Testalarm"
+      },
+      "function_test": {
+        "name": "Funktionstest starten"
       }
     },
     "event": {
@@ -674,6 +683,10 @@
     "mqtt_missing": {
       "title": "CheckBaby braucht MQTT für {child}",
       "description": "Der Schlafplatz nutzt eine Frigate-Kamera oder die Vital-Engine, aber die MQTT-Integration ist nicht eingerichtet. Richte MQTT ein; CheckBaby verbindet sich dann von selbst."
+    },
+    "function_test_due": {
+      "title": "Zeit für einen CheckBaby-Funktionstest für {child}",
+      "description": "Der letzte bestandene Funktionstest liegt länger zurück als unter „Erinnerung an den Funktionstest“ eingestellt. Drück auf der Geräteseite „Funktionstest starten“: Er sendet einen kritischen Testalarm, den du mit „Gesehen“ beantwortest, und bittet dich, neben der Kamera eine Aufnahme eines weinenden Babys abzuspielen. Der Hinweis verschwindet, sobald ein Test bestanden ist. Stell die Erinnerung auf 0, um sie abzuschalten."
     }
   },
   "exceptions": {

@@ -70,9 +70,10 @@ from .monitor import Monitor, Snapshot
 from .notifier import Notifier
 from .profiles import AgeProfile, profile_for
 from .radar import LEAVE_S, BedWindow, breathing_rate, in_window
+from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import night_report, night_report_text, quick_check_text
 from .settings import Settings
-from .texts import assessment_text, state_name, text
+from .texts import assessment_text, function_test_text, state_name, text
 from .types import AlertLevel, ChildState, Stage
 from .vox import VoxAction
 
@@ -120,6 +121,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.heart_rate: float | None = None
         self._shown_heart_rate: float | None = None
         self._bed_window: BedWindow | None = None
+        self._test_due: bool | None = None
         self._subscribe_generation = 0
         self._in_bed_since: datetime | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
@@ -230,6 +232,26 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 )
             else:
                 ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+
+    def _update_test_reminder(self, now: float) -> None:
+        """Show a repair note while the function test is due; touch the registry only on a change."""
+        due = self.monitor.function_test.due(now, self.settings.function_test_days)
+        if due == self._test_due:
+            return
+        self._test_due = due
+        issue_id = f"function_test_due_{self.config_entry.entry_id}"
+        if due:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="function_test_due",
+                translation_placeholders={"child": self.child_name},
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     # -- sources -----------------------------------------------------------
 
@@ -627,6 +649,18 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if note.stage in (Stage.FIRST, Stage.UPGRADE):
                 for listener in self.alert_listeners:
                     listener(note)
+        test_result = self.monitor.take_function_test_result()
+        if test_result is not None:
+            self.config_entry.async_create_background_task(
+                self.hass,
+                self.notifier.async_send_text(
+                    function_test_text(self.language, self.child_name, test_result),
+                    topic="function_test",
+                    level=AlertLevel.INFO if test_result["passed"] else AlertLevel.WARNING,
+                ),
+                f"{DOMAIN} function test result",
+            )
+        self._update_test_reminder(now)
         local_call = self.notifier.local_change(self.monitor.alerts.local_wanted())
         if local_call is not None:
             self.config_entry.async_create_background_task(self.hass, local_call, f"{DOMAIN} local alarm")
@@ -704,7 +738,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         action = event.data.get("action")
         entry_id = self.config_entry.entry_id
         if action == f"{ACTION_ACK}_{entry_id}":
-            self.acknowledge()
+            self.acknowledge(from_push=True)
         elif action == f"{ACTION_SNOOZE}_{entry_id}":
             self.snooze(SNOOZE_SECONDS)
 
@@ -815,15 +849,28 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             await self._async_subscribe_sources()
         self.async_refresh_now()
 
-    def acknowledge(self) -> int:
-        """Acknowledge all active alerts."""
-        count = self.monitor.acknowledge(self._now())
+    def acknowledge(self, *, from_push: bool = False) -> int:
+        """Acknowledge all active alerts; `from_push` for "Seen" on a phone."""
+        count = self.monitor.acknowledge(self._now(), from_push=from_push)
         self.async_refresh_now()
         return count
 
     def snooze(self, seconds: float) -> None:
         """Hold warnings back for a while."""
         self.monitor.snooze(seconds, self._now())
+        self.async_refresh_now()
+
+    def start_function_test(self) -> None:
+        """Begin the guided function test and say what to do now."""
+        self.monitor.start_function_test(self._now())
+        self.config_entry.async_create_background_task(
+            self.hass,
+            self.notifier.async_send_text(
+                text(self.language, "function_test_started", minutes=round(FUNCTION_TEST_S / 60)),
+                topic="function_test",
+            ),
+            f"{DOMAIN} function test",
+        )
         self.async_refresh_now()
 
     def test_alert(self, level: AlertLevel = AlertLevel.CRITICAL) -> None:

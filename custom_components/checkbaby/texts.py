@@ -84,6 +84,17 @@ _EN: dict[str, str] = {
     ),
     "report_none": "{child}: no sleep recorded since the evening.",
     "report_coughs": " Coughing heard {coughs} time(s).",
+    "function_test_started": (
+        "Function test running for {minutes} min. 1) A critical test alert is on its way: answer it on the phone"
+        " with “Seen”. 2) Play a recording of a crying baby next to the camera until it is detected."
+        " The result follows here."
+    ),
+    "function_test_passed": "{child}: function test passed.",
+    "function_test_failed": "{child}: function test NOT passed. Check the steps marked ✗.",
+    "function_test_step_sound": "Sound reaches CheckBaby",
+    "function_test_step_crying": "Crying is detected",
+    "function_test_step_push_seen": "Test alert answered with “Seen”",
+    "function_test_step_no_problems": "No monitoring problem",
     "report_vital": " {source}: usable reading for {percent} % of the sleep, {dropouts} dropout(s), longest {longest} min.",
     "report_hints": " Breathing-movement hints: {hints}, of them {shadow} only recorded (shadow mode).",
     "vital_radar": "Radar",
@@ -168,6 +179,17 @@ _DE: dict[str, str] = {
     ),
     "report_none": "{child}: seit dem Abend kein Schlaf aufgezeichnet.",
     "report_coughs": " {coughs}-mal Husten gehört.",
+    "function_test_started": (
+        "Funktionstest läuft {minutes} min. 1) Ein kritischer Testalarm ist unterwegs: Beantworte ihn auf dem Handy"
+        " mit „Gesehen“. 2) Spiel neben der Kamera eine Aufnahme eines weinenden Babys ab, bis sie erkannt wird."
+        " Das Ergebnis erscheint hier."
+    ),
+    "function_test_passed": "{child}: Funktionstest bestanden.",
+    "function_test_failed": "{child}: Funktionstest NICHT bestanden. Prüfe die mit ✗ markierten Schritte.",
+    "function_test_step_sound": "Ton kommt bei CheckBaby an",
+    "function_test_step_crying": "Weinen wird erkannt",
+    "function_test_step_push_seen": "Testalarm mit „Gesehen“ beantwortet",
+    "function_test_step_no_problems": "Keine Störung der Überwachung",
     "report_vital": " {source}: brauchbarer Messwert während {percent} % des Schlafs, {dropouts} Aussetzer, längster {longest} min.",
     "report_hints": " Atembewegungs-Hinweise: {hints}, davon {shadow} nur aufgezeichnet (Schattenmodus).",
     "vital_radar": "Radar",
@@ -187,6 +209,15 @@ def problem_names(language: str, problems: list[str] | tuple[str, ...]) -> str:
     """Readable list of monitoring problems."""
     names = [text(language, f"problem_{name}") if f"problem_{name}" in _EN else name for name in problems]
     return ", ".join(names)
+
+
+def function_test_text(language: str, child: str, result: dict[str, Any]) -> str:
+    """The result of a function test: a verdict and one line per step (✓ passed, ✗ failed, – not applicable)."""
+    lines = [text(language, "function_test_passed" if result["passed"] else "function_test_failed", child=child)]
+    marks = {True: "✓", False: "✗", None: "–"}
+    for step, value in result["steps"].items():
+        lines.append(f"{marks[value]} {text(language, f'function_test_step_{step}')}")
+    return "\n".join(lines)
 
 
 def state_name(language: str, state: ChildState) -> str:

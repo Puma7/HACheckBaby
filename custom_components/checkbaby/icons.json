@@ -71,6 +71,9 @@
       "ai_calls_last_hour": {
         "default": "mdi:counter"
       },
+      "last_function_test": {
+        "default": "mdi:clipboard-check-outline"
+      },
       "age_profile": {
         "default": "mdi:cake-variant-outline"
       }
@@ -121,6 +124,9 @@
       },
       "ai_interval_min": {
         "default": "mdi:timer-cog-outline"
+      },
+      "function_test_days": {
+        "default": "mdi:calendar-check-outline"
       }
     },
     "select": {
@@ -158,6 +164,9 @@
       },
       "test_alert": {
         "default": "mdi:bell-ring"
+      },
+      "function_test": {
+        "default": "mdi:clipboard-check-outline"
       }
     },
     "event": {

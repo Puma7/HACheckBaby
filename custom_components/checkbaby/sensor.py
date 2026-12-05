@@ -186,6 +186,17 @@ SENSORS: tuple[CheckBabySensorDescription, ...] = (
         value_fn=lambda _, coordinator: coordinator.budget.used(dt_util.utcnow().timestamp()),
     ),
     CheckBabySensorDescription(
+        key="last_function_test",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda _, coordinator: _time(coordinator.monitor.function_test.last_passed),
+        attributes_fn=lambda _, coordinator: {
+            "last_run": _time(coordinator.monitor.function_test.last_run),
+            "steps": dict(coordinator.monitor.function_test.last_steps),
+            "running": coordinator.monitor.function_test.running,
+        },
+    ),
+    CheckBabySensorDescription(
         key="age_profile",
         device_class=SensorDeviceClass.ENUM,
         options=[profile.value for profile in AgeProfile],

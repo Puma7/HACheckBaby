@@ -35,6 +35,8 @@ class Settings:
     temp_min: float = 16.0
     temp_max: float = 22.0
     snooze_until: float = 0.0
+    # Remind of the function test this many days after it last passed; 0 = never.
+    function_test_days: float = 30.0
 
     def cry_warning_delay(self) -> float:
         """Seconds of crying before a warning, scaled by sensitivity and mode."""
