@@ -157,7 +157,8 @@ class SleepLog:
                 self.wakeups.append(float(moment))
             except (TypeError, ValueError):
                 continue
-        for moment in raw.get("coughs", []):
+        coughs = raw.get("coughs")
+        for moment in coughs if isinstance(coughs, list) else []:
             try:
                 self.coughs.append(float(moment))
             except (TypeError, ValueError):

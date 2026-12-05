@@ -44,6 +44,10 @@ class Watchdog:
             existing.core = core
             existing.minor = minor
 
+    def expects(self, name: str) -> bool:
+        """True if the source is declared."""
+        return name in self._sources
+
     def forget(self, name: str) -> None:
         """Stop expecting a source."""
         self._sources.pop(name, None)
