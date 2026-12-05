@@ -493,6 +493,9 @@
       "escalate_s": {
         "name": "Eskalation an alle nach"
       },
+      "morning_report_hour": {
+        "name": "Uhrzeit des Morgenberichts"
+      },
       "function_test_days": {
         "name": "Erinnerung an den Funktionstest"
       }

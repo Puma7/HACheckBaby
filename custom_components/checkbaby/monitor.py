@@ -19,6 +19,7 @@ from .settings import Settings
 from .signals import Signals
 from .function_test import FunctionTest
 from .sleep_log import SleepLog
+from .night_history import NightHistory
 from .vital_log import VitalLog
 from .state_machine import DEFAULT_TIMES, StateTimes, next_state
 from .types import AI_KINDS, AlertKind, AlertLevel, ChildState
@@ -90,6 +91,7 @@ class Monitor:
         self.alerts = AlertManager(alert_times)
         self.sleep_log = SleepLog()
         self.vital_log = VitalLog()
+        self.night_history = NightHistory()
         self.function_test = FunctionTest(created=now)
         self._function_test_result: dict[str, Any] | None = None
         # The vital sources the active place has; None counts whatever has reported.
@@ -480,6 +482,7 @@ class Monitor:
             "alerts": self.alerts.to_dict(),
             "sleep_log": self.sleep_log.to_dict(),
             "vital_log": self.vital_log.to_dict(),
+            "night_history": self.night_history.to_dict(),
             "function_test": self.function_test.to_dict(),
             "baseline_db": self.signals.baseline_db,
             # A bout in progress survives a restart, so a replayed ON is not counted twice.
@@ -496,6 +499,7 @@ class Monitor:
         self.alerts.active.pop(AlertKind.TEST, None)
         self.sleep_log.restore(raw.get("sleep_log"))
         self.vital_log.restore(raw.get("vital_log"))
+        self.night_history.restore(raw.get("night_history"))
         self.function_test.restore(raw.get("function_test"))
         baseline = raw.get("baseline_db")
         if isinstance(baseline, (int, float)):

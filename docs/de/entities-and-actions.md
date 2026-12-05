@@ -78,6 +78,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Höchste Raumtemperatur | `number.baby_hochste_raumtemperatur` | 18 bis 30 °C | 22 °C | Oberes Ende des Bereichs. |
 | Niedrigste Luftfeuchte | `number.baby_niedrigste_luftfeuchte` | 20 bis 50 % | 35 % | Unteres Ende des Bereichs für den Luftfeuchte-Hinweis. |
 | Höchste Luftfeuchte | `number.baby_hochste_luftfeuchte` | 45 bis 80 % | 60 % | Oberes Ende des Bereichs. Liegt das untere Ende über dem oberen, kommt kein Hinweis. |
+| Uhrzeit des Morgenberichts | `number.baby_uhrzeit_des_morgenberichts` | 0 bis 12 h | 7 | Wann der [Morgenbericht](#der-morgenbericht) gesendet wird, in Viertelstunden (7,5 = 07:30). 0 schaltet ihn ab. |
 | Eskalation an alle nach | `number.baby_eskalation_an_alle_nach` | 60 bis 600 s | 180 s | Eine Warnung, die niemand beantwortet, geht nach dieser Zeit an alle Handys. |
 | Erinnerung an den Funktionstest | `number.baby_erinnerung_an_den_funktionstest` | 0 bis 90 Tage | 30 Tage | Nach so vielen Tagen ohne bestandenen Funktionstest erscheint ein Reparaturhinweis. 0 schaltet die Erinnerung ab. |
 
@@ -179,9 +180,20 @@ Einen eingebauten Sprachbefehl „Wie geht es dem Baby?" gibt es nicht. Du kanns
 | `sleep_phases` | Anzahl getrennter Schlafphasen |
 | `longest_stretch_seconds` | Längste Schlafphase in Sekunden |
 | `vital_sources` | Wie gut die Vitalquellen den Schlaf abgedeckt haben: unter `sources` je Quelle (`radar`, `video`) `watched_seconds` (Schlaf, in dem die Quelle eingerichtet war), `usable_percent` (Anteil davon mit brauchbarem Messwert), `dropouts` (Aussetzer) und `longest_dropout_seconds`; dazu `breathing_hints` (wie oft die Regel „keine Atembewegung“ galt) und `breathing_hints_shadow` (davon nur aufgezeichnet). Der Satz in `summary` nennt diese Zahlen ebenfalls. |
+| `breath_rate_mean`, `heart_rate_mean` | Mittlere Atem- und Herzfrequenz des Radars im Schlaf in dieser Nacht, oder `null` bei weniger als 10 Minuten Messwerten |
 | `summary` | Ein Satz mit diesen Zahlen |
 
 Ein neuer Schlaf, der weniger als 20 Minuten nach dem Ende des letzten beginnt, zählt als Fortsetzung derselben Schlafphase.
+
+### Der Morgenbericht
+
+Zur Uhrzeit in „Uhrzeit des Morgenberichts“ (Standard 7:00, 0 = aus) sendet CheckBaby den Nachtbericht von selbst, an das Handy im Dienst und in die Benachrichtigungen von Home Assistant, wenn Schlaf aufgezeichnet wurde. Dazu kommt der Vergleich mit den eigenen früheren Nächten des Kindes (höchstens die 7 davor, Nächte ohne aufgezeichneten Schlaf zählen nicht):
+
+- die Hustenanfälle neben dem Schnitt der Nächte davor;
+- die mittlere Atem- und Herzfrequenz des Radars im Schlaf neben dem eigenen Schnitt (ab 3 früheren Nächten mit Messwerten);
+- ein Hinweis, wenn diese Nacht deutlich über dem Schnitt lag: die Herzfrequenz um mehr als 15 pro Minute, die Atemfrequenz um mehr als ein Viertel. Ein warmes Zimmer, eine Erkältung oder Fieber können das bewirken. Das ist eine Information für den Morgen, nie ein Alarm, und CheckBaby ist kein Medizinprodukt.
+
+Die Nacht wird beim Senden des Berichts festgehalten; ist der Bericht aus, um 12 Uhr. War Home Assistant zur Berichtszeit aus, wird ein Bericht, der mehr als 2 Stunden zu spät käme, nicht mehr gesendet.
 
 ### Beispiel: einen Rückgabewert verwenden
 

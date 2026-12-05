@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -10,6 +11,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -589,6 +591,63 @@ async def test_function_test_end_to_end_and_its_reminder(
     await hass.services.async_call("number", "set_value", {"entity_id": number, "value": 0}, blocking=True)
     await _sound(hass, freezer, 2)
     assert registry.async_get_issue(DOMAIN, issue_id) is None
+
+
+async def _at_local(freezer: FrozenDateTimeFactory, hour: float) -> None:
+    start = dt_util.start_of_local_day(dt_util.now()) + timedelta(hours=hour)
+    freezer.move_to(start)
+
+
+async def test_morning_report_is_sent_once_at_its_hour(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: dict[str, list[ServiceCall]]
+) -> None:
+    await _at_local(freezer, 6.0)
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    number = entity_id(hass, entry, "number", "morning_report_hour")
+    await hass.services.async_call("number", "set_value", {"entity_id": number, "value": 6.5}, blocking=True)
+    await _sound(hass, freezer, 20 * 60)
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+    assert "morning_report" not in notices(hass)
+
+    await _sound(hass, freezer, 12 * 60)
+    message = notices(hass)["morning_report"]
+    assert message.startswith(("Good morning.", "Guten Morgen."))
+    sent = [push for push in _real(pushes[PARENT_A]) if push["message"] == message]
+    assert len(sent) == 1
+    history = entry.runtime_data.coordinator.monitor.night_history
+    assert len(history.nights) == 1
+
+    await _sound(hass, freezer, 60)
+    assert len(history.nights) == 1
+    assert [push for push in _real(pushes[PARENT_A]) if push["message"] == message] == sent
+
+
+@pytest.mark.parametrize("report_hour", [0.0, 7.0])
+async def test_without_a_report_the_night_is_recorded_at_noon(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, report_hour: float
+) -> None:
+    # 10:00 is too late for a report at 07:00 (Home Assistant was down); 0 switches it off.
+    await _at_local(freezer, 10.0)
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    number = entity_id(hass, entry, "number", "morning_report_hour")
+    await hass.services.async_call("number", "set_value", {"entity_id": number, "value": report_hour}, blocking=True)
+    history = entry.runtime_data.coordinator.monitor.night_history
+    await _sound(hass, freezer, 60)
+    assert history.nights == []
+
+    await _at_local(freezer, 11.99)
+    await _sound(hass, freezer, 60)
+    assert len(history.nights) == 1
+    assert "morning_report" not in notices(hass)
+    report = entry.runtime_data.coordinator.night_report()
+    assert {"breath_rate_mean", "heart_rate_mean"} <= report.keys()
+
+    # From 18:00 a new night runs; it is not closed before the next morning.
+    await _at_local(freezer, 18.5)
+    await _sound(hass, freezer, 60)
+    assert len(history.nights) == 1
 
 
 def test_the_monitor_names_the_sound_source_like_the_coordinator() -> None:

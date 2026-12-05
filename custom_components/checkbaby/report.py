@@ -75,6 +75,30 @@ def night_report_text(language: str, child: str, report: dict[str, Any]) -> str:
     return "".join(parts)
 
 
+def morning_report_text(language: str, child: str, report: dict[str, Any], trend: dict[str, Any]) -> str:
+    """The night report, next to the child's own earlier nights. Information only."""
+    parts = [text(language, "morning_title"), night_report_text(language, child, report)]
+    if trend["coughs_mean"] is not None and (trend["coughs"] or trend["coughs_mean"]):
+        if not trend["coughs"]:
+            parts.append(text(language, "report_coughs", coughs=0))
+        parts.append(text(language, "morning_coughs", nights=trend["nights"], mean=trend["coughs_mean"]))
+    high = False
+    for key, name in (("breath_rate", "morning_breath"), ("heart_rate", "morning_heart")):
+        value = trend[key]
+        if value is None:
+            continue
+        mean = trend[f"{key}_mean"]
+        label = text(language, name)
+        if mean is None:
+            parts.append(text(language, "morning_rate_new", name=label, value=value))
+        else:
+            parts.append(text(language, "morning_rate", name=label, value=value, mean=mean))
+        high = high or trend[f"{key}_high"]
+    if high:
+        parts.append(text(language, "morning_high", child=child))
+    return "".join(parts)
+
+
 def quick_check_text(language: str, child: str, snapshot: Snapshot, now: float) -> str:
     """How is the child, in one or two sentences."""
     parts = [text(language, "quick", child=child, state=state_name(language, snapshot.state))]
