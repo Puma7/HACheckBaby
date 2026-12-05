@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .alerts import AlertManager
-from .climate import climate_level
+from .climate import climate_level, humidity_outside
 from .profiles import AgeProfile
 from .settings import Settings, left_bed_alert_applies
 from .signals import Signals
@@ -24,6 +24,7 @@ RULE_KINDS = frozenset(
         AlertKind.BED_EMPTY_UNSEEN,
         AlertKind.PET_IN_BED,
         AlertKind.CLIMATE,
+        AlertKind.HUMIDITY,
         AlertKind.SMOKE,
         AlertKind.MONITORING_FAILURE,
         AlertKind.INTERNET_DOWN,
@@ -115,6 +116,7 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
     if not settings.armed or settings.privacy:
         ctx.durations.held("failure", False, now)
         ctx.durations.held("climate", False, now)
+        ctx.durations.held("humidity", False, now)
         return desired
 
     serious = [name for name in ctx.problems if name not in ctx.minor_problems]
@@ -133,6 +135,13 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
     if room is not AlertLevel.NONE and climate_for >= CLIMATE_HOLD_S:
         temperature = round(signals.temperature, 1) if signals.temperature is not None else None
         desired.append(Desired(AlertKind.CLIMATE, room, {"temperature": temperature}))
+
+    # Humidity is only ever a hint: dry air dries the airways, damp air feeds
+    # mould, neither is urgent at night.
+    dry_or_damp = humidity_outside(signals.humidity, settings.humidity_min, settings.humidity_max)
+    if ctx.durations.held("humidity", dry_or_damp, now) >= CLIMATE_HOLD_S and signals.humidity is not None:
+        # One decimal, so that 34.9 % is not shown as an in-range 35 %.
+        desired.append(Desired(AlertKind.HUMIDITY, AlertLevel.INFO, {"humidity": round(signals.humidity, 1)}))
 
     if signals.pet_in_bed.active:
         desired.append(Desired(AlertKind.PET_IN_BED, AlertLevel.WARNING))

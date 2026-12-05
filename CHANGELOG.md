@@ -2,6 +2,7 @@
 
 ## 0.0.3 (unreleased)
 
+- Humidity is now checked, not only shown: outside the range of the new numbers "Lowest humidity" and "Highest humidity" (default 35–60 %) for 10 minutes, a hint `humidity` appears. It is never pushed as a warning. Children's hospitals advise 35–50 % in the nursery; the upper default leaves room for a normal bedroom at night.
 - New warning "Bed empty, nobody seen" for the newborn and infant profiles: the bed sensor switches from "in bed" to "empty" while nobody was seen with the child (door, person, adult at the bed). Before, only the toddler profile was warned ("Left the bed"); a younger child's bed that suddenly reports empty is either serious or a wrong sensor, and a wrong "empty" pauses the alerts about the child. Like "Left the bed", it switches the local alarm on after 60 seconds without an answer.
 - New optional field in the sleep place: "States for "someone is with the child"" for a bed sensor with named states (such as `adult` from a Frigate state classification). Such a state counts like an open door: the state becomes "Attended".
 - New number "Escalate to everyone after" (60–600 s, default 180 s): how long a warning nobody answers stays with the phone on duty before it goes to all phones.

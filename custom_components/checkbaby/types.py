@@ -39,6 +39,7 @@ class AlertKind(StrEnum):
     BED_EMPTY_UNSEEN = "bed_empty_unseen"
     PET_IN_BED = "pet_in_bed"
     CLIMATE = "climate"
+    HUMIDITY = "humidity"
     SMOKE = "smoke"
     MONITORING_FAILURE = "monitoring_failure"
     INTERNET_DOWN = "internet_down"

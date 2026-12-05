@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from .types import AlertLevel
 
 # Outside the range by more than this many degrees is a warning, not a hint.
@@ -27,6 +29,16 @@ def tog_recommendation(temperature: float | None) -> str | None:
         if temperature < upper:
             return label
     return "tog_0_2"
+
+
+def humidity_outside(humidity: float | None, low: float, high: float) -> bool:
+    """True if the relative humidity is outside the range.
+
+    Unknown or non-finite readings are never outside, and neither is anything
+    while the lower limit is set above the upper one: that range is empty and
+    would otherwise flag every reading.
+    """
+    return humidity is not None and math.isfinite(humidity) and low <= high and not low <= humidity <= high
 
 
 def climate_level(temperature: float | None, temp_min: float, temp_max: float) -> AlertLevel:

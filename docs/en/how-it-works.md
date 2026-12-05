@@ -55,7 +55,8 @@ With the actions `checkbaby.start_sleep` and `checkbaby.end_sleep` you can set t
 | Left the bed | Warning | Toddler profile only: the presence sensor switches from on to off while nobody is with the child. |
 | Bed empty, nobody seen | Warning | Newborn and infant profiles: the presence sensor switches from on to off while nobody is with the child. A younger child cannot climb out, so either something is seriously wrong or the bed sensor is; a wrong "empty" pauses the alerts about the child. Ends when someone comes in or the bed reports the child again. |
 | Pet in bed | Warning | Frigate sees a cat or dog in the bed zone. |
-| Room climate | Hint or warning | The room temperature has been outside the range you set for 10 minutes. A warning if it is off by more than 3 °C, otherwise a hint. Humidity is displayed only. |
+| Room climate | Hint or warning | The room temperature has been outside the range you set for 10 minutes. A warning if it is off by more than 3 °C, otherwise a hint. |
+| Humidity | Hint | The humidity has been outside the range you set (default 35–60 %) for 10 minutes. Never more than a hint: dry air dries the airways, damp air feeds mould, neither is urgent at night. |
 | Smoke or CO | Critical | One of the configured detectors is on. Passed through even while Monitoring is off or privacy mode is on. |
 | Monitoring failure | Hint, or warning, then critical | At least one monitoring problem exists. A minor problem is a hint. Any other problem is a warning and becomes critical after 5 minutes. See [the watchdog](#the-watchdog). |
 | No internet | Hint | The internet connectivity sensor is off. |

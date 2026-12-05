@@ -55,7 +55,8 @@ Mit den Aktionen `checkbaby.start_sleep` und `checkbaby.end_sleep` kannst du den
 | Bett verlassen | Warnung | Nur im Profil Kleinkind: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. |
 | Bett leer, niemand gesehen | Warnung | Profile Neugeborenes und Säugling: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. Ein jüngeres Kind kann nicht herausklettern; entweder ist etwas Ernstes passiert oder der Bett-Sensor irrt, und ein falsches „leer“ pausiert die Alarme, die das Kind betreffen. Endet, wenn jemand hereinkommt oder das Bett das Kind wieder meldet. |
 | Haustier im Bett | Warnung | Frigate sieht eine Katze oder einen Hund in der Bett-Zone. |
-| Raumklima | Hinweis oder Warnung | Die Raumtemperatur liegt seit 10 Minuten außerhalb des eingestellten Bereichs. Warnung bei mehr als 3 °C Abweichung, sonst Hinweis. Die Luftfeuchte wird nur angezeigt. |
+| Raumklima | Hinweis oder Warnung | Die Raumtemperatur liegt seit 10 Minuten außerhalb des eingestellten Bereichs. Warnung bei mehr als 3 °C Abweichung, sonst Hinweis. |
+| Luftfeuchte | Hinweis | Die Luftfeuchte liegt seit 10 Minuten außerhalb des eingestellten Bereichs (Standard 35–60 %). Nie mehr als ein Hinweis: Trockene Luft trocknet die Atemwege aus, feuchte Luft fördert Schimmel, beides ist nachts nicht dringend. |
 | Rauch oder CO | Kritisch | Einer der eingerichteten Melder ist an. Wird durchgereicht, auch wenn die Überwachung aus oder der Privatmodus an ist. |
 | Überwachung gestört | Hinweis, oder Warnung, dann kritisch | Es gibt mindestens eine Störung der Überwachung. Eine leichte Störung ist ein Hinweis. Jede andere Störung ist eine Warnung und wird nach 5 Minuten kritisch. Siehe [Ausfallüberwachung](#die-ausfallüberwachung). |
 | Kein Internet | Hinweis | Der Sensor für die Internetverbindung ist aus. |

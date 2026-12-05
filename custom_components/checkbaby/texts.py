@@ -24,6 +24,7 @@ _EN: dict[str, str] = {
     "bed_empty_unseen": "{child}: the bed reports empty, but nobody was seen with the child. Check on the child and the bed sensor.",
     "pet_in_bed": "A pet is in {child}'s bed.",
     "climate": "The room is at {temperature} °C, outside the set range.",
+    "humidity": "The humidity in the room is {humidity} %, outside the set range. Not urgent; air or humidify when it suits.",
     "smoke": "Smoke or CO alarm near {child}!",
     "monitoring_failure_warning": "Monitoring of {child} is impaired: {problems}.",
     "monitoring_failure_critical": "Monitoring of {child} has been down for over 5 minutes: {problems}.",
@@ -116,6 +117,7 @@ _DE: dict[str, str] = {
     "bed_empty_unseen": "{child}: Das Bett meldet leer, aber niemand wurde beim Kind gesehen. Schau nach dem Kind und dem Bett-Sensor.",
     "pet_in_bed": "Ein Haustier ist im Bett von {child}.",
     "climate": "Im Zimmer sind es {temperature} °C, außerhalb des eingestellten Bereichs.",
+    "humidity": "Die Luftfeuchte im Zimmer liegt bei {humidity} %, außerhalb des eingestellten Bereichs. Nicht dringend; lüften oder befeuchten, wenn es passt.",
     "smoke": "Rauch- oder CO-Alarm bei {child}!",
     "monitoring_failure_warning": "Die Überwachung von {child} ist gestört: {problems}.",
     "monitoring_failure_critical": "Die Überwachung von {child} ist seit über 5 Minuten ausgefallen: {problems}.",
@@ -242,6 +244,7 @@ def alert_message(language: str, child: str, kind: AlertKind, level: AlertLevel,
         reason=detail.get("reason", ""),
         hazards=", ".join(detail.get("hazards", [])),
         temperature=detail.get("temperature", "?"),
+        humidity=detail.get("humidity", "?"),
         problems=problem_names(language, detail.get("problems", [])),
     ).strip()
 
