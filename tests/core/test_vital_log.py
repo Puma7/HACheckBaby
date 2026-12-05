@@ -69,8 +69,48 @@ def test_hints_and_restore() -> None:
     )
     assert broken.summary(0.0, 10.0)["sources"]["radar"]["dropouts"] == 0
     assert broken.summary(0.0, 10.0)["breathing_hints"] == 1
-    for raw in (None, {}, {"sources": []}, "nonsense"):
+    for raw in (
+        None, {}, {"sources": []}, "nonsense", {"hints": None},
+        {"sources": {"radar": {"gaps": None, "watched": 5}}, "last": "x"},
+    ):  # fmt: skip
         VitalLog().restore(raw)  # type: ignore[arg-type]
+
+
+def test_downtime_after_a_usable_reading_is_a_gap() -> None:
+    log = VitalLog()
+    log.update(True, {"radar": True}, 0.0)
+    log.update(True, {"radar": True}, 100.0)
+    # Home Assistant is down for an hour; afterwards the radar is fine at once.
+    copy = VitalLog()
+    copy.restore(log.to_dict())
+    copy.update(True, {"radar": True}, 3700.0)
+    copy.update(True, {"radar": True}, 3800.0)
+    radar = copy.summary(0.0, 3800.0)["sources"]["radar"]
+    assert (radar["dropouts"], radar["longest_dropout_seconds"]) == (1, 3600)
+
+
+def test_an_unknown_state_keeps_the_stretch_open() -> None:
+    log = VitalLog()
+    log.update(True, {"radar": True}, 0.0)
+    # Just after a restart the state is not known yet: nothing is closed, gaps still follow.
+    log.update(None, {"radar": False}, 100.0)
+    log.update(None, {"radar": True}, 160.0)
+    log.update(True, {"radar": True}, 200.0)
+    radar = log.summary(0.0, 200.0)["sources"]["radar"]
+    assert (radar["watched_seconds"], radar["dropouts"], radar["longest_dropout_seconds"]) == (200, 1, 60)
+    # A source nobody watched is not started by an unknown state.
+    log.update(None, {"video": False}, 210.0)
+    assert "video" not in log.summary(0.0, 300.0)["sources"]
+
+
+def test_a_configured_source_counts_before_its_first_reading() -> None:
+    night = Night(breathing_alert=False)
+    night.monitor.expected_vitals = {"video"}
+    start = night.now
+    night.advance(100)
+    video = night.monitor.vital_log.summary(start, night.now)["sources"]["video"]
+    assert video["usable_percent"] == 0
+    assert video["dropouts"] == 1
 
 
 def test_monitor_records_a_dropout_and_a_shadow_hint() -> None:
@@ -93,8 +133,8 @@ def test_monitor_records_a_dropout_and_a_shadow_hint() -> None:
     summary = night.monitor.vital_log.summary(start, night.now)
     radar_numbers = summary["sources"]["radar"]
     assert radar_numbers["dropouts"] == 1
-    # Readings older than 15 s stop being usable, so the gap starts a little late.
-    assert 40 <= radar_numbers["longest_dropout_seconds"] <= 60
+    # An invalid reading is unusable at once: the dropout is the full 60 s.
+    assert radar_numbers["longest_dropout_seconds"] == 60
     assert summary["breathing_hints"] == 1
     assert summary["breathing_hints_shadow"] == 1
 
