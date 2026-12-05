@@ -28,7 +28,12 @@ from .watchdog import Watchdog
 # A warning from the AI is looked at again this soon, with a fresh image.
 RECHECK_AFTER_S = 15.0
 MAX_EVENTS = 300
+# Frigate ends an audio event about 30 s after the sound stops. An ON this long
+# after the counted one, with no OFF seen in between, is a new bout.
+COUGH_STALE_S = 120.0
 MICROPHONE = "microphone"
+# Watchdog name of the sound level source (const.SOURCE_AUDIO).
+AUDIO = "audio_level"
 # Watchdog names of the sources behind the breathing-movement hint.
 VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
 
@@ -87,6 +92,8 @@ class Monitor:
         self.vital_log = VitalLog()
         self.function_test = FunctionTest(created=now)
         self._function_test_result: dict[str, Any] | None = None
+        # The vital sources the active place has; None counts whatever has reported.
+        self.expected_vitals: set[str] | None = None
         self.vox = VoxController()
         self.durations = Durations()
         self.state = ChildState.UNKNOWN
@@ -102,13 +109,23 @@ class Monitor:
         self._last_ai = now
         self._recheck_at: float | None = None
         self._vox_action: VoxAction | None = None
-        self._coughing = False
+        # When the current cough bout began (the ON that was counted); None between bouts.
+        self._cough_on_at: float | None = None
 
     # -- inputs ------------------------------------------------------------
 
-    def set_presence(self, in_bed: bool | None, now: float) -> None:
-        """The presence sensor reported whether the child is in bed."""
-        if self.signals.presence is True and in_bed is False and not self.signals.caregiver_present(now):
+    def set_presence(self, in_bed: bool | None, now: float, delay_s: float = 0.0) -> None:
+        """The presence sensor reported whether the child is in bed.
+
+        `delay_s` is how late the reading can be: the radar distance window
+        confirms an empty bed only after a while, and a caregiver who lifted
+        the child out may be gone by then.
+        """
+        if (
+            self.signals.presence is True
+            and in_bed is False
+            and not self.signals.caregiver_present(now, extra_s=delay_s)
+        ):
             self.left_unattended = True
         if in_bed is not False:
             self.left_unattended = False
@@ -116,10 +133,14 @@ class Monitor:
 
     def set_cough(self, active: bool, now: float) -> None:
         """Frigate heard coughing, or stopped hearing it. Counted, never alerted on."""
-        if active and not self._coughing:
+        if not active:
+            self._cough_on_at = None
+            return
+        # An ON long after the last one, with no OFF between, means the OFF was lost.
+        if self._cough_on_at is None or now - self._cough_on_at >= COUGH_STALE_S:
+            self._cough_on_at = now
             self.sleep_log.cough(now)
             self._log("cough", now)
-        self._coughing = active
 
     def set_motion(self, active: bool, now: float) -> None:
         """The camera reported movement."""
@@ -135,6 +156,7 @@ class Monitor:
         self.signals = Signals()
         self.durations = Durations()
         self.left_unattended = False
+        self._cough_on_at = None
         self.assessment = None
         self.watchdog.restart_grace(now)
         self._log("place_changed", now, place=self.settings.active_place)
@@ -203,18 +225,27 @@ class Monitor:
             if kind in self.alerts.active:
                 self.alerts.clear(kind, now)
                 self._log("alert_cleared", now, kind=kind.value)
+        signals = self.signals
+        crying = [flag.since for flag in (signals.crying, signals.scream) if flag.active]
         result = self.function_test.update(
             now,
-            level_updated=self.signals.level_updated,
-            crying=self.signals.crying.active or self.signals.scream.active,
+            sound_expected=self.watchdog.expects(AUDIO),
+            level_changed=signals.level_changed,
+            crying_since=max(crying, default=None),
             problems=bool(self.problems),
         )
         if result is not None:
             self._function_test_result = result
             self._log("function_test", now, passed=result["passed"], steps=result["steps"])
+        # The configured sources count from the start, also before their first reading.
+        names = self.expected_vitals if self.expected_vitals is not None else set(self.signals.vitals)
         self.vital_log.update(
-            self.state in (ChildState.ASLEEP, ChildState.RESTLESS),
-            {name: reading.usable(now) for name, reading in self.signals.vitals.items()},
+            None if self.state is ChildState.UNKNOWN else self.state in (ChildState.ASLEEP, ChildState.RESTLESS),
+            {
+                name: reading is not None and reading.usable(now)
+                for name in names
+                for reading in (self.signals.vitals.get(name),)
+            },
             now,
         )
         if not active or self.state is ChildState.ATTENDED:
@@ -326,10 +357,14 @@ class Monitor:
 
     # -- user actions ------------------------------------------------------
 
-    def acknowledge(self, now: float) -> int:
-        """Someone has seen the alerts."""
+    def acknowledge(self, now: float, *, from_push: bool = False) -> int:
+        """Someone has seen the alerts.
+
+        Only "Seen" on a phone counts for the function test: a button in Home
+        Assistant proves nothing about the push.
+        """
         test = self.alerts.active.get(AlertKind.TEST)
-        if test is not None and not test.acked:
+        if from_push and test is not None and not test.acked:
             self.function_test.seen()
         count = self.alerts.acknowledge(now)
         self._log("acknowledged", now, count=count)
@@ -447,6 +482,8 @@ class Monitor:
             "vital_log": self.vital_log.to_dict(),
             "function_test": self.function_test.to_dict(),
             "baseline_db": self.signals.baseline_db,
+            # A bout in progress survives a restart, so a replayed ON is not counted twice.
+            "cough_on_at": self._cough_on_at,
         }
 
     def restore(self, raw: dict[str, Any] | None) -> None:
@@ -454,9 +491,15 @@ class Monitor:
         if not raw:
             return
         self.alerts.restore(raw.get("alerts"))
+        # A test alert does not outlive a restart: a running function test does not either,
+        # and a test alert left over would ring without a test behind it.
+        self.alerts.active.pop(AlertKind.TEST, None)
         self.sleep_log.restore(raw.get("sleep_log"))
         self.vital_log.restore(raw.get("vital_log"))
         self.function_test.restore(raw.get("function_test"))
         baseline = raw.get("baseline_db")
         if isinstance(baseline, (int, float)):
             self.signals.baseline_db = float(baseline)
+        cough = raw.get("cough_on_at")
+        if isinstance(cough, (int, float)):
+            self._cough_on_at = float(cough)

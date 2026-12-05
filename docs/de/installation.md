@@ -133,7 +133,7 @@ Wiederhole den Test von Zeit zu Zeit und nach jedem Update von Home Assistant, F
 
 1. Er sendet einen kritischen Testalarm. Beantworte ihn auf dem Handy mit **„Gesehen“**.
 2. Spiel neben der Kamera eine Aufnahme eines weinenden Babys ab (Handy, Lautsprecher), bis sie erkannt wird.
-3. Das Ergebnis steht danach in den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst, mit ✓ oder ✗ je Schritt: Ton kommt an, Weinen wird erkannt, Testalarm mit „Gesehen“ beantwortet, keine Störung.
+3. Das Ergebnis steht danach in den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst, mit ✓ oder ✗ je Schritt: Ton kommt an (ein neuer Pegel nach dem Start), Weinen wird erkannt (es muss nach dem Start beginnen), Testalarm auf dem Handy mit „Gesehen“ beantwortet (die Quittier-Taste in Home Assistant zählt nicht), keine Störung.
 
 Der Test endet, sobald die ersten drei Schritte geklappt haben, sonst nach fünf Minuten. Liegt der letzte bestandene Test länger zurück als unter **Erinnerung an den Funktionstest** eingestellt (Standard 30 Tage, 0 schaltet ab), erscheint unter Einstellungen → Reparaturen ein Hinweis.
 

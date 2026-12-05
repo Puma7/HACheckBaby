@@ -19,7 +19,7 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.core import CALLBACK_TYPE, CoreState, Event, HomeAssistant, callback
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -58,6 +58,7 @@ from .const import (
     SOURCE_MQTT,
     SOURCE_NOTIFY,
     SOURCE_PLACE,
+    SOURCE_DISTANCE_SENSOR,
     SOURCE_VITAL_SENSOR,
     SUBENTRY_PLACE,
     TICK_SECONDS,
@@ -68,7 +69,7 @@ from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
 from .notifier import Notifier
 from .profiles import AgeProfile, profile_for
-from .radar import BedWindow, breathing_rate, in_window
+from .radar import LEAVE_S, BedWindow, breathing_rate, in_window
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import night_report, night_report_text, quick_check_text
 from .settings import Settings
@@ -87,6 +88,7 @@ _SOURCES = (
     SOURCE_ENGINE,
     SOURCE_PLACE,
     SOURCE_VITAL_SENSOR,
+    SOURCE_DISTANCE_SENSOR,
     SOURCE_LOCAL_ALARM,
 )
 _ENGINE_VALID = ("periodic", "gross_motion", "no_motion")
@@ -120,6 +122,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._shown_heart_rate: float | None = None
         self._bed_window: BedWindow | None = None
         self._test_due: bool | None = None
+        self._subscribe_generation = 0
+        self._presence_is_room_radar = False
+        self._in_bed_since: datetime | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._source_unsubs: list[CALLBACK_TYPE] = []
@@ -256,6 +261,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def _async_subscribe_sources(self) -> None:
         """(Re)subscribe to everything the active sleep place provides."""
+        self._subscribe_generation += 1
         for unsub in self._source_unsubs:
             unsub()
         self._source_unsubs.clear()
@@ -269,6 +275,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._mqtt_expected = False
         self._mqtt_subscribed = False
         place = self.active_place
+        self.monitor.expected_vitals = set()
         if place is None:
             # Nothing is being monitored, and the state must say so.
             watchdog.expect(SOURCE_PLACE, core=True)
@@ -295,6 +302,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             watchdog.expect(SOURCE_CAMERA, minor=True)
         if place.breath_rate_entity:
             watchdog.expect(SOURCE_VITAL_SENSOR, minor=True)
+        if place.distance_entity:
+            watchdog.expect(SOURCE_DISTANCE_SENSOR, minor=True)
+        # The presence of the radar that measures the breathing covers the whole
+        # room: it cannot say that the bed is occupied when the rate drops to 0.
+        self._presence_is_room_radar = _same_device(self.hass, place.presence_entity, place.breath_rate_entity)
         self._bed_window = (
             BedWindow(place.bed_distance_min_cm, place.bed_distance_max_cm) if place.distance_entity else None
         )
@@ -304,6 +316,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if place.cry_entity:
                 watchdog.expect(SOURCE_CRY_SENSOR, core=True)
 
+        # The vital sources this place has, counted in the night report from the start.
+        self.monitor.expected_vitals = {
+            name for name, on in ((VITAL_RADAR, place.breath_rate_entity), (VITAL_VIDEO, place.engine_id)) if on
+        }
         if not (place.frigate_camera or place.engine_id):
             return
         self._mqtt_expected = True
@@ -317,8 +333,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             return
         from homeassistant.components import mqtt  # noqa: PLC0415 - only needed with MQTT sources
 
+        generation = self._subscribe_generation
         for topic, handler in self._mqtt_topics(place).items():
-            self._source_unsubs.append(await mqtt.async_subscribe(self.hass, topic, self._mqtt_callback(handler)))
+            unsub = await mqtt.async_subscribe(self.hass, topic, self._mqtt_callback(handler))
+            if generation != self._subscribe_generation:
+                # A newer (re)subscription started while this one waited: drop the old place's topics.
+                unsub()
+                return
+            self._source_unsubs.append(unsub)
         self._mqtt_subscribed = True
 
     def _mqtt_callback(self, handler: Callable[[str, float], None]) -> Callable[[Any], None]:
@@ -473,7 +495,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         someone_in_bed = False
         if place.presence_entity or place.distance_entity:
             in_bed, someone_in_bed = self._bed_presence(place, now)
-            monitor.set_presence(in_bed, now)
+            monitor.set_presence(in_bed, now, delay_s=LEAVE_S if place.distance_entity else 0.0)
+        # Since when the bed sources agree that someone is in it; a 0 reported before that is stale.
+        if not someone_in_bed:
+            self._in_bed_since = None
+        elif self._in_bed_since is None:
+            self._in_bed_since = dt_util.utcnow()
         if place.door_entity and (door := self._is_on(place.door_entity)) is not None:
             signals.door_open.set(door, now)
         if not place.frigate_camera:
@@ -498,7 +525,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if place.breath_rate_entity:
             rate = breathing_rate(
                 self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE),
-                someone_in_bed=someone_in_bed,
+                someone_in_bed=someone_in_bed and self._reported_since(place.breath_rate_entity, self._in_bed_since),
             )
             signals.set_vital(
                 VITAL_RADAR, valid=rate is not None, breathing=bool(rate), moving=False, rate=rate, now=now
@@ -515,7 +542,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
         The first value goes to the monitor: the presence entity and the radar
         distance window together, delayed by the window. A source that says
-        "empty" wins, one that knows nothing makes the answer unknown. The
+        "empty" wins, one that knows nothing makes the answer unknown. A
+        classification that names neither state (an adult, a class the model
+        is unsure of) is a deliberate "not sure": then nothing makes the bed
+        empty, because an empty bed pauses the child's alerts. The
         second value is undelayed and decides whether a radar rate of 0 may
         count as no breathing movement.
         """
@@ -528,15 +558,19 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             adult = state is not None and state.state.strip().lower() in place.caregiver_states
         # Set on every refresh, so a place without the list (or a switch of place) clears it.
         self.monitor.signals.adult_at_bed.set(adult, now)
+        unsure = False
         if place.presence_entity:
             on = self._bed_state(place, place.presence_entity)
             answers.append(on)
-            now_answers.append(on)
+            if not self._presence_is_room_radar:
+                now_answers.append(on)
+            unsure = on is None and self._named_states(place, place.presence_entity)
         if place.distance_entity and self._bed_window is not None:
             distance = self._distance_cm(place.distance_entity)
+            self._health(SOURCE_DISTANCE_SENSOR, distance is not None, now)
             answers.append(self._bed_window.update(distance, now))
             now_answers.append(in_window(distance, place.bed_distance_min_cm, place.bed_distance_max_cm))
-        if False in answers:
+        if False in answers and not unsure:
             in_bed: bool | None = False
         elif answers and all(answer is True for answer in answers):
             in_bed = True
@@ -550,7 +584,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         With lists, a state in neither (an adult at the bed, a class the model
         is unsure of) says nothing: the bed is unknown then, not empty.
         """
-        if not (place.in_bed_states or place.empty_states):
+        if not self._named_states(place, entity_id):
             return self._is_on(entity_id)
         state = self.hass.states.get(entity_id)
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -561,6 +595,20 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if value in place.empty_states:
             return False
         return None
+
+    @staticmethod
+    def _named_states(place: SleepPlace, entity_id: str) -> bool:
+        """True if the presence entity is read through the state lists.
+
+        Only a sensor has named states; a binary sensor is always on/off, also
+        when lists from an earlier sensor were kept.
+        """
+        return entity_id.startswith("sensor.") and bool(place.in_bed_states or place.empty_states)
+
+    def _reported_since(self, entity_id: str, since: datetime | None) -> bool:
+        """True if the entity reported at or after `since`."""
+        state = self.hass.states.get(entity_id)
+        return since is not None and state is not None and state.last_reported >= since
 
     def _distance_cm(self, entity_id: str) -> float | None:
         """A radar distance in centimetres; a sensor without a unit is taken as centimetres."""
@@ -702,7 +750,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         action = event.data.get("action")
         entry_id = self.config_entry.entry_id
         if action == f"{ACTION_ACK}_{entry_id}":
-            self.acknowledge()
+            self.acknowledge(from_push=True)
         elif action == f"{ACTION_SNOOZE}_{entry_id}":
             self.snooze(SNOOZE_SECONDS)
 
@@ -813,9 +861,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             await self._async_subscribe_sources()
         self.async_refresh_now()
 
-    def acknowledge(self) -> int:
-        """Acknowledge all active alerts."""
-        count = self.monitor.acknowledge(self._now())
+    def acknowledge(self, *, from_push: bool = False) -> int:
+        """Acknowledge all active alerts; `from_push` for "Seen" on a phone."""
+        count = self.monitor.acknowledge(self._now(), from_push=from_push)
         self.async_refresh_now()
         return count
 
@@ -875,3 +923,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         report = night_report(self.monitor.sleep_log, night_start, now, self.monitor.vital_log)
         report["summary"] = night_report_text(self.language, self.child_name, report)
         return report
+
+
+def _same_device(hass: HomeAssistant, first: str | None, second: str | None) -> bool:
+    """True if both entities belong to one device."""
+    if not first or not second:
+        return False
+    registry = er.async_get(hass)
+    one, two = registry.async_get(first), registry.async_get(second)
+    return one is not None and two is not None and one.device_id is not None and one.device_id == two.device_id
