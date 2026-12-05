@@ -166,6 +166,24 @@ Aus derselben Anleitung, für Radar-Firmware ab 1.6.12; nichts davon ist hier ge
 - Die Zahl der Ziele nennt Seeed experimentell.
 - Die Firmware des Radarmoduls selbst lässt sich nur über USB im Gehäuse mit einem Programm von Seeed aktualisieren, nicht über ESPHome.
 
+#### Automations-Vorlagen für das Radar
+
+Drei Vorlagen in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/) arbeiten direkt mit den Entitäten des Radars, auch ganz ohne die CheckBaby-Integration. Sie sind für den Vortest gedacht und für alle, die das Radar erst einmal allein ausprobieren wollen. Keine davon lief bisher an einem echten Gerät; sie wurden nur in der Testumgebung von Home Assistant 2026.2 mit simulierten Werten durchgespielt (`tests/test_blueprints.py`).
+
+| Vorlage | Was sie tut |
+|---|---|
+| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Alarm, wenn das Radar nach einer gemeldeten Atemrate für die eingestellte Zeit (mindestens 20 Sekunden) keine neue meldet, während „Person Information" an ist. Wiederholt die Benachrichtigung, bis wieder eine Rate gemeldet wird, das Bett leer ist oder ein Lebenszeichen kommt, und nimmt sie dann vom Handy. |
+| [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Hinweis, wenn das Radar für die eingestellte Zeit keinen brauchbaren Wert liefert, und wenn die geschätzte Rate ohne Unterbrechung außerhalb eines von dir gewählten Bereichs liegt. |
+| [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Benachrichtigung oder eigene Aktionen, wenn „Person Information" für die eingestellte Zeit an oder aus ist. |
+
+**Warum „keine neue Rate" und nicht „Rate 0":** Die ESPHome-Komponente des MR60BHA2 veröffentlicht eine Atemrate von 0 nie, solange das Modul jemanden sieht; sie verwirft solche Meldungen, und der letzte Wert bleibt einfach stehen. Eine 0 erscheint nur zusammen mit „kein Ziel" (Präsenz aus). Das steht im [Quellcode der Komponente](https://github.com/esphome/esphome/blob/dev/esphome/components/seeed_mr60bha2/seeed_mr60bha2.cpp); ob das Modul bei einer echten Pause aufhört zu melden, ist nicht gemessen. Prüfe es, indem du vor dem Sensor die Luft anhältst. Für Radare, die 0 als „keine Atmung" melden, zählt eine 0 genauso. Die Beispielkonfiguration [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) setzt die Rate nach 30 Sekunden ohne Meldung auf „unbekannt"; stell die Zeit der Vorlage darunter ein oder entferne diesen Filter.
+
+Die Vorlage für „keine Atembewegung" folgt denselben Regeln wie die Integration: Stille zählt nur nach einer gemeldeten Rate über 0, nie nach „nicht verfügbar"; der Präsenzsensor muss schon 10 Sekunden vor dem Abfall an gewesen sein; jedes Lebenszeichen, das du einträgst (Kamerabewegung, Weinen, Türkontakt, ein Schalter „bin beim Kind"), sperrt den Alarm, solange es an ist und 10 Sekunden nach seiner letzten Änderung. Ein Radar, das während des Alarms ausfällt, beendet ihn nicht.
+
+Die ersten beiden Vorlagen starten im **Aufzeichnungsmodus**: Sie schreiben ins Logbuch und sagen niemandem Bescheid. Lies das Logbuch mindestens zwei Wochen lang, bevor du die Benachrichtigungen einschaltest. Der Bereich der Atemrate ist kein medizinischer Richtwert; schau dir erst an, welche Raten das Modul bei deinem Kind überhaupt meldet.
+
+**Ist das Radar schon in einem CheckBaby-Schlafplatz eingetragen, wendet die Integration die Regel selbst an.** Lass dann nicht zusätzlich die Vorlage „keine Atembewegung" benachrichtigen, sonst kommt jeder Alarm doppelt.
+
 ### Aqara FP2
 
 Der FP2 meldet Präsenz und Zonen lokal über HomeKit. Seine Atemrate, Herzrate und Schlafphase gibt es nur in der Aqara-Cloud; ein Community-Add-on (SleepRadar) liest sie von dort.
