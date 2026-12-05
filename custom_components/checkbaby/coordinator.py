@@ -118,6 +118,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.heart_rate: float | None = None
         self._shown_heart_rate: float | None = None
         self._bed_window: BedWindow | None = None
+        self._subscribe_generation = 0
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._source_unsubs: list[CALLBACK_TYPE] = []
@@ -234,6 +235,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def _async_subscribe_sources(self) -> None:
         """(Re)subscribe to everything the active sleep place provides."""
+        self._subscribe_generation += 1
         for unsub in self._source_unsubs:
             unsub()
         self._source_unsubs.clear()
@@ -295,8 +297,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             return
         from homeassistant.components import mqtt  # noqa: PLC0415 - only needed with MQTT sources
 
+        generation = self._subscribe_generation
         for topic, handler in self._mqtt_topics(place).items():
-            self._source_unsubs.append(await mqtt.async_subscribe(self.hass, topic, self._mqtt_callback(handler)))
+            unsub = await mqtt.async_subscribe(self.hass, topic, self._mqtt_callback(handler))
+            if generation != self._subscribe_generation:
+                # A newer (re)subscription started while this one waited: drop the old place's topics.
+                unsub()
+                return
+            self._source_unsubs.append(unsub)
         self._mqtt_subscribed = True
 
     def _mqtt_callback(self, handler: Callable[[str, float], None]) -> Callable[[Any], None]:

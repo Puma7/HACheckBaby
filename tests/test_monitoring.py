@@ -1075,6 +1075,25 @@ async def test_bed_from_named_states_such_as_a_frigate_state_classification(
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
 
 
+async def test_an_outdated_subscription_drops_the_old_cameras_topics(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_FRIGATE_CAMERA: CAMERA})
+    await _start(hass, entry, freezer)
+    coordinator = entry.runtime_data.coordinator
+    dropped: list[str] = []
+
+    async def subscribe(hass: HomeAssistant, topic: str, callback: Any) -> Any:
+        # A newer place change starts while this subscription waits.
+        coordinator._subscribe_generation += 1
+        return lambda: dropped.append(topic)
+
+    with patch("homeassistant.components.mqtt.async_subscribe", subscribe):
+        await coordinator._async_subscribe_sources()
+    assert len(dropped) == 1
+    assert coordinator._source_unsubs == []
+
+
 async def test_coughing_is_counted_and_never_alerted_on(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
 ) -> None:

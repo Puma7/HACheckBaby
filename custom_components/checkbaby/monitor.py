@@ -27,6 +27,9 @@ from .watchdog import Watchdog
 # A warning from the AI is looked at again this soon, with a fresh image.
 RECHECK_AFTER_S = 15.0
 MAX_EVENTS = 300
+# Frigate ends an audio event about 30 s after the sound stops. An ON this long
+# after the counted one, with no OFF seen in between, is a new bout.
+COUGH_STALE_S = 120.0
 MICROPHONE = "microphone"
 # Watchdog names of the sources behind the breathing-movement hint.
 VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
@@ -99,7 +102,8 @@ class Monitor:
         self._last_ai = now
         self._recheck_at: float | None = None
         self._vox_action: VoxAction | None = None
-        self._coughing = False
+        # When the current cough bout began (the ON that was counted); None between bouts.
+        self._cough_on_at: float | None = None
 
     # -- inputs ------------------------------------------------------------
 
@@ -113,10 +117,14 @@ class Monitor:
 
     def set_cough(self, active: bool, now: float) -> None:
         """Frigate heard coughing, or stopped hearing it. Counted, never alerted on."""
-        if active and not self._coughing:
+        if not active:
+            self._cough_on_at = None
+            return
+        # An ON long after the last one, with no OFF between, means the OFF was lost.
+        if self._cough_on_at is None or now - self._cough_on_at >= COUGH_STALE_S:
+            self._cough_on_at = now
             self.sleep_log.cough(now)
             self._log("cough", now)
-        self._coughing = active
 
     def set_motion(self, active: bool, now: float) -> None:
         """The camera reported movement."""
@@ -132,6 +140,7 @@ class Monitor:
         self.signals = Signals()
         self.durations = Durations()
         self.left_unattended = False
+        self._cough_on_at = None
         self.assessment = None
         self.watchdog.restart_grace(now)
         self._log("place_changed", now, place=self.settings.active_place)
@@ -418,6 +427,8 @@ class Monitor:
             "sleep_log": self.sleep_log.to_dict(),
             "vital_log": self.vital_log.to_dict(),
             "baseline_db": self.signals.baseline_db,
+            # A bout in progress survives a restart, so a replayed ON is not counted twice.
+            "cough_on_at": self._cough_on_at,
         }
 
     def restore(self, raw: dict[str, Any] | None) -> None:
@@ -430,3 +441,6 @@ class Monitor:
         baseline = raw.get("baseline_db")
         if isinstance(baseline, (int, float)):
             self.signals.baseline_db = float(baseline)
+        cough = raw.get("cough_on_at")
+        if isinstance(cough, (int, float)):
+            self._cough_on_at = float(cough)
