@@ -20,9 +20,13 @@ MIN_NIGHTS = 3
 # to night, so a relative margin.
 HEART_ABOVE_BPM = 15.0
 BREATH_ABOVE_FACTOR = 1.25
-# A night average from fewer samples than this (ticks of 1 s while asleep) is
-# not taken: ten minutes of readings.
-MIN_SAMPLES = 600
+# A night average from less than this much time with readings is not taken:
+# ten minutes. Each reading counts for the time since the one before, so the
+# refresh rate does not matter.
+MIN_SECONDS = 600.0
+# A gap longer than this (Home Assistant was down, the child was awake) counts
+# only this long for the reading after it.
+MAX_STEP_S = 10.0
 
 
 def _mean(values: list[float]) -> float | None:
@@ -30,17 +34,19 @@ def _mean(values: list[float]) -> float | None:
 
 
 class _Sum:
-    def __init__(self, total: float = 0.0, count: int = 0) -> None:
-        self.total = total
-        self.count = count
+    """A time-weighted sum: value times the seconds it stood for."""
 
-    def add(self, value: float | None) -> None:
-        if value is not None:
-            self.total += value
-            self.count += 1
+    def __init__(self, total: float = 0.0, seconds: float = 0.0) -> None:
+        self.total = total
+        self.seconds = seconds
+
+    def add(self, value: float | None, step: float) -> None:
+        if value is not None and step > 0:
+            self.total += value * step
+            self.seconds += step
 
     def mean(self) -> float | None:
-        return round(self.total / self.count, 1) if self.count >= MIN_SAMPLES else None
+        return round(self.total / self.seconds, 1) if self.seconds >= MIN_SECONDS else None
 
 
 class NightHistory:
@@ -52,13 +58,21 @@ class NightHistory:
         self._open: float | None = None
         self._breath = _Sum()
         self._heart = _Sum()
+        self._last: float | None = None
 
-    def sample(self, night: float, breath_rate: float | None, heart_rate: float | None) -> None:
-        """One reading while the child sleeps; `night` names the night (its evening)."""
+    def sample(self, night: float, now: float, breath_rate: float | None, heart_rate: float | None) -> None:
+        """One reading while the child sleeps; `night` names the night (its evening).
+
+        A closed night takes no more readings, so its averages stay as recorded.
+        """
+        if self.closed(night):
+            return
         if night != self._open:
-            self._open, self._breath, self._heart = night, _Sum(), _Sum()
-        self._breath.add(breath_rate)
-        self._heart.add(heart_rate)
+            self._open, self._breath, self._heart, self._last = night, _Sum(), _Sum(), None
+        step = 0.0 if self._last is None else min(max(now - self._last, 0.0), MAX_STEP_S)
+        self._last = now
+        self._breath.add(breath_rate, step)
+        self._heart.add(heart_rate, step)
 
     def means(self, night: float) -> tuple[float | None, float | None]:
         """Average breathing and heart rate while asleep in this night so far."""
@@ -94,15 +108,16 @@ class NightHistory:
         return {
             "nights": [dict(record) for record in self.nights],
             "open": self._open,
-            "breath": [self._breath.total, self._breath.count],
-            "heart": [self._heart.total, self._heart.count],
+            "breath": [self._breath.total, self._breath.seconds],
+            "heart": [self._heart.total, self._heart.seconds],
         }
 
     def restore(self, raw: dict[str, Any] | None) -> None:
         """Take over stored data; malformed entries are dropped."""
         if not isinstance(raw, dict):
             return
-        for item in raw.get("nights", []):
+        stored = raw.get("nights")
+        for item in stored if isinstance(stored, list) else []:
             try:
                 self.nights.append(
                     {
@@ -119,8 +134,8 @@ class NightHistory:
         try:
             opened = raw.get("open")
             self._open = None if opened is None else float(opened)
-            self._breath = _Sum(float(raw["breath"][0]), int(raw["breath"][1]))
-            self._heart = _Sum(float(raw["heart"][0]), int(raw["heart"][1]))
+            self._breath = _Sum(float(raw["breath"][0]), float(raw["breath"][1]))
+            self._heart = _Sum(float(raw["heart"][0]), float(raw["heart"][1]))
         except (KeyError, TypeError, ValueError, IndexError):
             self._open, self._breath, self._heart = None, _Sum(), _Sum()
 
