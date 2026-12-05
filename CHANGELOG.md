@@ -34,6 +34,7 @@
 - Fixed: an ended hint or snoozed warning no longer swallows the first notification of the next real warning.
 - Fixed: right after a restart of Home Assistant, phones and devices of other integrations that were still loading counted as missing and raised a monitoring warning. They are judged once Home Assistant has finished starting.
 - Fixed: a second test alert at warning level within two minutes of the first was raised without a notification.
+- Three blueprints for a radar such as the Seeed MR60BHA2 that work without the integration: "no breathing movement" (no new breathing rate while someone is in bed, because the MR60BHA2's ESPHome component never publishes 0 then; the same rules as the integration, record-only by default, repeats until it ends), "radar reading check" (no reading; estimated rate outside a range, debounced) and "someone in bed / bed empty" (debounced). Played through with simulated values in `tests/test_blueprints.py`; untested on a real radar. Not a medical device.
 - Documentation: the phone as the main alarm and the local alarm as the path without internet, wall displays and tablets, a checklist "No notification arrives on the phone", what an AI task is.
 
 ## 0.0.2
