@@ -1,0 +1,255 @@
+# CheckBaby custom firmware for the Seeed Studio MR60BHA2 60 GHz Kit (XIAO ESP32-C6)
+#
+# NOT A MEDICAL DEVICE. This firmware provides a breathing-movement hint only.
+# It cannot prevent sudden infant death and can fail without warning.
+#
+# Why this firmware instead of Seeed's stock ESPHome component:
+#   1. Parses raw 0x0A13 phase frames (total/breath/heart phase, ~144 deg/mm at 60 GHz)
+#      with selectable Infant (20-90/min, 90-200 bpm) and Adult (9-36/min, 48-120 bpm)
+#      spectral bands — switchable live in Home Assistant for desk testing.
+#   2. Publishes every 2 s without suppressing identical values (keeps HA last_reported fresh).
+#   3. Never swallows 0.0 and clears heart/breath rates to unknown when the bed is empty
+#      (fixes MR60BHA2's stuck 1.0 breath rate and frozen 78 bpm heart rate).
+#   4. Uses 0x0A04 2D (x, y) crib coordinates + Doppler gross motion, with 0x0A16 fallback
+#      when the radar lowers 2D tracking sensitivity inside <1.5 m vital mode.
+#   5. Turns off the bright onboard RGB LED on boot for nursery use.
+
+substitutions:
+  name: checkbaby-radar-crib
+  friendly_name: CheckBaby Radar Crib
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  on_boot:
+    priority: 250
+    then:
+      - light.turn_off: status_led
+
+esp32:
+  board: esp32-c6-devkitc-1
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+  level: INFO
+
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    # Optional: set `password: !secret ota_password` on older ESPHome versions,
+    # or `encryption: key: !secret api_encryption_key` on ESPHome 2026+.
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s
+  ap:
+    ssid: "${friendly_name} Fallback"
+
+captive_portal:
+
+# Local component from this repository (copy `esphome/components/checkbaby_mr60bha2`
+# next to your YAML), or switch to the GitHub source below:
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [checkbaby_mr60bha2]
+  # Alternative: pull directly from GitHub without copying local files:
+  # - source:
+  #     type: git
+  #     url: https://github.com/Puma7/HACheckBaby
+  #     ref: claude/zealous-carson-fz0tmx  # or feat/safety-hardening-mr60bha2-dsp before merge
+  #     path: esphome/components
+  #   components: [checkbaby_mr60bha2]
+
+uart:
+  id: mr60bha2_uart
+  tx_pin: GPIO16
+  rx_pin: GPIO17
+  baud_rate: 115200
+  rx_buffer_size: 1024
+  parity: NONE
+  stop_bits: 1
+
+# Optional onboard BH1750 ambient light sensor on the MR60BHA2 kit.
+i2c:
+  sda: GPIO22
+  scl: GPIO23
+  scan: true
+  frequency: 50kHz
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    name: "Status LED"
+    pin: GPIO1
+    num_leds: 1
+    # Use `rgb_order: GRB` instead of `channel_colors: GRB` on ESPHome < 2026.9.
+    channel_colors: GRB
+    chipset: WS2812
+    restore_mode: ALWAYS_OFF
+    entity_category: config
+
+checkbaby_mr60bha2:
+  id: radar_hub
+  uart_id: mr60bha2_uart
+  # Switch live between "Infant" and "Adult (Desk Test)" in Home Assistant below.
+  profile: infant
+  use_2d_zone: true
+  bed_x_min_cm: -45
+  bed_x_max_cm: 45
+  bed_y_min_cm: 25
+  bed_y_max_cm: 120
+  bed_distance_min_cm: 25
+  bed_distance_max_cm: 120
+  enter_delay: 10s
+  leave_delay: 60s
+  publish_interval: 2s
+
+# Wire these entities directly into your CheckBaby Sleep Place:
+#   - Vital status sensor  -> sensor.<name>_vital_status
+#   - Breathing rate       -> sensor.<name>_breathing_rate
+#   - Heart rate           -> sensor.<name>_heart_rate
+#   - Presence sensor      -> binary_sensor.<name>_in_bed
+#   - Motion sensor        -> binary_sensor.<name>_motion
+#   - Distance sensor      -> sensor.<name>_distance  (optional)
+
+text_sensor:
+  - platform: checkbaby_mr60bha2
+    checkbaby_mr60bha2_id: radar_hub
+    vital_status:
+      name: "Vital Status"
+
+binary_sensor:
+  - platform: checkbaby_mr60bha2
+    checkbaby_mr60bha2_id: radar_hub
+    in_bed:
+      name: "In Bed"
+    motion:
+      name: "Motion"
+
+sensor:
+  - platform: checkbaby_mr60bha2
+    checkbaby_mr60bha2_id: radar_hub
+    breath_rate:
+      name: "Breathing Rate"
+    heart_rate:
+      name: "Heart Rate"
+    distance:
+      name: "Distance"
+    num_targets:
+      name: "Target Count"
+    phase_amplitude:
+      name: "Phase Amplitude"
+    phase_snr:
+      name: "Phase SNR"
+    heartbeat:
+      name: "Heartbeat"
+  - platform: bh1750
+    name: "Illuminance"
+    address: 0x23
+    update_interval: 10s
+
+button:
+  - platform: restart
+    name: "Restart"
+    entity_category: config
+  - platform: safe_mode
+    name: "Safe Mode"
+    entity_category: config
+
+# Live controls in Home Assistant (persisted across reboots in flash).
+select:
+  - platform: template
+    id: radar_profile
+    name: "Detection Profile"
+    icon: mdi:baby-face-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options:
+      - "Infant (20-90/min)"
+      - "Adult (Desk Test)"
+    initial_option: "Infant (20-90/min)"
+    on_value:
+      then:
+        - lambda: |-
+            id(radar_hub).set_profile_infant(i == 0);
+
+number:
+  - platform: template
+    name: "Bed Zone X Min"
+    entity_category: config
+    unit_of_measurement: cm
+    min_value: -150
+    max_value: 0
+    step: 5
+    initial_value: -45
+    optimistic: true
+    restore_value: true
+    on_value:
+      then:
+        - lambda: "id(radar_hub).set_bed_x_min_cm(x);"
+  - platform: template
+    name: "Bed Zone X Max"
+    entity_category: config
+    unit_of_measurement: cm
+    min_value: 0
+    max_value: 150
+    step: 5
+    initial_value: 45
+    optimistic: true
+    restore_value: true
+    on_value:
+      then:
+        - lambda: "id(radar_hub).set_bed_x_max_cm(x);"
+  - platform: template
+    name: "Bed Zone Y Min"
+    entity_category: config
+    unit_of_measurement: cm
+    min_value: 10
+    max_value: 150
+    step: 5
+    initial_value: 25
+    optimistic: true
+    restore_value: true
+    on_value:
+      then:
+        - lambda: "id(radar_hub).set_bed_y_min_cm(x);"
+        - lambda: "id(radar_hub).set_bed_distance_min_cm(x);"
+  - platform: template
+    name: "Bed Zone Y Max"
+    entity_category: config
+    unit_of_measurement: cm
+    min_value: 40
+    max_value: 250
+    step: 5
+    initial_value: 120
+    optimistic: true
+    restore_value: true
+    on_value:
+      then:
+        - lambda: "id(radar_hub).set_bed_y_max_cm(x);"
+        - lambda: "id(radar_hub).set_bed_distance_max_cm(x);"
+  - platform: template
+    name: "Leave Bed Delay"
+    entity_category: config
+    unit_of_measurement: s
+    min_value: 10
+    max_value: 120
+    step: 5
+    initial_value: 60
+    optimistic: true
+    restore_value: true
+    on_value:
+      then:
+        - lambda: "id(radar_hub).set_leave_delay_s(x);"
