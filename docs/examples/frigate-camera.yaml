@@ -12,9 +12,10 @@
 # What CheckBaby needs from Frigate (see docs/en/frigate.md):
 #   1. MQTT enabled, on the broker Home Assistant uses.
 #   2. An input with the role "audio" whose stream really contains sound.
-#   3. Audio detection enabled for the camera, with "crying" AND "scream" in
+#   3. Audio detection enabled for the camera, with "crying" AND "yell" in
 #      "listen". "crying" is NOT in Frigate's default list, so without this
-#      Frigate never reports crying.
+#      Frigate never reports crying. Frigate's audio label map uses "yell"
+#      for screaming/shrieking/wailing (there is no "scream" label in Frigate).
 #   4. Motion detection running (per the Frigate documentation it runs
 #      while "detect" is enabled).
 #   5. Optional: a zone over the bed and cat/dog tracking for the pet warning.
@@ -23,7 +24,7 @@
 #   Frigate camera name:      nursery
 #   Frigate zone of the bed:  nursery_bed
 # and CheckBaby subscribes to frigate/available, frigate/nursery/audio/crying,
-# frigate/nursery/audio/scream, frigate/nursery/audio/cough,
+# frigate/nursery/audio/yell (and /scream for custom maps), frigate/nursery/audio/cough,
 # frigate/nursery/audio/dBFS,
 # frigate/nursery/motion, frigate/nursery_bed/cat and frigate/nursery_bed/dog.
 
@@ -79,9 +80,8 @@ cameras:
       max_not_heard: 30
       listen:
         - crying
-        - scream
+        - yell
         - cough   # optional: counted for "Coughing tonight", never an alert
-        # - yell   # optional for your own use; CheckBaby does not read it
       filters:
         crying:
           threshold: 0.8      # Frigate's default; lower = more sensitive

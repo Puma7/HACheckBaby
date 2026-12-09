@@ -15,7 +15,7 @@
       },
       "place": {
         "title": "Schlafplatz",
-        "description": "Wo das Kind schläft, mit Kamera und Sensoren. Eine Tonquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung oder ein Wein-Sensor. Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
+        "description": "Wo das Kind schläft, mit Kamera und Sensoren. Mindestens eine Überwachungsquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung, ein Wein-Sensor oder ein Vitalsensor (Radar oder Vital-Engine). Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
         "data": {
           "name": "Name des Schlafplatzes",
           "frigate_camera": "Name der Frigate-Kamera",
@@ -30,6 +30,7 @@
           "temperature_entity": "Raumtemperatur",
           "humidity_entity": "Luftfeuchte",
           "breath_rate_entity": "Atemraten-Sensor (Radar)",
+          "vital_status_entity": "Vitalstatus-Sensor (Radar)",
           "heart_rate_entity": "Herzraten-Sensor (Radar)",
           "distance_entity": "Abstandssensor (Radar)",
           "bed_distance_min_cm": "Bett ab (Abstand)",
@@ -51,6 +52,7 @@
           "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
           "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
           "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+          "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
           "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
           "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
           "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
@@ -93,7 +95,7 @@
     },
     "error": {
       "name_required": "Bitte einen Namen eingeben.",
-      "no_sound_source": "Bitte eine Frigate-Kamera eintragen oder einen Wein-Sensor wählen: Ohne Tonquelle kann die Überwachung das Kind nicht hören.",
+      "no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
       "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
       "states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.",
       "states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.",
@@ -182,7 +184,7 @@
       "step": {
         "user": {
           "title": "Schlafplatz hinzufügen",
-          "description": "Wo das Kind schläft, mit Kamera und Sensoren. Eine Tonquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung oder ein Wein-Sensor. Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
+          "description": "Wo das Kind schläft, mit Kamera und Sensoren. Mindestens eine Überwachungsquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung, ein Wein-Sensor oder ein Vitalsensor (Radar oder Vital-Engine). Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
           "data": {
             "name": "Name des Schlafplatzes",
             "frigate_camera": "Name der Frigate-Kamera",
@@ -197,6 +199,7 @@
             "temperature_entity": "Raumtemperatur",
             "humidity_entity": "Luftfeuchte",
             "breath_rate_entity": "Atemraten-Sensor (Radar)",
+            "vital_status_entity": "Vitalstatus-Sensor (Radar)",
             "heart_rate_entity": "Herzraten-Sensor (Radar)",
             "distance_entity": "Abstandssensor (Radar)",
             "bed_distance_min_cm": "Bett ab (Abstand)",
@@ -218,6 +221,7 @@
             "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
             "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
             "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+            "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
             "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
             "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
             "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
@@ -228,7 +232,7 @@
         },
         "reconfigure": {
           "title": "Schlafplatz ändern",
-          "description": "Wo das Kind schläft, mit Kamera und Sensoren. Eine Tonquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung oder ein Wein-Sensor. Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
+          "description": "Wo das Kind schläft, mit Kamera und Sensoren. Mindestens eine Überwachungsquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung, ein Wein-Sensor oder ein Vitalsensor (Radar oder Vital-Engine). Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
           "data": {
             "name": "Name des Schlafplatzes",
             "frigate_camera": "Name der Frigate-Kamera",
@@ -243,6 +247,7 @@
             "temperature_entity": "Raumtemperatur",
             "humidity_entity": "Luftfeuchte",
             "breath_rate_entity": "Atemraten-Sensor (Radar)",
+            "vital_status_entity": "Vitalstatus-Sensor (Radar)",
             "heart_rate_entity": "Herzraten-Sensor (Radar)",
             "distance_entity": "Abstandssensor (Radar)",
             "bed_distance_min_cm": "Bett ab (Abstand)",
@@ -264,6 +269,7 @@
             "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
             "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
             "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+            "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
             "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
             "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
             "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
@@ -275,7 +281,7 @@
       },
       "error": {
         "name_required": "Bitte einen Namen eingeben.",
-        "no_sound_source": "Bitte eine Frigate-Kamera eintragen oder einen Wein-Sensor wählen: Ohne Tonquelle kann die Überwachung das Kind nicht hören.",
+        "no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
         "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
         "states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.",
         "states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.",
@@ -362,6 +368,7 @@
           "no_breathing": "Keine Atembewegung",
           "airway_risk": "Risiko für die Atemwege",
           "prone_position": "Bauchlage",
+          "standing": "Steht im Bett",
           "hazard": "Lose Gegenstände im Bett",
           "camera_view": "Kamerablick verdeckt",
           "left_bed": "Bett verlassen",
@@ -576,6 +583,7 @@
               "no_breathing": "Keine Atembewegung",
               "airway_risk": "Risiko für die Atemwege",
               "prone_position": "Bauchlage",
+              "standing": "Steht im Bett",
               "hazard": "Lose Gegenstände im Bett",
               "camera_view": "Kamerablick verdeckt",
               "left_bed": "Bett verlassen",

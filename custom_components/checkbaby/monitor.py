@@ -28,13 +28,17 @@ from .watchdog import Watchdog
 
 # A warning from the AI is looked at again this soon, with a fresh image.
 RECHECK_AFTER_S = 15.0
+# Restored rule alerts are held this long after startup so initial MQTT and
+# entity states can arrive before a missing signal clears an active alert.
+RESTORE_HOLD_S = 15.0
 MAX_EVENTS = 300
 # Frigate ends an audio event about 30 s after the sound stops. An ON this long
 # after the counted one, with no OFF seen in between, is a new bout.
 COUGH_STALE_S = 120.0
 MICROPHONE = "microphone"
-# Watchdog name of the sound level source (const.SOURCE_AUDIO).
+# Watchdog name of the sound level source (const.SOURCE_AUDIO) and crying sensor (const.SOURCE_CRY_SENSOR).
 AUDIO = "audio_level"
+CRY_SENSOR = "cry_sensor"
 # Watchdog names of the sources behind the breathing-movement hint.
 VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
 
@@ -60,6 +64,7 @@ class Snapshot:
     attended: bool
     breathing: bool | None
     breathing_rate: float | None
+    breathing_sources: dict[str, float]
     level_db: float | None
     baseline_db: float | None
     temperature: float | None
@@ -116,6 +121,7 @@ class Monitor:
         self.problems: list[str] = []
         self.assessment: Assessment | None = None
         self.ai_available: bool | None = None
+        self._was_in_bed = False
         self.left_unattended = False
         self.last_motion: float | None = None
         self.events: deque[dict[str, Any]] = deque(maxlen=MAX_EVENTS)
@@ -126,6 +132,9 @@ class Monitor:
         self._vox_action: VoxAction | None = None
         # When the current cough bout began (the ON that was counted); None between bouts.
         self._cough_on_at: float | None = None
+        # Rule alerts loaded by restore(); held briefly so tick 0 cannot wipe them before MQTT arrives.
+        self._restored_rules: set[AlertKind] = set()
+        self._restored_at: float | None = None
 
     # -- inputs ------------------------------------------------------------
 
@@ -136,13 +145,14 @@ class Monitor:
         confirms an empty bed only after a while, and a caregiver who lifted
         the child out may be gone by then.
         """
-        if (
-            self.signals.presence is True
-            and in_bed is False
-            and not self.signals.caregiver_present(now, extra_s=delay_s)
-        ):
-            self.left_unattended = True
-        if in_bed is not False:
+        if in_bed is True:
+            self._was_in_bed = True
+            self.left_unattended = False
+        elif in_bed is False:
+            if self._was_in_bed and not self.signals.caregiver_present(now, extra_s=delay_s):
+                self.left_unattended = True
+            self._was_in_bed = False
+        else:
             self.left_unattended = False
         self.signals.presence = in_bed
 
@@ -170,8 +180,11 @@ class Monitor:
         """A different sleep place is active: forget what the old one reported."""
         self.signals = Signals()
         self.durations = Durations()
+        self._was_in_bed = False
         self.left_unattended = False
         self._cough_on_at = None
+        self._restored_rules.clear()
+        self._restored_at = None
         self.assessment = None
         self.watchdog.restart_grace(now)
         self._log("place_changed", now, place=self.settings.active_place)
@@ -234,6 +247,12 @@ class Monitor:
             )
         )
         wanted = {item.kind for item in desired}
+        if self._restored_rules:
+            if self._restored_at is None:
+                self._restored_at = now
+            self._restored_rules -= wanted
+            if now - self._restored_at >= RESTORE_HOLD_S:
+                self._restored_rules.clear()
         for item in desired:
             is_new = item.kind not in self.alerts.active
             self.alerts.raise_alert(item.kind, item.level, item.detail, now, shadow=item.shadow)
@@ -243,6 +262,8 @@ class Monitor:
                     self._ai_request = "no_breathing"
                     self.vital_log.hint(now, shadow=item.shadow)
         for kind in RULE_KINDS - wanted:
+            if kind in self._restored_rules and (active or kind is AlertKind.SMOKE) and self.state is not ChildState.ATTENDED:
+                continue
             if kind in self.alerts.active:
                 self.alerts.clear(kind, now)
                 self._log("alert_cleared", now, kind=kind.value)
@@ -251,6 +272,7 @@ class Monitor:
         result = self.function_test.update(
             now,
             sound_expected=self.watchdog.expects(AUDIO),
+            crying_expected=self.watchdog.expects(AUDIO) or self.watchdog.expects(CRY_SENSOR),
             level_changed=signals.level_changed,
             crying_since=max(crying, default=None),
             problems=bool(self.problems),
@@ -323,6 +345,10 @@ class Monitor:
             self._ai_request = "state_change"
 
     # -- AI ----------------------------------------------------------------
+
+    def peek_ai_request(self) -> str | None:
+        """Return why an assessment is due, without consuming it."""
+        return self._ai_request
 
     def take_ai_request(self, now: float) -> str | None:
         """Return why an assessment is due, once, or None."""
@@ -468,17 +494,26 @@ class Monitor:
     def _log(self, event: str, now: float, /, **detail: Any) -> None:
         self.events.append({"at": now, "type": event, **detail})
 
-    def _breathing(self, now: float) -> tuple[bool | None, float | None]:
-        usable = [reading for reading in self.signals.vitals.values() if reading.usable(now)]
+    def _breathing(self, now: float) -> tuple[bool | None, float | None, dict[str, float]]:
+        usable = sorted(
+            ((name, reading) for name, reading in self.signals.vitals.items() if reading.usable(now)),
+            key=lambda item: item[0],
+        )
         if not usable:
-            return None, None
-        rate = next((reading.rate for reading in usable if reading.rate is not None), None)
-        return any(reading.breathing for reading in usable), rate
+            return None, None, {}
+        rates = {name: round(reading.rate, 1) for name, reading in usable if reading.rate is not None}
+        rate = next(iter(rates.values()), None)
+        if any(reading.breathing for _, reading in usable):
+            return True, rate, rates
+        # Gross movement is a sign of life, never "no breathing movement".
+        if any(reading.moving for _, reading in usable):
+            return None, None, {}
+        return False, None, {}
 
     def snapshot(self, now: float, day_start: float, night_start: float) -> Snapshot:
         """Return the values the entities show."""
         top = self.alerts.top
-        breathing, rate = self._breathing(now)
+        breathing, rate, breathing_sources = self._breathing(now)
         signals = self.signals
         tired = self._tired_window()
         return Snapshot(
@@ -505,6 +540,7 @@ class Monitor:
             attended=self.state is ChildState.ATTENDED,
             breathing=breathing,
             breathing_rate=rate,
+            breathing_sources=breathing_sources,
             level_db=signals.level_db,
             baseline_db=signals.baseline_db,
             temperature=signals.temperature,
@@ -550,6 +586,8 @@ class Monitor:
         # A test alert does not outlive a restart: a running function test does not either,
         # and a test alert left over would ring without a test behind it.
         self.alerts.active.pop(AlertKind.TEST, None)
+        self._restored_rules = {kind for kind in self.alerts.active if kind in RULE_KINDS}
+        self._restored_at = None
         self.sleep_log.restore(raw.get("sleep_log"))
         self.vital_log.restore(raw.get("vital_log"))
         self.night_history.restore(raw.get("night_history"))

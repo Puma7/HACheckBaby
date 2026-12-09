@@ -221,6 +221,29 @@ async def test_no_breathing_record_only(
     assert len(calls["log"]) == 2
 
 
+async def test_no_breathing_ignores_mr60bha2_one_artefact(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """MR60BHA2 reports 1.0 when it loses the chest: that counts as silence and never clears an alarm."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+
+    # Dropping from 30 to 1.0 starts the alarm after silence_time and keeps repeating on 1.0.
+    await breathe(hass, freezer, 22, rate="1.0")
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 32, rate="1.0")
+    assert len(alarms(calls["push"])) == 2
+    assert clears(calls["push"]) == []
+
+    # Only a plausible rate (>= 5/min) ends it.
+    hass.states.async_set(RATE, "28")
+    await advance(hass, freezer, 2)
+    assert len(clears(calls["push"])) == 1
+
+
 READING = {
     "breathing_rate": RATE,
     "presence": PRESENCE,

@@ -33,6 +33,7 @@ class AlertKind(StrEnum):
     NO_BREATHING = "no_breathing"
     AIRWAY_RISK = "airway_risk"
     PRONE_POSITION = "prone_position"
+    STANDING = "standing"
     HAZARD = "hazard"
     CAMERA_VIEW = "camera_view"
     LEFT_BED = "left_bed"
@@ -49,7 +50,7 @@ class AlertKind(StrEnum):
 
 # Alerts that come from the AI assessment. Everything else is deterministic.
 AI_KINDS = frozenset(
-    {AlertKind.AIRWAY_RISK, AlertKind.PRONE_POSITION, AlertKind.HAZARD, AlertKind.CAMERA_VIEW}
+    {AlertKind.AIRWAY_RISK, AlertKind.PRONE_POSITION, AlertKind.STANDING, AlertKind.HAZARD, AlertKind.CAMERA_VIEW}
 )
 # One-shot alerts that no rule keeps alive; they end on acknowledgement or timeout.
 ONE_SHOT_KINDS = frozenset({AlertKind.INTERRUPTION, AlertKind.TEST})

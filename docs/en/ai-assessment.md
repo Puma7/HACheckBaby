@@ -93,7 +93,7 @@ The action `checkbaby.assess_now` behaves as before: it returns the data and sho
 
 ## Budget, timeout and fallback
 
-- **Budget:** at most the configured number of calls in any 60 minutes. When it is used up, automatic assessments are skipped until calls drop out of the hour. Manual assessments are always carried out and count towards the budget. The sensor "AI calls in the last hour" shows the count. With a routine check every 10 minutes, expect roughly 6 calls per hour plus the event-driven ones; the cost depends on your provider.
+- **Budget:** at most the configured number of calls in any 60 minutes. When it is used up, routine assessments are skipped until calls drop out of the hour. Safety-critical checks (confirming second look and "No breathing movement") as well as manual assessments are always carried out and count towards the budget. The sensor "AI calls in the last hour" shows the count. With a routine check every 10 minutes, expect roughly 6 calls per hour plus the event-driven ones; the cost depends on your provider.
 - **Fallback order:** the AI tasks are asked in the order you chose. The first usable answer wins. This is how you put a cloud model first and a local model second, or the other way round.
 - **Timeout:** each AI task has 20 seconds. A timeout, an error or an unusable answer moves on to the next task.
 - **If none answers:** the binary sensor "AI assessment available" turns off and nothing else changes. A check started with the button "AI check now" also says so in its result. The deterministic alerts work as before. An AI that cannot be reached never results in "all fine".
@@ -102,19 +102,20 @@ One assessment counts as one call towards the budget, however many AI tasks had 
 
 ## What the AI may do: the guard rails
 
-The AI can only create, change and clear four alerts of its own: **Airway risk**, **Prone position**, **Loose objects in bed** and **Camera view blocked**. It has no way to touch an alert from another source. An AI answer of "all fine" during crying, a monitoring failure or "no breathing movement" changes nothing about those alerts.
+The AI can only create, change and clear five alerts of its own: **Airway risk**, **Prone position**, **Standing in bed**, **Loose objects in bed** and **Camera view blocked**. It has no way to touch an alert from another source. An AI answer of "all fine" during crying, a monitoring failure or "no breathing movement" changes nothing about those alerts.
 
 "Confident" below means a confidence of at least 0.5. "Confirmed" means that the assessment before this one, at most 180 seconds earlier, said the same.
 
 | What the AI reports | Result |
 |---|---|
-| Child in bed, airway risk "likely", confident | **Warning.** **Critical** once confirmed by the second look. |
-| Child in bed, airway risk "possible", or "likely" but not confident | Hint |
+| Child in bed, airway risk "likely" (or face hidden with `warning`/`critical` verdict), confident | **Warning** (drives local alarm after 60 s). **Critical** once confirmed by the second look. |
+| Child in bed, airway risk "possible", face hidden or not confident | Hint |
 | Child in bed, position "prone", newborn profile | **Warning** if confident, otherwise a hint. **Critical** once confirmed. |
 | Child in bed, position "prone", infant profile | **Warning** if confident, otherwise a hint. Never critical: older infants may roll over on their own. |
 | Position "prone", toddler profile | Nothing |
-| Loose objects named | Hint, with the objects in the alert details |
-| View not ok | Hint; **warning** once confirmed |
+| Child in bed, position "standing", toddler profile | **Warning** if confident, otherwise a hint |
+| Loose objects named | **Warning** in the newborn profile (when confident), otherwise a hint, with the objects in the alert details |
+| View not ok (or unreadable `view_ok`) | Hint; **warning** once confirmed |
 
 So on its own, with a single image, the AI reaches a warning at most. Critical needs two assessments in a row that see the same defined danger.
 

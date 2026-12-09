@@ -43,7 +43,7 @@ def humidity_outside(humidity: float | None, low: float, high: float) -> bool:
 
 def climate_level(temperature: float | None, temp_min: float, temp_max: float) -> AlertLevel:
     """How far the room is outside the configured range."""
-    if temperature is None or temp_min <= temperature <= temp_max:
+    if temperature is None or not math.isfinite(temperature) or temp_min > temp_max or temp_min <= temperature <= temp_max:
         return AlertLevel.NONE
     distance = temp_min - temperature if temperature < temp_min else temperature - temp_max
     return AlertLevel.WARNING if distance > WARNING_MARGIN_C else AlertLevel.INFO

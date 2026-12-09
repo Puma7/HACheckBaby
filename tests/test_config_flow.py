@@ -347,3 +347,18 @@ async def test_add_and_change_a_sleep_place(hass: HomeAssistant, config_entry: M
     assert changed.data[CONF_DOOR_ENTITY] == "binary_sensor.door"
     places = config_entry.runtime_data.coordinator.places
     assert {place.name for place in places.values()} == {"Crib", "Stroller"}
+
+
+async def test_radar_only_sleep_place_is_accepted(hass: HomeAssistant, config_entry: MockConfigEntry) -> None:
+    await setup(hass, config_entry)
+    result = await hass.config_entries.subentries.async_init(
+        (config_entry.entry_id, SUBENTRY_PLACE), context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {CONF_PLACE_NAME: "Radar Crib", "vital_status_entity": "sensor.radar_status"},
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    added = next(p for p in config_entry.runtime_data.coordinator.places.values() if p.name == "Radar Crib")
+    assert added.vital_status_entity == "sensor.radar_status"

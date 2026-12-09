@@ -366,3 +366,11 @@ def test_restore_drops_malformed_alerts() -> None:
     assert restored.active == {}
     assert restored.snooze_until == 0.0
     restored.restore(None)
+
+
+def test_pet_in_bed_and_airway_risk_warnings_drive_local_alarm() -> None:
+    for kind in (AlertKind.PET_IN_BED, AlertKind.AIRWAY_RISK):
+        manager = AlertManager()
+        manager.raise_alert(kind, AlertLevel.WARNING, {}, T0)
+        manager.tick(T0 + 60)
+        assert manager.local_wanted() is True

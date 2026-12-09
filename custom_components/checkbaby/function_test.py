@@ -62,6 +62,7 @@ class FunctionTest:
         now: float,
         *,
         sound_expected: bool,
+        crying_expected: bool = True,
         level_changed: float | None,
         crying_since: float | None,
         problems: bool,
@@ -77,7 +78,9 @@ class FunctionTest:
             self.steps["sound"] = None
         elif level_changed is not None and level_changed >= self.started:
             self.steps["sound"] = True
-        if crying_since is not None and crying_since >= self.started:
+        if not crying_expected:
+            self.steps["crying"] = None
+        elif crying_since is not None and crying_since >= self.started:
             self.steps["crying"] = True
         done = all(self.steps[step] is not False for step in ("sound", "crying", "push_seen"))
         if not done and now - self.started < DURATION_S:

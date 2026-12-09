@@ -1261,3 +1261,181 @@ async def test_a_binary_sensor_ignores_state_lists_kept_from_a_sensor(
     hass.states.async_set("binary_sensor.crib", "off")
     await _sound(hass, freezer, 2)
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
+
+
+async def test_frigate_yell_and_zero_dbfs_behaviour(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    await _sound(hass, freezer, 10)
+    # Frigate publishes "yell" (not "scream"): turning "scream" OFF must not cancel active "yell".
+    async_fire_mqtt_message(hass, f"{BASE}/audio/yell", "ON")
+    async_fire_mqtt_message(hass, f"{BASE}/audio/scream", "OFF")
+    await _sound(hass, freezer, 20)
+    assert state_of(hass, entry, "sensor", "state") == "crying"
+    assert state_of(hass, entry, "sensor", "alert_reason") == "crying"
+    async_fire_mqtt_message(hass, f"{BASE}/audio/yell", "OFF")
+    await _sound(hass, freezer, 30)
+
+    # Exact 0.0 dBFS from Frigate is digital silence (not loud) and triggers flat-microphone after 10 min.
+    for _ in range(130):
+        async_fire_mqtt_message(hass, f"{BASE}/audio/dBFS", "0.0")
+        await advance(hass, freezer, 5)
+    assert entry.runtime_data.coordinator.monitor.signals.loud.active is False
+    prob_state = hass.states.get(entity_id(hass, entry, "sensor", "monitoring_problems"))
+    assert prob_state is not None
+    assert "microphone" in prob_state.attributes["problems"]
+
+
+async def test_unavailable_door_smoke_and_motion_fail_safe(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_CRY_ENTITY: "binary_sensor.cry",
+            CONF_DOOR_ENTITY: "binary_sensor.door",
+            CONF_MOTION_ENTITY: "binary_sensor.motion",
+        },
+        options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_SMOKE_ENTITIES: ["binary_sensor.smoke"]},
+    )
+    hass.states.async_set("binary_sensor.cry", "off")
+    hass.states.async_set("binary_sensor.door", "on")
+    hass.states.async_set("binary_sensor.motion", "on")
+    hass.states.async_set("binary_sensor.smoke", "off")
+    await _start(hass, entry, freezer)
+    assert state_of(hass, entry, "sensor", "state") == "attended"
+    assert state_of(hass, entry, "binary_sensor", "motion") == "on"
+
+    # When sensors drop out, stuck flags clear and monitoring_problems reports the failures.
+    hass.states.async_set("binary_sensor.door", "unavailable")
+    hass.states.async_set("binary_sensor.motion", "unavailable")
+    hass.states.async_set("binary_sensor.smoke", "unavailable")
+    await advance(hass, freezer, 30)
+    assert state_of(hass, entry, "binary_sensor", "attended") == "off"
+    assert state_of(hass, entry, "binary_sensor", "motion") == "off"
+    prob_state = hass.states.get(entity_id(hass, entry, "sensor", "monitoring_problems"))
+    assert prob_state is not None
+    assert {"door_sensor", "smoke_sensor"} <= set(prob_state.attributes["problems"])
+
+
+async def test_bed_presence_conflict_stays_unknown_and_heart_rate_is_filtered(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_PRESENCE_ENTITY: "binary_sensor.crib",
+            CONF_DISTANCE_ENTITY: "sensor.radar_distance",
+            CONF_BED_DISTANCE_MIN: 30,
+            CONF_BED_DISTANCE_MAX: 90,
+            CONF_HEART_RATE_ENTITY: "sensor.radar_hr",
+        }
+    )
+    hass.states.async_set("binary_sensor.crib", "on")
+    hass.states.async_set("sensor.radar_distance", "60", {"unit_of_measurement": "cm"})
+    hass.states.async_set("sensor.radar_hr", "1.0")
+    await _start(hass, entry, freezer)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+    # Implausible heart rate (1.0 bpm) is filtered out.
+    assert state_of(hass, entry, "sensor", "heart_rate") == "unknown"
+
+    hass.states.async_set("sensor.radar_hr", "130")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "sensor", "heart_rate") == "130.0"
+
+    # Distance says outside bed while binary_sensor.crib still says on: conflict stays unknown, not off.
+    for _ in range(35):
+        hass.states.async_set("sensor.radar_distance", "180", {"unit_of_measurement": "cm"}, force_update=True)
+        await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+
+    # Once both agree the bed is empty, stale/frozen heart rate is cleared immediately.
+    hass.states.async_set("binary_sensor.crib", "off")
+    await _sound(hass, freezer, 2)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
+    assert state_of(hass, entry, "sensor", "heart_rate") == "unknown"
+
+
+async def test_radar_only_vital_status_entity_end_to_end(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    from custom_components.checkbaby.const import CONF_VITAL_STATUS_ENTITY  # noqa: PLC0415
+
+    entry = make_entry(
+        place={
+            CONF_VITAL_STATUS_ENTITY: "sensor.radar_vital_status",
+            CONF_BREATH_RATE_ENTITY: "sensor.radar_breath",
+            CONF_PRESENCE_ENTITY: "binary_sensor.radar_in_bed",
+        }
+    )
+    hass.states.async_set("binary_sensor.radar_in_bed", "on")
+    hass.states.async_set("sensor.radar_vital_status", "periodic")
+    hass.states.async_set("sensor.radar_breath", "34")
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    await turn_on(hass, entry, "breathing_alert")
+    await advance(hass, freezer, 15)
+
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
+    rate_state = hass.states.get(entity_id(hass, entry, "sensor", "breathing_rate"))
+    assert rate_state is not None
+    assert rate_state.state == "34.0"
+    assert rate_state.attributes["sources"] == {"radar": 34.0}
+
+    # Gross motion sets motion and reports breathing_movement as unknown (not off).
+    hass.states.async_set("sensor.radar_vital_status", "gross_motion")
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "binary_sensor", "motion") == "on"
+    assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
+
+    # Back to periodic breathing, then no_motion triggers NO_BREATHING critical alert.
+    hass.states.async_set("sensor.radar_vital_status", "periodic")
+    hass.states.async_set("sensor.radar_breath", "34", force_update=True)
+    await advance(hass, freezer, 15)
+    hass.states.async_set("sensor.radar_vital_status", "no_motion")
+    await advance(hass, freezer, 25)
+    assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
+    assert state_of(hass, entry, "sensor", "alert_level") == "critical"
+
+    # bed_empty keeps radar healthy (no monitoring problem) without claiming breathing.
+    hass.states.async_set("sensor.radar_vital_status", "bed_empty")
+    await advance(hass, freezer, 5)
+    prob_state = hass.states.get(entity_id(hass, entry, "sensor", "monitoring_problems"))
+    assert prob_state is not None
+    assert "vital_sensor" not in prob_state.attributes["problems"]
+
+    # Unusable or stale vital_status on a Radar-Only place marks the core source down -> state unknown.
+    hass.states.async_set("sensor.radar_vital_status", "unusable")
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "unknown"
+    prob_state = hass.states.get(entity_id(hass, entry, "sensor", "monitoring_problems"))
+    assert prob_state is not None
+    assert "vital_sensor" in prob_state.attributes["problems"]
+
+    # Recovery, then staleness (> 120s without update) also fails safe to unknown.
+    hass.states.async_set("sensor.radar_vital_status", "periodic")
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+
+    # Guided function test in Radar-Only mode passes without requiring sound/crying.
+    button = entity_id(hass, entry, "button", "function_test")
+    await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+    await advance(hass, freezer, 2)
+    hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_ACK_{entry.entry_id}"})
+    await advance(hass, freezer, 2)
+    assert state_of(hass, entry, "sensor", "last_function_test") not in ("unknown", "unavailable")
+
+    await advance(hass, freezer, 130)
+    assert state_of(hass, entry, "sensor", "state") == "unknown"
+
+    # Even when in_bed is off, an offline/unusable vital_status_entity is never hidden as "all fine".
+    hass.states.async_set("binary_sensor.radar_in_bed", "off")
+    hass.states.async_set("sensor.radar_vital_status", "unavailable")
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "unknown"
+    prob_state = hass.states.get(entity_id(hass, entry, "sensor", "monitoring_problems"))
+    assert prob_state is not None
+    assert "vital_sensor" in prob_state.attributes["problems"]
+

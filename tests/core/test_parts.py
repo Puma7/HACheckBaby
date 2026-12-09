@@ -80,10 +80,11 @@ def test_parse_rejects_nan_confidence() -> None:
 
 
 def test_unreadable_values_never_read_as_harmless() -> None:
-    parsed = _assessment(airway_risk="???", position="floating", face_visible="maybe", confidence=7)
+    parsed = _assessment(airway_risk="???", position="floating", face_visible="maybe", view_ok="maybe", confidence=7)
     assert parsed.airway_risk == "possible"
     assert parsed.position == "unknown"
     assert parsed.face_visible is None
+    assert parsed.view_ok is False
     assert parsed.confidence == 1.0
 
 
@@ -140,12 +141,41 @@ def test_low_confidence_stays_a_hint() -> None:
     assert levels == {AlertLevel.INFO}
 
 
-def test_possible_airway_risk_is_a_hint() -> None:
+def test_possible_airway_risk_is_a_hint_and_newborn_hazards_warn() -> None:
     result = evaluate_assessment(_assessment(airway_risk="possible"), None, AgeProfile.NEWBORN)
     assert [(item.kind, item.level) for item in result] == [
         (AlertKind.AIRWAY_RISK, AlertLevel.INFO),
+        (AlertKind.HAZARD, AlertLevel.WARNING),
+    ]
+    infant = evaluate_assessment(_assessment(airway_risk="possible"), None, AgeProfile.INFANT)
+    assert [(item.kind, item.level) for item in infant] == [
+        (AlertKind.AIRWAY_RISK, AlertLevel.INFO),
         (AlertKind.HAZARD, AlertLevel.INFO),
     ]
+
+
+def test_hidden_face_raises_airway_risk() -> None:
+    hint = evaluate_assessment(_assessment(face_visible=False, hazards="", assessment="ok"), None, AgeProfile.NEWBORN)
+    assert [(item.kind, item.level) for item in hint] == [(AlertKind.AIRWAY_RISK, AlertLevel.INFO)]
+    warn = _assessment(face_visible=False, hazards="", assessment="warning")
+    assert [(i.kind, i.level) for i in evaluate_assessment(warn, None, AgeProfile.NEWBORN)] == [
+        (AlertKind.AIRWAY_RISK, AlertLevel.WARNING)
+    ]
+    assert [(i.kind, i.level) for i in evaluate_assessment(warn, warn, AgeProfile.NEWBORN)] == [
+        (AlertKind.AIRWAY_RISK, AlertLevel.CRITICAL)
+    ]
+
+
+def test_toddler_standing_warns() -> None:
+    standing = _assessment(position="standing", hazards="")
+    assert [(i.kind, i.level) for i in evaluate_assessment(standing, None, AgeProfile.TODDLER)] == [
+        (AlertKind.STANDING, AlertLevel.WARNING)
+    ]
+    unsure = _assessment(position="standing", hazards="", confidence=0.3)
+    assert [(i.kind, i.level) for i in evaluate_assessment(unsure, None, AgeProfile.TODDLER)] == [
+        (AlertKind.STANDING, AlertLevel.INFO)
+    ]
+    assert evaluate_assessment(standing, None, AgeProfile.NEWBORN) == []
 
 
 @pytest.mark.parametrize(
@@ -234,6 +264,16 @@ def test_loud_noise_alone_does_not_raise_the_floor() -> None:
     assert signals.loud.active is True
 
 
+def test_digital_zero_dbfs_is_silence_and_detected_as_flat_microphone() -> None:
+    signals = Signals()
+    signals.set_level(-45.0, 15.0, 0.0)
+    signals.set_level(0.0, 15.0, 1.0)
+    assert signals.loud.active is False
+    assert signals.baseline_db == pytest.approx(-45.0)
+    signals.set_level(0.0, 15.0, 601.0)
+    assert signals.microphone_flat(601.0) is True
+
+
 def test_microphone_flat_needs_fresh_but_unchanging_levels() -> None:
     signals = Signals()
     assert signals.microphone_flat(0.0) is False
@@ -255,11 +295,14 @@ def test_caregiver_lingers_after_the_door_closes() -> None:
     assert signals.caregiver_present(6.0) is False
     signals.door_open.set(True, 10.0)
     assert signals.caregiver_present(11.0) is True
-    signals.door_open.set(False, 20.0)
-    assert signals.caregiver_present(39.0) is True
-    assert signals.caregiver_present(40.0) is False
-    signals.person.set(True, 50.0)
-    assert signals.caregiver_present(51.0) is True
+    assert signals.caregiver_present(1809.0) is True
+    # A door left ajar for 30 minutes stops pausing monitoring.
+    assert signals.caregiver_present(1810.0) is False
+    signals.door_open.set(False, 1820.0)
+    assert signals.caregiver_present(1839.0) is True
+    assert signals.caregiver_present(1840.0) is False
+    signals.person.set(True, 1850.0)
+    assert signals.caregiver_present(1851.0) is True
 
 
 # -- state machine edge cases ----------------------------------------------
@@ -269,6 +312,16 @@ def test_unusable_sources_give_unknown_even_while_crying() -> None:
     signals = Signals()
     signals.crying.set(True, 0.0)
     assert next_state(ChildState.ASLEEP, 0.0, signals, usable=False, now=100.0) is ChildState.UNKNOWN
+
+
+def test_crying_takes_priority_over_empty_bed() -> None:
+    signals = Signals()
+    signals.presence = False
+    signals.crying.set(True, 0.0)
+    assert next_state(ChildState.EMPTY, 0.0, signals, usable=True, now=10.0) is ChildState.CRYING
+    signals.crying.set(False, 10.0)
+    assert next_state(ChildState.CRYING, 10.0, signals, usable=True, now=20.0) is ChildState.CRYING
+    assert next_state(ChildState.CRYING, 10.0, signals, usable=True, now=70.0) is ChildState.EMPTY
 
 
 def test_recovering_from_unknown() -> None:
@@ -402,11 +455,16 @@ def test_sleeping_bag_suggestion(temperature: float | None, expected: str | None
 
 @pytest.mark.parametrize(
     ("temperature", "expected"),
-    [(None, AlertLevel.NONE), (16.0, AlertLevel.NONE), (22.0, AlertLevel.NONE), (15.0, AlertLevel.INFO),
+    [(None, AlertLevel.NONE), (float("inf"), AlertLevel.NONE), (float("nan"), AlertLevel.NONE),
+     (16.0, AlertLevel.NONE), (22.0, AlertLevel.NONE), (15.0, AlertLevel.INFO),
      (25.0, AlertLevel.INFO), (25.1, AlertLevel.WARNING), (12.0, AlertLevel.WARNING)],
 )  # fmt: skip
 def test_climate_level(temperature: float | None, expected: AlertLevel) -> None:
     assert climate_level(temperature, 16.0, 22.0) is expected
+
+
+def test_climate_with_crossed_limits_is_none() -> None:
+    assert climate_level(20.0, 22.0, 16.0) is AlertLevel.NONE
 
 
 @pytest.mark.parametrize(

@@ -14,16 +14,16 @@ The MQTT topics below are the ones in the code. They follow the Frigate document
 |---|---|---|
 | `<prefix>/available` | `online`, anything else counts as offline | Watchdog: Frigate is running. |
 | `<prefix>/<camera>/audio/crying` | `ON` / `OFF` | Crying is being heard. |
-| `<prefix>/<camera>/audio/scream` | `ON` / `OFF` | Screaming is being heard. It counts like crying, with a shorter confirmation time. |
+| `<prefix>/<camera>/audio/yell` *(and `…/scream`)* | `ON` / `OFF` | Screaming is being heard. Frigate's default audio label map calls screaming `yell`; `scream` is still subscribed for custom maps. Counts like crying, with a shorter confirmation time. |
 | `<prefix>/<camera>/audio/cough` | `ON` / `OFF` | Coughing. Each change to `ON` counts as one coughing bout for the sensor "Coughing tonight" and the night report. Never raises an alert. |
-| `<prefix>/<camera>/audio/dBFS` | a number | Sound level. Feeds the level sensor, the learned noise floor and "loud". Also the watchdog's proof that sound is arriving. |
+| `<prefix>/<camera>/audio/dBFS` | a number | Sound level. Feeds the level sensor, the learned noise floor and "loud". Exact `0.0` dBFS (Frigate's value for digital silence / a muted microphone) does not count as loud, and triggers `microphone` after ten minutes. Also the watchdog's proof that sound is arriving. |
 | `<prefix>/<camera>/motion` | `ON` / `OFF` | Movement in the picture. |
 | `<prefix>/<camera>/person` | a count | Only if "A person seen by the camera counts as a caregiver" is on: a count above zero means someone is with the child. |
 | `<prefix>/<zone>/cat`, `<prefix>/<zone>/dog` | a count | Only if a bed zone is set: a count above zero raises the warning "Pet in bed". |
 
 Payloads that cannot be read (not a number where a number is expected) are ignored.
 
-CheckBaby does **not** read: other audio labels such as `yell` or `speech`, `audio/rms`, `frigate/events`, `frigate/reviews`, snapshots or clips. The picture in a notification comes from the camera entity in Home Assistant, not from Frigate.
+CheckBaby does **not** read: other audio labels such as `speech` or `bark`, `audio/rms`, `frigate/events`, `frigate/reviews`, snapshots or clips. The picture in a notification comes from the camera entity in Home Assistant, not from Frigate.
 
 Only the active sleep place is subscribed. When you switch the sleep place, CheckBaby drops the old subscriptions and subscribes to the new camera.
 
@@ -33,7 +33,7 @@ An example is in [`docs/examples/frigate-camera.yaml`](../examples/frigate-camer
 
 1. **MQTT is enabled in Frigate** and uses the same broker as Home Assistant.
 2. **The camera stream contains audio**, and one input of the camera has the role `audio`. Many cheap cameras deliver RTSP without sound; see [Hardware](hardware.md).
-3. **Audio detection is enabled for the camera** and **`listen` contains `crying` and `scream`**. According to the Frigate documentation the default list is `bark`, `fire_alarm`, `scream`, `speech`, `yell`. `crying` is not in it, so with the defaults Frigate never reports crying. You may add `yell` for your own use; CheckBaby ignores it.
+3. **Audio detection is enabled for the camera** and **`listen` contains `crying` and `yell`**. Frigate's default list (`bark`, `fire_alarm`, `speech`, `yell`) does not include `crying`, so with the defaults Frigate never reports crying. Frigate's standard audio label map has no `scream` label — screaming maps to `yell`.
 4. **Motion detection runs** for the camera, so that `<camera>/motion` is published.
 5. Optional, for the pet warning: Frigate tracks `cat` and `dog`, and a zone covers the bed. Enter the zone's name in the sleep place.
 6. Optional, for counting coughs: add `cough` to `listen`. The label comes from Frigate's audio model; how reliably it hears a baby cough has not been measured.
@@ -73,17 +73,18 @@ What applies:
 - Frigate only publishes changes. If the model gets stuck, CheckBaby cannot see it; only whether Frigate itself is reachable is watched.
 - The lab and the tests only check how CheckBaby reads the states, not a real Frigate model.
 
-## Without Frigate
+## Without Frigate (entities or radar-only)
 
-A sleep place can use ordinary Home Assistant entities instead. Leave **Frigate camera name** empty and fill in:
+A sleep place also works completely without Frigate — either using Home Assistant audio/motion entities **or in radar-only mode** (without any camera or microphone). Leave **Frigate camera name** empty and configure at least one of these sources:
 
 | Field | Entity | Notes |
 |---|---|---|
-| Crying sensor | a binary sensor | Required. On while the child cries, for example the crying detection of the camera itself. |
+| Crying sensor | a binary sensor | Optional when a vital source is configured. On while the child cries, for example the crying detection of the camera itself. |
 | Motion sensor | a binary sensor | Optional. On while there is movement. |
 | Sound level sensor | a sensor with a numeric value | Optional. It is compared with the learned noise floor plus a margin in dB, so it should be a level in dB. |
+| Vital status or breathing rate sensor (radar) | sensor | Enables radar-only monitoring without a sound source; if the radar drops out, `vital_sensor` becomes a core problem and the state becomes "Unknown". |
 
-CheckBaby reads these entities every two seconds and at once when the crying or motion sensor changes. The watchdog reports `cry_sensor` when the crying sensor is unavailable and `audio_level` when the level sensor has no numeric value; in both cases the state becomes "Unknown".
+CheckBaby reads these entities every two seconds and at once when the crying, motion or vital-status sensor changes. The watchdog reports `cry_sensor` when the crying sensor is unavailable, `audio_level` when the level sensor has no numeric value, and in radar-only mode `vital_sensor` as a core source; in all these cases the state becomes "Unknown".
 
 A sound level that comes from a sensor entity may stay constant. The check for a dead microphone (`microphone`) applies only to the level from Frigate.
 

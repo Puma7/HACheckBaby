@@ -67,6 +67,7 @@ from .const import (
     CONF_SMOKE_ENTITIES,
     CONF_TEMPERATURE_ENTITY,
     CONF_TOPIC_PREFIX,
+    CONF_VITAL_STATUS_ENTITY,
     CONF_VOX_PLAYER,
     DEFAULT_AI_BUDGET,
     DEFAULT_BED_DISTANCE_MAX,
@@ -117,6 +118,7 @@ PLACE_SCHEMA = vol.Schema(
         vol.Optional(CONF_HUMIDITY_ENTITY): _entity("sensor", device_class="humidity"),
         vol.Optional(CONF_BREATH_RATE_ENTITY): _entity("sensor"),
         vol.Optional(CONF_HEART_RATE_ENTITY): _entity("sensor"),
+        vol.Optional(CONF_VITAL_STATUS_ENTITY): _entity("sensor"),
         vol.Optional(CONF_DISTANCE_ENTITY): _entity("sensor"),
         vol.Optional(CONF_BED_DISTANCE_MIN, default=DEFAULT_BED_DISTANCE_MIN): _centimetres(),
         vol.Optional(CONF_BED_DISTANCE_MAX, default=DEFAULT_BED_DISTANCE_MAX): _centimetres(),
@@ -227,8 +229,18 @@ def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str
     errors: dict[str, str] = {}
     if not str(data.get(CONF_PLACE_NAME, "")).strip():
         errors[CONF_PLACE_NAME] = "name_required"
-    if not data.get(CONF_FRIGATE_CAMERA) and not data.get(CONF_CRY_ENTITY):
-        # Without a sound source the monitor could never hear the child.
+    has_source = any(
+        data.get(key)
+        for key in (
+            CONF_FRIGATE_CAMERA,
+            CONF_CRY_ENTITY,
+            CONF_BREATH_RATE_ENTITY,
+            CONF_VITAL_STATUS_ENTITY,
+            CONF_ENGINE_ID,
+        )
+    )
+    if not has_source:
+        # At least one sound or vital source is needed so the monitor watches something.
         errors["base"] = "no_sound_source"
     elif data.get(CONF_DISTANCE_ENTITY) and float(data.get(CONF_BED_DISTANCE_MIN, DEFAULT_BED_DISTANCE_MIN)) >= float(
         data.get(CONF_BED_DISTANCE_MAX, DEFAULT_BED_DISTANCE_MAX)

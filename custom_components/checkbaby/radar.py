@@ -20,6 +20,10 @@ from dataclasses import dataclass
 # A rate below this is not a measurement: nobody asleep breathes that slowly.
 # The MR60BHA2 shows 1.0 for minutes when it has lost the chest.
 MIN_BREATH_RATE = 5.0
+# Plausible human heart rate bounds (covers adults and newborns up to 220 bpm);
+# rejects 0.0 (nobody in range) and sensor artefacts before they enter NightHistory.
+MIN_HEART_RATE = 30.0
+MAX_HEART_RATE = 220.0
 # How long the distance must stay inside the bed window before it counts as "in bed".
 ENTER_S = 10.0
 # How long it must stay outside before the bed counts as empty. Longer than
@@ -42,6 +46,29 @@ def breathing_rate(rate: float | None, *, someone_in_bed: bool) -> float | None:
     if rate < MIN_BREATH_RATE:
         return None
     return rate
+
+
+def heart_rate(rate: float | None) -> float | None:
+    """Return the heart rate if it lies in a plausible physiological range, else None."""
+    if rate is None or not MIN_HEART_RATE <= rate <= MAX_HEART_RATE:
+        return None
+    return rate
+
+
+def parse_vital_status(state: str | None) -> tuple[bool, bool, bool]:
+    """Map an explicit radar vital-status string to (valid, breathing, moving).
+
+    Matches the CheckBaby vital-engine contract (periodic/breathing, gross_motion,
+    no_motion); anything else (bed_empty, unusable, unknown) is not usable.
+    """
+    value = state.strip().lower() if state is not None else ""
+    if value in ("periodic", "breathing"):
+        return True, True, False
+    if value == "gross_motion":
+        return True, False, True
+    if value == "no_motion":
+        return True, False, False
+    return False, False, False
 
 
 def in_window(distance_cm: float | None, low_cm: float, high_cm: float) -> bool | None:

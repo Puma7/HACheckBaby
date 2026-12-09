@@ -689,3 +689,83 @@ def test_the_monitor_names_the_sound_source_like_the_coordinator() -> None:
     from custom_components.checkbaby.monitor import AUDIO  # noqa: PLC0415
 
     assert AUDIO == SOURCE_AUDIO
+
+
+async def test_priority_ai_bypasses_exhausted_budget_and_includes_context(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    from custom_components.checkbaby.const import (  # noqa: PLC0415
+        CONF_FRIGATE_CAMERA,
+        CONF_TEMPERATURE_ENTITY,
+        CONF_VITAL_STATUS_ENTITY,
+    )
+
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_CAMERA_ENTITY: "camera.nursery",
+            CONF_TEMPERATURE_ENTITY: "sensor.nursery_temp",
+            CONF_VITAL_STATUS_ENTITY: "sensor.radar_status",
+        },
+        options={**AI_OPTIONS, CONF_AI_BUDGET: 1},
+    )
+    hass.states.async_set("sensor.nursery_temp", "20.5")
+    hass.states.async_set("sensor.radar_status", "periodic")
+    ai = FakeAI(hass)
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "ai_assessment_enabled")
+    await turn_on(hass, entry, "breathing_alert")
+
+    # Exhaust the hourly budget with one manual call.
+    await _call(hass, "assess_now")
+    assert len(ai.calls) == 1
+    assert "room temperature 20.5 C" in ai.calls[0]["instructions"]
+    assert "English" in ai.calls[0]["instructions"]
+
+    # A no_breathing alert must still get its priority AI check even with budget exhausted.
+    await _sound(hass, freezer, 15)
+    hass.states.async_set("sensor.radar_status", "no_motion")
+    await _sound(hass, freezer, 25)
+    assert len(ai.calls) == 2
+    assert "Priority check" in ai.calls[1]["instructions"]
+
+
+async def test_shutdown_saves_first_and_handles_notification_timeout(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Real time (no freezer) so asyncio.timeout fires cleanly.
+    entry = make_entry(place=ENTITY_PLACE)
+    await setup(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+    coordinator.settings.armed = True
+    events: list[str] = []
+
+    async def fake_save(data: Any) -> None:
+        events.append("saved")
+
+    async def slow_send(*args: Any, **kwargs: Any) -> None:
+        events.append("notify_started")
+        await asyncio.sleep(1.0)
+
+    monkeypatch.setattr(coordinator._store, "async_save", fake_save)
+    monkeypatch.setattr(coordinator.notifier, "async_send_text", slow_send)
+    orig_timeout = asyncio.timeout
+    monkeypatch.setattr(coordinator_module.asyncio, "timeout", lambda _: orig_timeout(0.02))
+
+    await coordinator._handle_stop(None)  # type: ignore[arg-type]
+    assert events == ["saved", "notify_started"]
+
+
+async def test_disarmed_idle_ticks_do_not_reschedule_saves(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = make_entry()
+    await _start(hass, entry, freezer, armed=False)
+    coordinator = entry.runtime_data.coordinator
+    # Flush the initial save from start.
+    await coordinator._store.async_save(coordinator._data_to_save())
+    assert coordinator._save_scheduled is False
+
+    # Idle tick while disarmed with unchanged snapshot must not schedule another SD-card write.
+    await _sound(hass, freezer, 5)
+    assert coordinator._save_scheduled is False

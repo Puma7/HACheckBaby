@@ -15,7 +15,7 @@
       },
       "place": {
         "title": "Sleep place",
-        "description": "Where the child sleeps, with its camera and sensors. A sound source is required: a Frigate camera with audio detection, or a crying sensor. Everything else is optional. More sleep places can be added later.",
+        "description": "Where the child sleeps, with its camera and sensors. At least one monitoring source is required: a Frigate camera with audio detection, a crying sensor, or a vital sensor (radar or vital engine). Everything else is optional. More sleep places can be added later.",
         "data": {
           "name": "Name of the sleep place",
           "frigate_camera": "Frigate camera name",
@@ -30,6 +30,7 @@
           "temperature_entity": "Room temperature",
           "humidity_entity": "Room humidity",
           "breath_rate_entity": "Breathing rate sensor (radar)",
+          "vital_status_entity": "Vital status sensor (radar)",
           "heart_rate_entity": "Heart rate sensor (radar)",
           "distance_entity": "Distance sensor (radar)",
           "bed_distance_min_cm": "Bed from (distance)",
@@ -51,6 +52,7 @@
           "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
           "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
           "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+          "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
           "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
           "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
           "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
@@ -93,7 +95,7 @@
     },
     "error": {
       "name_required": "Enter a name.",
-      "no_sound_source": "Enter a Frigate camera or choose a crying sensor: without a sound source the monitor cannot hear the child.",
+      "no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
       "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
       "states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".",
       "states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.",
@@ -182,7 +184,7 @@
       "step": {
         "user": {
           "title": "Add sleep place",
-          "description": "Where the child sleeps, with its camera and sensors. A sound source is required: a Frigate camera with audio detection, or a crying sensor. Everything else is optional. More sleep places can be added later.",
+          "description": "Where the child sleeps, with its camera and sensors. At least one monitoring source is required: a Frigate camera with audio detection, a crying sensor, or a vital sensor (radar or vital engine). Everything else is optional. More sleep places can be added later.",
           "data": {
             "name": "Name of the sleep place",
             "frigate_camera": "Frigate camera name",
@@ -197,6 +199,7 @@
             "temperature_entity": "Room temperature",
             "humidity_entity": "Room humidity",
             "breath_rate_entity": "Breathing rate sensor (radar)",
+            "vital_status_entity": "Vital status sensor (radar)",
             "heart_rate_entity": "Heart rate sensor (radar)",
             "distance_entity": "Distance sensor (radar)",
             "bed_distance_min_cm": "Bed from (distance)",
@@ -218,6 +221,7 @@
             "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
             "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
             "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+            "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
             "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
             "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
             "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
@@ -228,7 +232,7 @@
         },
         "reconfigure": {
           "title": "Change sleep place",
-          "description": "Where the child sleeps, with its camera and sensors. A sound source is required: a Frigate camera with audio detection, or a crying sensor. Everything else is optional. More sleep places can be added later.",
+          "description": "Where the child sleeps, with its camera and sensors. At least one monitoring source is required: a Frigate camera with audio detection, a crying sensor, or a vital sensor (radar or vital engine). Everything else is optional. More sleep places can be added later.",
           "data": {
             "name": "Name of the sleep place",
             "frigate_camera": "Frigate camera name",
@@ -243,6 +247,7 @@
             "temperature_entity": "Room temperature",
             "humidity_entity": "Room humidity",
             "breath_rate_entity": "Breathing rate sensor (radar)",
+            "vital_status_entity": "Vital status sensor (radar)",
             "heart_rate_entity": "Heart rate sensor (radar)",
             "distance_entity": "Distance sensor (radar)",
             "bed_distance_min_cm": "Bed from (distance)",
@@ -264,6 +269,7 @@
             "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
             "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
             "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+            "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
             "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
             "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
             "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
@@ -275,7 +281,7 @@
       },
       "error": {
         "name_required": "Enter a name.",
-        "no_sound_source": "Enter a Frigate camera or choose a crying sensor: without a sound source the monitor cannot hear the child.",
+        "no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
         "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
         "states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".",
         "states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.",
@@ -362,6 +368,7 @@
           "no_breathing": "No breathing movement",
           "airway_risk": "Airway risk",
           "prone_position": "Prone position",
+          "standing": "Standing in bed",
           "hazard": "Loose objects in bed",
           "camera_view": "Camera view blocked",
           "left_bed": "Left the bed",
@@ -576,6 +583,7 @@
               "no_breathing": "No breathing movement",
               "airway_risk": "Airway risk",
               "prone_position": "Prone position",
+              "standing": "Standing in bed",
               "hazard": "Loose objects in bed",
               "camera_view": "Camera view blocked",
               "left_bed": "Left the bed",

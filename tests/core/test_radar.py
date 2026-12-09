@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.checkbaby.radar import ENTER_S, LEAVE_S, BedWindow, breathing_rate, in_window
+from custom_components.checkbaby.radar import (
+    ENTER_S,
+    LEAVE_S,
+    BedWindow,
+    breathing_rate,
+    heart_rate,
+    in_window,
+    parse_vital_status,
+)
 
 
 @pytest.mark.parametrize(
@@ -24,6 +32,30 @@ from custom_components.checkbaby.radar import ENTER_S, LEAVE_S, BedWindow, breat
 )
 def test_breathing_rate(rate: float | None, someone_in_bed: bool, expected: float | None) -> None:
     assert breathing_rate(rate, someone_in_bed=someone_in_bed) == expected
+
+
+@pytest.mark.parametrize(
+    ("rate", "expected"),
+    [(None, None), (0.0, None), (1.0, None), (29.9, None), (30.0, 30.0), (128.0, 128.0), (220.0, 220.0), (220.1, None)],
+)
+def test_heart_rate(rate: float | None, expected: float | None) -> None:
+    assert heart_rate(rate) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("periodic", (True, True, False)),
+        ("  Breathing ", (True, True, False)),
+        ("gross_motion", (True, False, True)),
+        ("no_motion", (True, False, False)),
+        ("bed_empty", (False, False, False)),
+        ("unusable", (False, False, False)),
+        (None, (False, False, False)),
+    ],
+)
+def test_parse_vital_status(raw: str | None, expected: tuple[bool, bool, bool]) -> None:
+    assert parse_vital_status(raw) == expected
 
 
 @pytest.mark.parametrize(

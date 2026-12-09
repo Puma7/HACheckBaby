@@ -24,7 +24,10 @@ MIN_CONFIDENCE = 0.5
 
 
 def _airway(assessment: Assessment) -> bool:
-    return assessment.presence == "in_bed" and assessment.airway_risk == "likely"
+    return assessment.presence == "in_bed" and (
+        assessment.airway_risk == "likely"
+        or (assessment.face_visible is False and assessment.verdict in ("warning", "critical"))
+    )
 
 
 def _prone(assessment: Assessment) -> bool:
@@ -44,7 +47,7 @@ def evaluate_assessment(
         confirmed = confirming is not None and _airway(confirming)
         level = AlertLevel.CRITICAL if confirmed else AlertLevel.WARNING
         desired.append(Desired(AlertKind.AIRWAY_RISK, level, detail))
-    elif current.presence == "in_bed" and current.airway_risk != "none":
+    elif current.presence == "in_bed" and (current.airway_risk != "none" or current.face_visible is False):
         desired.append(Desired(AlertKind.AIRWAY_RISK, AlertLevel.INFO, detail))
 
     if _prone(current) and prone_alert_applies(profile):
@@ -53,8 +56,15 @@ def evaluate_assessment(
             level = AlertLevel.CRITICAL
         desired.append(Desired(AlertKind.PRONE_POSITION, level, detail))
 
+    if current.presence == "in_bed" and current.position == "standing" and profile is AgeProfile.TODDLER:
+        level = AlertLevel.WARNING if confident else AlertLevel.INFO
+        desired.append(Desired(AlertKind.STANDING, level, detail))
+
     if current.hazards:
-        desired.append(Desired(AlertKind.HAZARD, AlertLevel.INFO, {**detail, "hazards": list(current.hazards)}))
+        # Loose blankets, pillows or toys in a newborn's bed are a direct safe-sleep
+        # risk and merit a warning push; for older profiles they stay a hint.
+        hazard_level = AlertLevel.WARNING if confident and profile is AgeProfile.NEWBORN else AlertLevel.INFO
+        desired.append(Desired(AlertKind.HAZARD, hazard_level, {**detail, "hazards": list(current.hazards)}))
 
     if not current.view_ok:
         confirmed = confirming is not None and not confirming.view_ok
