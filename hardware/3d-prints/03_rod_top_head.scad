@@ -15,7 +15,7 @@ include <lib_joints.scad>;
 // Outer diameter of your round rod/tube (mm): 20.0 EU, 16.0 EU, or 19.05 (3/4" US)
 rod_diameter_mm = 20.0;      // [14:0.5:26]
 rod_clearance_mm = 0.4;      // [0.2:0.1:0.8]
-collar_height_mm = 34.0;     // [28:2:46]
+collar_height_mm = 34.0;     // [32:2:46]
 collar_wall_mm = 5.0;        // [4:0.5:7]
 
 /* [Camera Extension] */
@@ -26,13 +26,14 @@ enable_camera_arm = true;
 rod_id = rod_diameter_mm + rod_clearance_mm;
 rod_od = rod_id + 2 * collar_wall_mm;
 radar_arm_y = rod_od / 2 + 12.0;
+cam_arm_y = radar_arm_y;     // Same forward stand-off as radar -> 0-60 deg camera tilt clears tower completely!
 nut_center_x = 2.4;          // Midpoint of 3-prong knuckle [-7.8 .. +12.6] mm
 nut_span_x = 20.6;
 
 module rod_top_head() {
     pinch_slot = 2.6;
     pinch_ear_len = 15.0;
-    pinch_ear_w = 13.0;
+    pinch_ear_w = 18.0;      // Leaves 3.7 mm solid bearing wall behind the recessed M5 nut
     radar_z = 22.0;
     cam_z = radar_z + 64.0;  // 64 mm vertical separation avoids collision even at 45-deg tilt
 
@@ -45,33 +46,34 @@ module rod_top_head() {
             translate([-pinch_ear_w / 2, -(rod_od / 2 + pinch_ear_len - 2.0), 0])
                 cube([pinch_ear_w, pinch_ear_len + 2.0, collar_height_mm - 6.0]);
 
-            // Front support-free gusset into radar 3-prong M5 knuckle (+Y side), full width incl. nut boss
+            // Front support-free gusset ending cleanly at Y = radar_arm_y (1.5 mm clear of mating 8 mm ears)
             hull() {
                 translate([nut_center_x, rod_od / 2 - 4.0, 2.0])
                     cube([nut_span_x, 6.0, 4.0], center = true);
-                translate([nut_center_x, radar_arm_y, radar_z])
+                translate([nut_center_x, radar_arm_y - 2.0, radar_z])
                     cube([nut_span_x, 4.0, KNUCKLE_EAR_H], center = true);
             }
-            translate([0, radar_arm_y, radar_z])
-                knuckle_3prong(length = 16.0, add_nut_boss = true);
+            translate([0, radar_arm_y - 0.5, radar_z])
+                knuckle_3prong(length = 18.0, add_nut_boss = true);
 
             // Optional elevated camera tower + 3-prong M5 camera knuckle cleanly above the radar
             if (enable_camera_arm) {
-                // Smooth support-free lofted tower from collar top up to the camera knuckle shoulder
+                // Step 1: Taper inward from collar top to a recessed rear shaft (clears tilted camera bottom!)
                 hull() {
                     translate([0, 0, collar_height_mm - 1.0])
                         cylinder(d = rod_od - 1.0, h = 2.0);
-                    translate([nut_center_x, 0, cam_z - KNUCKLE_R - 8.0])
-                        cylinder(d = 21.0, h = 2.0);
+                    translate([nut_center_x, -4.0, cam_z - 36.0])
+                        cylinder(d = 18.0, h = 2.0);
                 }
+                // Step 2: Support-free <=39-deg forward neck into the camera knuckle shoulder (ends cleanly at cam_arm_y)
                 hull() {
-                    translate([nut_center_x, 0, cam_z - KNUCKLE_R - 8.0])
-                        cylinder(d = 21.0, h = 2.0);
-                    translate([nut_center_x, 6.0, cam_z])
+                    translate([nut_center_x, -4.0, cam_z - 36.0])
+                        cylinder(d = 18.0, h = 2.0);
+                    translate([nut_center_x, cam_arm_y - 3.0, cam_z])
                         cube([nut_span_x, 6.0, KNUCKLE_EAR_H], center = true);
                 }
-                translate([0, 6.0, cam_z])
-                    knuckle_3prong(length = 16.0, add_nut_boss = true);
+                translate([0, cam_arm_y - 0.5, cam_z])
+                    knuckle_3prong(length = 18.0, add_nut_boss = true);
             }
         }
 
@@ -89,14 +91,14 @@ module rod_top_head() {
         translate([0, pinch_y, pinch_z])
             rotate([0, 90, 0])
                 cylinder(d = M5_HOLE_D, h = pinch_ear_w + 4.0, center = true);
-        translate([pinch_ear_w / 2 - M5_NUT_H + 0.6, pinch_y, pinch_z])
+        translate([pinch_ear_w / 2 - 4.0, pinch_y, pinch_z])
             rotate([0, 90, 0])
                 rotate([0, 0, 30])
-                    hex_nut_pocket(M5_NUT_AF, M5_NUT_H + 1.0);
+                    hex_nut_pocket(M5_NUT_AF, 4.5);
 
-        // Zip-tie slot through rear top shoulder for clean external USB cable strain relief
-        translate([0, -(rod_od / 2 - 1.5), collar_height_mm - 3.0])
-            cube([8.0, 5.0, 3.0], center = true);
+        // Through-tunnel zip-tie loop in solid top cap (-Y side) for external USB cable strain relief
+        translate([0, -(rod_od / 2 - 3.2), collar_height_mm - 2.8])
+            cube([28.0, 3.0, 3.0], center = true);
     }
 }
 

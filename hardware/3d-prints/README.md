@@ -31,10 +31,10 @@ All `.scad` files share tolerances and M5 GoPro-style knuckle joints from [`lib_
 | File | Function | Key Customizer Parameters | Bounding Box (default) |
 |---|---|---|---|
 | [`01_crib_corner_clamp.scad`](01_crib_corner_clamp.scad) | 2-piece outer wooden corner-post clamp + vertical rod socket + outer cable groove | `post_x_mm` (`32`), `post_y_mm` (`32`), `pad_mm` (`1.5`), `rod_diameter_mm` (`20.0` / `16.0` / `19.05`) | `154 × 82 × 52 mm` |
-| [`02_wall_corner_bracket.scad`](02_wall_corner_bracket.scad) | Rigid wall plate with built-in corner yaw + radar & optional upper camera M5 knuckles (76 mm spacing) | `corner_yaw_deg` (`35`), `mirror_right` (`false`/`true`), `enable_camera_arm` (`true`/`false`) | `62 × 134 × 52 mm` |
-| [`03_rod_top_head.scad`](03_rod_top_head.scad) | M5 pinch-bolt collar for round rod (continuous 360° yaw lock) + radar & optional upper camera M5 knuckles (64 mm spacing) | `rod_diameter_mm` (`20.0`), `enable_camera_arm` (`true`/`false`) | `30 × 71 × 94 mm` |
-| [`04_mr60bha2_radar_cradle.scad`](04_mr60bha2_radar_cradle.scad) | 2-piece M3-bolted RF-open cradle + rear 2-prong M5 knuckle + bottom USB-C cutout + zip-tie strain relief | `fit_mode`: `"bare_pcb"` (`30 × 48 mm` kit) or `"seeed_case"` (`35 × 54 × 22 mm` Printables #1326287 / MakerWorld #913668) | `118 × 55 × 22 mm` |
-| [`05_universal_camera_mount.scad`](05_universal_camera_mount.scad) | Universal `58 × 58 mm` plate with central `1/4"-20` hole + perpendicular M3 slots (16–44 mm spacing) + rear USB-C notch | `plate_w` (`58`), `plate_h` (`58`) | `58 × 58 × 24 mm` |
+| [`02_wall_corner_bracket.scad`](02_wall_corner_bracket.scad) | Rigid wall plate with built-in corner yaw + radar & optional upper camera M5 knuckles (76 mm spacing) | `corner_yaw_deg` (`35`), `mirror_right` (`false`/`true`), `enable_camera_arm` (`true`/`false`) | `63 × 134 × 54 mm` |
+| [`03_rod_top_head.scad`](03_rod_top_head.scad) | M5 pinch-bolt collar for round rod (continuous 360° yaw lock) + radar & optional upper camera M5 knuckles (64 mm spacing) | `rod_diameter_mm` (`20.0`), `enable_camera_arm` (`true`/`false`) | `30 × 73 × 94 mm` |
+| [`04_mr60bha2_radar_cradle.scad`](04_mr60bha2_radar_cradle.scad) | 2-piece M3-bolted RF-open cradle + rear 2-prong M5 knuckle + bottom USB-C cutout + zip-tie strain relief | `fit_mode`: `"bare_pcb"` (`30 × 48 mm` kit) or `"seeed_case"` (`35 × 54 × 22 mm` Printables #1326287 / MakerWorld #913668) | `118 × 55 × 26 mm` |
+| [`05_universal_camera_mount.scad`](05_universal_camera_mount.scad) | Universal `58 × 58 mm` plate with central `1/4"-20` hole + perpendicular M3 slots (16–44 mm spacing) + rear USB-C notch | `plate_w` (`58`), `plate_h` (`58`) | `58 × 58 × 28 mm` |
 | [`06_cable_clip.scad`](06_cable_clip.scad) | Snap-on external USB cable keeper clip for the vertical rod (print 4–6×) | `rod_diameter_mm` (`20.0`), `cable_channel_d` (`6.2`) | `26 × 36 × 14 mm` |
 
 ### Print Settings & 60 GHz RF Filament Rules

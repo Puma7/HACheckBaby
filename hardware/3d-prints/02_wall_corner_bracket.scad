@@ -36,13 +36,15 @@ module angled_wall_arm(yaw_deg, y_pos) {
                 cube([24.0, 22.0, 1.0], center = true);
             translate([arm_reach_z * sin(yaw_deg), 0, arm_reach_z * cos(yaw_deg)])
                 rotate([0, yaw_deg, 0])
-                    translate([nut_center_x, 0, 0])
+                    translate([nut_center_x, 0, -0.5])
                         cube([nut_span_x, KNUCKLE_EAR_H, 1.0], center = true);
         }
-        translate([arm_reach_z * sin(yaw_deg), 0, arm_reach_z * cos(yaw_deg) - 0.5])
+        // Coaxial 3-prong knuckle (length=18 -> bolt at +9.5, mating 8 mm ear clears shoulder at 0.0 by 1.5 mm)
+        translate([arm_reach_z * sin(yaw_deg), 0, arm_reach_z * cos(yaw_deg)])
             rotate([0, yaw_deg, 0])
-                rotate([90, 0, 0])
-                    knuckle_3prong(length = 16.0, add_nut_boss = true);
+                translate([0, 0, -0.5])
+                    rotate([90, 0, 0])
+                        knuckle_3prong(length = 18.0, add_nut_boss = true);
     }
 }
 

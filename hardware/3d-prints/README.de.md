@@ -31,10 +31,10 @@ Alle `.scad`-Dateien nutzen gemeinsame Maße und M5-GoPro-kompatible Gelenke aus
 | Datei | Aufgabe | Wichtige Customizer-Parameter | Bauraum (Standard) |
 |---|---|---|---|
 | [`01_crib_corner_clamp.scad`](01_crib_corner_clamp.scad) | 2-teilige Eckpfosten-Klemme + senkrechte Rundstab-Aufnahme + Außen-Kabelnut | `post_x_mm` (`32`), `post_y_mm` (`32`), `pad_mm` (`1.5`), `rod_diameter_mm` (`20.0` / `16.0` / `19.05`) | `154 × 82 × 52 mm` |
-| [`02_wall_corner_bracket.scad`](02_wall_corner_bracket.scad) | Starre Wandplatte mit festem Eck-Drehwinkel + Radar- & optionalem oberen Kamera-M5-Gelenk (76 mm Abstand) | `corner_yaw_deg` (`35`), `mirror_right` (`false`/`true`), `enable_camera_arm` (`true`/`false`) | `62 × 134 × 52 mm` |
-| [`03_rod_top_head.scad`](03_rod_top_head.scad) | M5-Klemmschelle für den Rundstab (stufenlose 360°-Drehung!) + Radar- & optionales oberes Kamera-Gelenk (64 mm Abstand) | `rod_diameter_mm` (`20.0`), `enable_camera_arm` (`true`/`false`) | `30 × 71 × 94 mm` |
-| [`04_mr60bha2_radar_cradle.scad`](04_mr60bha2_radar_cradle.scad) | 2-teiliges M3-verschraubtes HF-offenes Gehäuse + hinteres 2-Steg-M5-Gelenk + USB-C-Ausschnitt + Zugentlastung | `fit_mode`: `"bare_pcb"` (`30 × 48 mm` Kit) oder `"seeed_case"` (`35 × 54 × 22 mm` Printables #1326287 / MakerWorld #913668) | `118 × 55 × 22 mm` |
-| [`05_universal_camera_mount.scad`](05_universal_camera_mount.scad) | Universelle `58 × 58 mm` Platte mit zentralem `1/4"-20`-Loch + M3-Langlöchern (16–44 mm) + hinterer USB-Kerbe | `plate_w` (`58`), `plate_h` (`58`) | `58 × 58 × 24 mm` |
+| [`02_wall_corner_bracket.scad`](02_wall_corner_bracket.scad) | Starre Wandplatte mit festem Eck-Drehwinkel + Radar- & optionalem oberen Kamera-M5-Gelenk (76 mm Abstand) | `corner_yaw_deg` (`35`), `mirror_right` (`false`/`true`), `enable_camera_arm` (`true`/`false`) | `63 × 134 × 54 mm` |
+| [`03_rod_top_head.scad`](03_rod_top_head.scad) | M5-Klemmschelle für den Rundstab (stufenlose 360°-Drehung!) + Radar- & optionales oberes Kamera-Gelenk (64 mm Abstand) | `rod_diameter_mm` (`20.0`), `enable_camera_arm` (`true`/`false`) | `30 × 73 × 94 mm` |
+| [`04_mr60bha2_radar_cradle.scad`](04_mr60bha2_radar_cradle.scad) | 2-teiliges M3-verschraubtes HF-offenes Gehäuse + hinteres 2-Steg-M5-Gelenk + USB-C-Ausschnitt + Zugentlastung | `fit_mode`: `"bare_pcb"` (`30 × 48 mm` Kit) oder `"seeed_case"` (`35 × 54 × 22 mm` Printables #1326287 / MakerWorld #913668) | `118 × 55 × 26 mm` |
+| [`05_universal_camera_mount.scad`](05_universal_camera_mount.scad) | Universelle `58 × 58 mm` Platte mit zentralem `1/4"-20`-Loch + M3-Langlöchern (16–44 mm) + hinterer USB-Kerbe | `plate_w` (`58`), `plate_h` (`58`) | `58 × 58 × 28 mm` |
 | [`06_cable_clip.scad`](06_cable_clip.scad) | Aufclipsbare externe USB-Kabelklemme für den Rundstab (4–6× drucken) | `rod_diameter_mm` (`20.0`), `cable_channel_d` (`6.2`) | `26 × 36 × 14 mm` |
 
 ### Druckeinstellungen & 60-GHz-Filament-Regeln

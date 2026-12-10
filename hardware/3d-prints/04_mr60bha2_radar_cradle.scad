@@ -88,7 +88,7 @@ module front_cradle() {
 // Piece B: Bolted backplate with captive M3 hex-nut pockets, rear USB strain-relief slot,
 // and integral vertical 2-prong M5 knuckle (prints flat on Z = 0, ZERO supports!).
 module backplate() {
-    bp_t = 4.2;
+    bp_t = 4.8;
 
     difference() {
         union() {
@@ -99,12 +99,12 @@ module backplate() {
                 translate([sx * (outer_w / 2), sy * bolt_y, bp_t / 2])
                     cube([ear_w, 9.0, bp_t], center = true);
             }
-            // Integral 2-prong M5 knuckle rising straight up along +Z (pitch bolt runs along X!)
+            // Integral 2-prong M5 knuckle rising straight up along +Z (length=22 clears pad & 0-60 deg tilt!)
             translate([0, 0, bp_t - 0.5])
                 rotate([90, 0, 0])
-                    knuckle_2prong(length = 18.0);
+                    knuckle_2prong(length = 22.0);
 
-            // Small reinforcement pad around knuckle base
+            // Small reinforcement pad around knuckle base (stays 3.5 mm below mating 8 mm ear sweep)
             translate([0, 0, bp_t - 0.5])
                 rounded_box([14.0, 20.0, 2.5], r = 2.0);
         }

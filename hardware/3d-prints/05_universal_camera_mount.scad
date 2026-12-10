@@ -12,25 +12,28 @@
 include <lib_joints.scad>;
 
 /* [Plate Dimensions] */
-plate_w = 58.0;            // [48:2:72]
-plate_h = 58.0;            // [48:2:72]
+plate_w = 58.0;            // [54:2:72]
+plate_h = 58.0;            // [54:2:72]
 plate_t = 6.0;             // [5:0.5:8]
 
 // Horizontal/vertical M3 slot span (fits OEM plates with 16 mm to 44 mm hole spacing)
 slot_min_r = 8.0;          // Half of 16 mm min spacing
 slot_max_r = 22.0;         // Half of 44 mm max spacing
 
+/* [Hidden] */
+eff_slot_max_r = min(slot_max_r, plate_w / 2 - 5.5);
+
 module m3_slot_with_nut_channel(angle_deg) {
     rotate([0, 0, angle_deg]) {
         // M3 shank through-slot
         hull() {
             translate([slot_min_r, 0, -0.5]) cylinder(d = M3_HOLE_D, h = plate_t + 1.0);
-            translate([slot_max_r, 0, -0.5]) cylinder(d = M3_HOLE_D, h = plate_t + 1.0);
+            translate([eff_slot_max_r, 0, -0.5]) cylinder(d = M3_HOLE_D, h = plate_t + 1.0);
         }
         // Rear nut-channel recess (sits on +Z back face so M3 nuts/washers stay flush)
         hull() {
             translate([slot_min_r, 0, plate_t - M3_NUT_H]) cylinder(d = M3_NUT_AF + 0.6, h = M3_NUT_H + 0.5);
-            translate([slot_max_r, 0, plate_t - M3_NUT_H]) cylinder(d = M3_NUT_AF + 0.6, h = M3_NUT_H + 0.5);
+            translate([eff_slot_max_r, 0, plate_t - M3_NUT_H]) cylinder(d = M3_NUT_AF + 0.6, h = M3_NUT_H + 0.5);
         }
     }
 }
@@ -41,11 +44,11 @@ module universal_camera_mount() {
             // Flat universal adapter plate on Z = 0..plate_t
             rounded_box([plate_w, plate_h, plate_t], r = 5.0);
 
-            // Rear 2-prong M5 knuckle offset slightly above center so central 1/4"-20 bolt stays accessible
+            // Rear 2-prong M5 knuckle offset slightly above center (length=22 clears pad & 0-60 deg tilt!)
             translate([0, 12.0, plate_t - 0.5])
                 rotate([90, 0, 0])
-                    knuckle_2prong(length = 18.0);
-            // Smooth base reinforcement around knuckle
+                    knuckle_2prong(length = 22.0);
+            // Smooth base reinforcement around knuckle (stays 3.5 mm below mating 8 mm ear sweep)
             translate([0, 12.0, plate_t - 0.5])
                 rounded_box([14.0, 20.0, 2.5], r = 2.0);
         }

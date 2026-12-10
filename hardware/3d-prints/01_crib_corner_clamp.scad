@@ -23,7 +23,7 @@ post_y_mm = 32.0;          // [18:1:55]
 // Anti-slip EVA/silicone foam pad thickness per face (mm)
 pad_mm = 1.5;              // [0:0.5:3.0]
 // Vertical height of the clamp collar (mm)
-clamp_height_mm = 44.0;    // [32:2:60]
+clamp_height_mm = 44.0;    // [36:2:60]
 // Structural wall thickness (mm)
 wall_mm = 6.0;             // [5:0.5:8]
 
@@ -45,17 +45,19 @@ inner_x = post_x_mm + 2 * pad_mm;
 inner_y = post_y_mm + 2 * pad_mm;
 ear_len = 16.0;
 clamp_gap = 2.0;           // Pinch gap between halves so M5 bolts tighten solidly onto the post
+bolt_margin = 9.5;         // Keeps >= 4.6 mm edge wall & >= 7.3 mm between M5 nuts even at 36 mm height
+bolt_z1 = bolt_margin;
+bolt_z2 = clamp_height_mm - bolt_margin;
 
 rod_id = rod_diameter_mm + rod_clearance_mm;
 rod_od = rod_id + 12.0;
+eff_socket_h = max(socket_height_mm, clamp_height_mm);
 socket_cx = -(rod_od / 2 - 1.5);
 socket_cy = -(rod_od / 2 - 1.5);
 
 // Half A: Outer L-body wrapping the two outer faces of the corner post (X<=0 and Y<=0),
 // carrying the vertical rod socket + M5 rod set-screw + external cable groove.
 module outer_body() {
-    bolt_z1 = 12.0;
-    bolt_z2 = clamp_height_mm - 12.0;
     ear_x_pos = inner_x + ear_len / 2;
     ear_y_pos = inner_y + ear_len / 2;
 
@@ -86,7 +88,7 @@ module outer_body() {
             }
             // Full-height rod socket cylinder extending above clamp_height_mm
             translate([socket_cx, socket_cy, 0])
-                cylinder(d = rod_od, h = socket_height_mm);
+                cylinder(d = rod_od, h = eff_socket_h);
             // Outer boss on rod socket for top-loading captive M5 rod-locking nut & screw (sits flat on Z=0 -> zero overhang!)
             translate([socket_cx - rod_od / 2 - 9.0, socket_cy - 8.5, 0])
                 cube([rod_od / 2 + 9.0, 17.0, clamp_height_mm / 2 + 9.0]);
@@ -94,7 +96,7 @@ module outer_body() {
 
         // Rod socket bore (4 mm solid floor at Z = 0..4 so rod seats positively)
         translate([socket_cx, socket_cy, 4.0])
-            cylinder(d = rod_id, h = socket_height_mm);
+            cylinder(d = rod_id, h = eff_socket_h);
 
         // Horizontal M5 set-screw hole + top-loading captive M5 nut slot in rod socket outer boss.
         // Nut slot sits completely outside rod_od (100% unobstructed from above) with 3.5 mm solid
@@ -121,15 +123,13 @@ module outer_body() {
 
         // External USB cable routing groove along outer back face of rod socket
         translate([socket_cx, socket_cy - rod_od / 2 + 0.4, -0.5])
-            cylinder(d = 6.2, h = socket_height_mm + 1.0);
+            cylinder(d = 6.2, h = eff_socket_h + 1.0);
     }
 }
 
 // Half B: Smooth inner L-jaw wrapping the crib-facing corner of the post,
 // with recessed M5 nyloc nut traps on the outer clamping ears.
 module inner_jaw() {
-    bolt_z1 = 12.0;
-    bolt_z2 = clamp_height_mm - 12.0;
     ear_x_pos = inner_x + ear_len / 2;
     ear_y_pos = inner_y + ear_len / 2;
     nut_wall = wall_mm + 2.5;
