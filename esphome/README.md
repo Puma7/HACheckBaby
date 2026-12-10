@@ -61,6 +61,8 @@ Because the radar measures 3D slant distance along its tilted beam, `X Max` / `Y
 
 **10-second verification:** Stand right outside the crib rail (or lie in the parents' bed) and verify `In Bed` stays `Off`; hold your hand over the crib center and verify `In Bed` turns `On`. If left and right are inverted by your bracket orientation, simply flip the sign of **`Bed Zone Yaw`** and mirror **`X Min` / `X Max`**.
 
+> **Open-Source 3D-Printable Mounting Kit:** Ready-to-customize, support-free OpenSCAD files for both **wall-corner brackets** (safest for all ages) and **crib-corner post clamps + round rod**, RF-clean **MR60BHA2 cradles** (bare PCB or official Seeed case), **universal camera adapters** (UniFi G3/G4/G6 Instant, Tapo C110/C120, Reolink E1 Pro, `1/4"-20`), cable clips, and a **USB wall-adapter vs. powerbank guide** live in [`hardware/3d-prints/`](../hardware/3d-prints/README.md).
+
 ## Pairing with CheckBaby
 
 In CheckBaby (**Sleep place** settings — works both with Frigate camera/audio AND in **Radar-Only** mode without camera or microphone):

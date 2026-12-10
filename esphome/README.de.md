@@ -61,6 +61,8 @@ Da das Radar entlang seiner geneigten Achse den 3D-Schrägabstand misst, enthalt
 
 **10-Sekunden-Check:** Stelle dich direkt neben das Bettgitter (oder lege dich ins Elternbett) und prüfe, dass `In Bed` auf `Aus` bleibt; halte die Hand über die Matratzenmitte und prüfe, dass `In Bed` auf `An` springt. Falls links/rechts durch die Halterung gespiegelt sind, kehre einfach das Vorzeichen von **`Bed Zone Yaw`** um und spiegle **`X Min` / `X Max`**.
 
+> **Open-Source-3D-Druck-Halterungsbausatz:** Parametrische, stützfrei druckbare OpenSCAD-Vorlagen für **Wand-Eckhalterungen** (sicherste Lösung für jedes Alter), **Bettpfosten-Eckklemmen + Rundstab**, HF-offene **MR60BHA2-Gehäuse** (nackte Platine oder offizielles Seeed-Case), **Universal-Kamera-Adapter** (UniFi G3/G4/G6 Instant, Tapo C110/C120, Reolink E1 Pro, `1/4"-20`), Kabelclips sowie eine **Netzteil-vs.-Powerbank-Anleitung** findest du unter [`hardware/3d-prints/`](../hardware/3d-prints/README.de.md).
+
 ## Mit CheckBaby koppeln
 
 In den **Schlafplatz**-Einstellungen von CheckBaby (funktioniert sowohl mit Frigate-Kamera/Ton **als auch komplett im Radar-Only-Modus** ohne Kamera und Mikrofon):
