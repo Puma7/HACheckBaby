@@ -1,5 +1,7 @@
 # CheckBaby ESPHome-Firmware für das Seeed Studio MR60BHA2
 
+[English version](README.md)
+
 > **Kein Medizinprodukt.** Diese Firmware liefert einen **Atembewegungs-Hinweis**, keine medizinische Atemüberwachung und keinen Schutz vor plötzlichem Kindstod (SIDS). Sie ist nicht klinisch an Säuglingen validiert und kann ohne Vorwarnung ausfallen. Halte dich stets an die Regeln für sicheren Babyschlaf und betreibe zusätzlich ein einfaches Babyphone als Rückfallebene.
 
 ## Warum eine eigene ESPHome-Komponente?

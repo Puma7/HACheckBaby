@@ -1,5 +1,7 @@
 # Phase 0: Checkliste für die Prüfungen am echten System
 
+[English version](phase-0-checklist.md)
+
 Diese vier Prüfungen brauchen dein laufendes Frigate, die Kamera und die Sensoren. Die Ergebnisse entscheiden über offene Punkte im [Masterplan](../MASTERPLAN.md) (Abschnitt 9). Trage sie bitte als kurze Notiz je Prüfung unter `docs/development/spikes/` ein oder schick sie formlos.
 
 Die Konfigurationsbeispiele stammen aus Dokumentation und Forenberichten und sind noch nicht an einem echten System geprüft. Wenn etwas nicht wie beschrieben funktioniert, ist genau das ein Ergebnis: bitte Fehlermeldung und Version notieren.

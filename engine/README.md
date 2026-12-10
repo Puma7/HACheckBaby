@@ -1,5 +1,7 @@
 # CheckBaby Vital Engine
 
+[Deutsche Fassung](README.de.md)
+
 A small standalone process that watches a low-resolution RTSP sub-stream (from go2rtc), looks for
 breathing-like micro-motion in a region of interest and publishes what it finds over MQTT. The
 CheckBaby Home Assistant integration consumes these messages.

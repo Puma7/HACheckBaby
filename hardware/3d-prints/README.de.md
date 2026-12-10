@@ -1,6 +1,10 @@
 # CheckBaby 3D-Druck-Eck- & Wandhalterungs-Bausatz (`hardware/3d-prints/`)
 
+[English version](README.md)
+
 > **Kein Medizinprodukt & wichtiger Kindersicherheitshinweis:** Dieser Halterungs-Bausatz befestigt einen Atembewegungs-Hinweis-Sensor (Seeed Studio MR60BHA2) sowie optional eine Kinderzimmer-Kamera. Halte dich stets an die Regeln für sicheren Babyschlaf (EN 716 / Safe Sleep): **Niemals lose Kabel, verschluckbare Kleinteile oder Lithium-Ionen-Powerbanks im oder über dem Babybett platzieren**, und von einer Bettrahmen-Klemme rechtzeitig auf eine starre Wandhalterung wechseln, bevor das Baby greifen oder sich hochziehen kann (ab ca. 5 Monaten).
+
+![CheckBaby 3D-Druck-Eck- & Wandhalterungs-Bausatz](../../docs/assets/hardware/3d-mount-kit-showcase.png)
 
 Dieser Ordner enthält ein **vollständig quelloffenes, parametrisches OpenSCAD-Halterungssystem**, damit Eltern weltweit auf jedem kleinen 3D-Drucker (≥ 180 × 180 mm Druckbett, **ohne Stützstrukturen / 0 Supports**) eine vibrationsfreie, 60-GHz-taugliche Eck- oder Wandhalterung für jedes Gitterbett oder Beistellbett drucken können.
 

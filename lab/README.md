@@ -1,124 +1,102 @@
-# CheckBaby-Labor
+# CheckBaby Lab
 
-Ein echtes Home Assistant, in dem CheckBaby ohne Kamera, Handy und Radar ausprobiert werden kann.
-Gedacht für zwei Dinge: Fehler finden, bevor Hardware da ist, und Verhalten ansehen, statt es nur zu lesen.
+[Deutsche Fassung](README.de.md)
 
-## Was echt ist und was simuliert
+A real Home Assistant instance where CheckBaby can be tried and tested without a camera, phone, or radar hardware. Built for two goals: finding bugs before real hardware arrives, and watching CheckBaby's real-time behavior instead of only reading code.
 
-| Echt | Simuliert |
+## What Is Real and What Is Simulated
+
+| Real | Simulated |
 |---|---|
-| Home Assistant (aktuelle Version), ohne Mocks | Frigate: `frigate_sim.py` veröffentlicht die MQTT-Nachrichten, die Frigate laut Doku sendet |
-| Die Integration aus diesem Checkout, unverändert | Handys: Benachrichtigungsdienste, die jede Nachricht aufzeichnen |
-| Mosquitto als MQTT-Broker und die MQTT-Integration | Sensoren: Radar, Raumklima, Tür, Präsenz, Rauch, Internet |
-| Einrichtung über dieselbe HTTP-Schnittstelle wie die Oberfläche | Kamera: eine Zeichnung statt eines Bildes |
-| Home Assistants `ai_task` samt Auflösen des Kamerabilds | Das KI-Modell: antwortet nach Drehbuch |
-| Die Vital-Engine als eigener Prozess | Ihr Videobild: das eingebaute Testmuster |
-| Echtzeit: eine Minute dauert eine Minute | |
+| Home Assistant (latest release), with no mocks | Frigate: `frigate_sim.py` publishes the MQTT messages Frigate documents |
+| The unmodified integration from this checkout | Phones: notify services that record every push message |
+| Mosquitto as the MQTT broker + the MQTT integration | Sensors: radar, room climate, door, bed presence, smoke, internet |
+| Setup through the same HTTP API the frontend uses | Camera: a simple drawing instead of real footage |
+| Home Assistant's `ai_task` including camera image resolution | AI model: replies from a scripted test scenario |
+| The real Vital Engine (`engine/`) as its own process | Engine video input: the built-in synthetic test pattern |
+| Real time: one minute actually takes one minute | |
 
-**Was das Labor deshalb nicht beweist:** dass ein echtes Frigate genau diese Themen und Werte sendet, dass
-eine Push-Nachricht auf einem echten Handy ankommt und trotz „Nicht stören" ertönt, dass ein echtes KI-Modell
-ein Kamerabild richtig beurteilt, und dass Radar oder Vital-Engine bei einem Kind brauchbare Werte liefern.
-Dafür gibt es die [Checkliste für das echte System](../docs/development/phase-0-checkliste.md).
+**What the lab therefore does not prove:** that a real Frigate instance publishes these exact topics and payloads, that a push reaches a real phone and breaks through Do Not Disturb, that a real AI provider judges real nursery imagery well, or that a radar or the vital engine produces useful breathing-movement hints on a real infant. See the [Phase 0 real-hardware checklist](../docs/development/phase-0-checklist.md) for those checks.
 
-## Voraussetzungen
+## Prerequisites
 
-- Python 3.14 (das verlangt das aktuelle Home Assistant)
-- Mosquitto: unter Debian/Ubuntu `apt-get install mosquitto`
-- Einmalig die Umgebung anlegen:
+- Python 3.14 (required by current Home Assistant)
+- Mosquitto: on Debian/Ubuntu `sudo apt-get install mosquitto`
+- One-time virtual environment setup:
 
 ```bash
 uv venv --python 3.14 .venv-lab
-```
-
-```bash
 uv pip install --python .venv-lab/bin/python -r lab/requirements.txt
 ```
 
-Beim ersten Start lädt Home Assistant die Pakete der benutzten Integrationen selbst nach.
+On first start, Home Assistant downloads any packages needed by the integrations it loads (`mqtt`, `conversation`, etc.).
 
-## Abnahmelauf ohne Oberfläche
+## Headless Acceptance Run
 
 ```bash
 .venv-lab/bin/python lab/check_lab.py
 ```
 
-Dauert etwa neun Minuten, weil die Abläufe in Echtzeit durchlaufen werden (ein lokaler Alarm kommt nach einer
-Minute, also wartet der Lauf eine Minute). Am Ende steht, wie viele Prüfungen bestanden wurden; das Ergebnis
-liegt auch in `lab/reports/latest.json`. Jeder Lauf beginnt in einem leeren, temporären Home Assistant.
+Takes about nine minutes because alert timings run in real time (for example, the local alarm waits one real minute). At the end it prints how many checks passed and writes the report to `lab/reports/latest.json`. Every run starts from a fresh, temporary Home Assistant instance.
 
-| Szenario | Was geprüft wird |
+| Scenario | What is verified |
 |---|---|
-| Einrichtung | Alle Dialoge über die Frontend-Schnittstelle: Kind, Schlafplatz, Ziele als Ankreuzfelder mit Namen, Zweckbestimmung, Optionen, zweiter Schlafplatz |
-| Grundzustand | Ton kommt über MQTT an, Zustand „schläft", keine Meldung bei Ruhe |
-| Nachrichtenflut | 40 MQTT-Nachrichten pro Sekunde bremsen nichts |
-| Weinen | Warnung an das Handy im Dienst, Bild abrufbar, Ton-Weiterleitung, lokaler Alarm nach einer Minute, kritisch an alle, Wiederholung, „Gesehen", Ende nach Ruhe |
-| Frigate-Ausfall | Frigate offline, Kamera ohne Ton, jeweils Meldung und Erholung |
-| Broker-Neustart | MQTT-Störung wird gemeldet, nach dem Neustart läuft alles von selbst weiter |
-| KI-Bewertung | Echter `ai_task`-Aufruf mit Kamerabild, Warnung, zweiter Blick, kritisch, Entwarnung, Fehler, Privatmodus |
-| Atembewegung | Herausheben löst nichts aus, Stillstand nach gesehener Atmung wird kritisch, Radar ohne Wert ist eine Störung |
-| Vital-Engine | Echter Engine-Prozess meldet das Testmuster, Absturz wird gemeldet |
-| Rauch und Internet | Rauch trotz ausgeschalteter Überwachung, lokaler Alarm sofort ohne Internet |
-| Berichte | Schnell-Check, KI-Check und Testalarm zeigen ihr Ergebnis in den Benachrichtigungen von Home Assistant; Zustellbericht; nicht erreichbarer lokaler Alarm; Nachtbericht, Herzschlag, Diagnose ohne Namen des Kindes |
-| Neustart | Zustand auf der Platte, Einstellungen und Schlafprotokoll nach dem Neustart, keine falsche Störungswarnung beim Hochfahren |
+| Setup | Every dialog through the frontend HTTP API: child, sleep place, targets as readable checkboxes, disclaimer, options, second sleep place sub-entry |
+| Baseline | Audio arrives over MQTT, state settles to `asleep`, calm child triggers no alerts |
+| Message flood | 40 MQTT messages/second do not stall or lag processing |
+| Crying chain | Warning to the parent on duty, snapshot accessible, audio relay, local alarm after 1 minute, critical escalation to everyone, repeats, "Seen" acknowledge, clears after quiet |
+| Frigate outage | Frigate offline, camera without audio — alert raised and recovered |
+| Broker restart | MQTT problem reported; recovers automatically after Mosquitto restarts |
+| AI assessment | Real `ai_task` call with camera image, warning, confirming second look, critical, clear, error handling, privacy mode |
+| Breathing movement | Lifting the child out does not alert, stillness after seen breathing becomes critical, missing radar reading reports a problem |
+| Vital Engine | Real engine process reports the synthetic test pattern; process crash is reported |
+| Smoke & internet | Smoke alerts even with monitoring off; local alarm fires immediately without internet |
+| Reports & diagnostics | Quick check, AI check, and test alert post to Home Assistant notifications; delivery report; unreachable local alarm; night report, dead-man heartbeat, diagnostics without child's name |
+| Restart | State persisted on disk, settings & sleep log survive restart, no false failure warnings during startup |
 
-Mit `--long` wartet der Lauf vor dem Neustart zusätzlich zwei Minuten und prüft die Meldung „war unterbrochen".
-Mit `--only crying_chain ai_assessment` laufen nach Einrichtung und Grundzustand nur die genannten Szenarien.
-`reports_and_diagnostics` setzt die vorherigen Szenarien voraus (Schlafzeit, Herzschlag) und schlägt allein gestartet fehl.
+Use `--long` to also wait two minutes across a simulated outage and verify the "monitoring was interrupted" alert.
+Use `--only crying_chain ai_assessment` to run only selected scenarios after setup and baseline. (`reports_and_diagnostics` depends on earlier scenarios such as sleep time and heartbeat and will fail if run alone.)
 
-## Labor zum Anfassen
+## Interactive Lab (Hands-On UI)
 
 ```bash
 .venv-lab/bin/python lab/run_lab.py
 ```
 
-Öffnet Home Assistant auf <http://127.0.0.1:8123>. Beim ersten Start legst du dort einen Benutzer an. Das Kind
-„Baby" ist schon eingerichtet, das Dashboard „CheckBaby" steht in der Seitenleiste. Im Terminal läuft eine
-Konsole, mit der du Ereignisse auslöst:
+Opens Home Assistant at `http://127.0.0.1:8123`. On first start, create a local user in the onboarding dialog. The child **"Baby"** is already set up and the **"CheckBaby"** dashboard appears in the sidebar. In your terminal, an interactive console lets you trigger events live:
 
 ```text
-lab> monitor on        der Schalter „Monitoring"
-lab> cry on            Frigate hört Weinen
-lab> tap seen          ein Elternteil tippt „Gesehen"
-lab> breath 0          das Radar sieht keine Atembewegung mehr
-lab> door open         jemand kommt ins Zimmer
-lab> ai risky          die KI meldet beim nächsten Blick ein Risiko
-lab> offline           Frigate fällt aus
-lab> pushes            was die simulierten Handys bekommen haben
-lab> status            was CheckBaby gerade sieht
+lab> monitor on        turn on the "Monitoring" switch
+lab> cry on            Frigate hears crying
+lab> tap seen          a parent taps "Seen" on the push notification
+lab> breath 0          radar reports no breathing movement
+lab> door open         someone enters the nursery
+lab> ai risky          AI reports an airway risk on the next check
+lab> offline           Frigate goes offline
+lab> pushes            show notifications received by the simulated phones
+lab> status            show what CheckBaby currently sees
 ```
 
-Zuerst die Überwachung einschalten (`monitor on` oder der Schalter „Monitoring" in der Oberfläche), sonst meldet
-CheckBaby nur Rauch und Testalarme. Der Stand liegt
-in `lab/runtime` und bleibt zwischen den Starts erhalten; den Ordner löschen heißt neu anfangen.
+Turn monitoring on first (`monitor on` or the **Monitoring** switch in the UI); otherwise CheckBaby only forwards smoke and test alerts. State lives in `lab/runtime` and persists across restarts — delete that folder to start clean.
 
-`frigate_sim.py` lässt sich auch allein gegen einen beliebigen Broker starten, zum Beispiel um ein echtes
-Home Assistant ohne Frigate zu füttern.
+`frigate_sim.py` can also run standalone against any MQTT broker, for example to feed a real Home Assistant without Frigate.
 
-## Aufbau
+## Layout
 
-- `labkit.py`: Broker, Start von Home Assistant, HTTP-Zugriff
-- `frigate_sim.py`: der Frigate-Ersatz
-- `custom_components/checkbaby_lab/`: die simulierten Geräte. Diese Integration gehört nur ins Labor.
-- `check_lab.py`: der Abnahmelauf
-- `run_lab.py`: das Labor zum Anfassen
+- `labkit.py`: Mosquitto broker management, real Home Assistant boot, frontend HTTP client
+- `frigate_sim.py`: standalone Frigate MQTT stand-in
+- `custom_components/checkbaby_lab/`: simulated devices (phones, sensors, drawn camera, scripted AI) — lab-only, never ships
+- `check_lab.py`: headless real-time acceptance suite
+- `run_lab.py`: interactive Home Assistant + terminal console
 
-## Was das Labor schon gefunden hat
+## Real Bugs the Lab Already Caught
 
-Fehler, die erst im echten Home Assistant sichtbar wurden und behoben sind:
+Issues that only showed up inside a real Home Assistant and have since been fixed:
 
-- Nach jedem Start stand der Zustand 20 Sekunden lang auf „betreut", weil eine geschlossen gemeldete Tür wie
-  eine gerade geschlossene aussah.
-- Ein Radar ohne Messwert führte zu einer Störungswarnung, die kritisch wurde, obwohl der
-  Atembewegungs-Alarm ausgeschaltet war.
-- Der Schritt von Warnung zu kritisch startete die Minute bis zum lokalen Alarm neu.
-- Bei kurzer Warnzeit meldete die Nachricht „weint", während der Zustand noch „schläft" zeigte.
-- Direkt nach einem Neustart galten Handys und Geräte anderer Integrationen als fehlend, solange diese noch
-  luden, und lösten bei eingeschalteter Überwachung eine Störungswarnung aus.
+- After every restart, the child state showed "Attended" for 20 seconds because an initial "door closed" state looked like a door that had just closed.
+- A radar without a reading caused a monitoring problem that escalated to critical even when the breathing-movement alert was switched off.
+- Escalating from warning to critical reset the one-minute timer before the local alarm turned on.
+- With short warning delays, the notification text said "crying" while the child state still showed "asleep".
+- Right after a restart, phones and devices from other integrations counted as missing while they were still loading, triggering a false monitoring problem.
 
-In der echten Oberfläche (Labor zum Anfassen, mit einem Browser bedient) nachgestellt wurde außerdem ein Fehler
-aus dem ersten Praxistest: Im alten Auswahlfeld für Handys ging verloren, was getippt statt aus der Liste
-gewählt wurde. Seitdem sind es Ankreuzfelder.
-
-Und eine Falle im Labor selbst, die auch andere Labore trifft: Home Assistant ab 2026.11 behandelt einen
-`http:`-Block aus YAML als Probelauf und startet sich fünf Minuten nach dem Start neu, wenn er nicht
-bestätigt wird. `labkit.py` bestätigt ihn deshalb direkt nach dem Start.
+The interactive lab also reproduced a bug from the first real installation: typing a phone name in the old search box failed to save it, which is why phones are now selected via checkboxes.

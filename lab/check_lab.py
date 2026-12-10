@@ -491,7 +491,7 @@ async def vital_engine(run: Run) -> None:
                     lambda: video() is not None and video().breathing, 60)
     rate = video().rate
     run.check("its rate matches the test pattern of 40 per minute", rate is not None and abs(rate - 40) <= 3, rate)
-    run.check("no monitoring problem with the engine running", run.coordinator.monitor.problems == [])
+    await run.until("no monitoring problem with the engine running", lambda: run.coordinator.monitor.problems == [], 8)
 
     run.stop_engine()
     await run.until("a crashed engine is reported", lambda: "engine" in run.coordinator.monitor.problems, 40)

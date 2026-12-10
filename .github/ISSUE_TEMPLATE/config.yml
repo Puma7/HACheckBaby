@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation (English)
+    url: https://github.com/Puma7/HACheckBaby/blob/claude/zealous-carson-fz0tmx/docs/en/README.md
+    about: Setup, Frigate, radar, AI assessment, hardware, and troubleshooting guides.
+  - name: Dokumentation (Deutsch)
+    url: https://github.com/Puma7/HACheckBaby/blob/claude/zealous-carson-fz0tmx/docs/de/README.md
+    about: Einrichtung, Frigate, Radar, KI-Bewertung, Hardware und Fehlersuche auf Deutsch.

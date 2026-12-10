@@ -1,5 +1,7 @@
 # CheckBaby Rust-DSP & Diagnose-Workspace (`firmware-rs/`)
 
+[English version](README.md)
+
 > **Kein Medizinprodukt.** Dieser Code liefert einen **Atembewegungs-Hinweis**, keine medizinische Atemüberwachung und keinen Schutz vor plötzlichem Kindstod (SIDS). Er ist nicht klinisch an Säuglingen validiert und kann ohne Vorwarnung ausfallen. Halte dich stets an die Regeln für sicheren Babyschlaf und betreibe zusätzlich ein einfaches Babyphone als Rückfallebene.
 
 Dieser Workspace ist die **parallele Rust-Implementierung** des Seeed-Studio-MR60BHA2-UART-Parsers, des 2D-Bettzonen-Filters und der phasenbasierten Goertzel-DSP, die als C++-ESPHome-Komponente unter [`esphome/components/checkbaby_mr60bha2/`](../esphome/components/checkbaby_mr60bha2/) läuft.
