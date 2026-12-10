@@ -247,6 +247,8 @@ pub struct Mr60bha2Processor {
     alt_pos_valid_target: bool,
     alt_pos_in_bed: bool,
     alt_pos_dist_cm: f32,
+    alt_pos_x_cm: f32,
+    alt_pos_y_cm: f32,
 
     // Binary human presence (0x0F09)
     has_human_exist: bool,
@@ -328,6 +330,8 @@ impl Mr60bha2Processor {
             alt_pos_valid_target: false,
             alt_pos_in_bed: false,
             alt_pos_dist_cm: 0.0,
+            alt_pos_x_cm: 0.0,
+            alt_pos_y_cm: 0.0,
             has_human_exist: false,
             last_human_exist_s: 0.0,
             raw_human_exist: false,
@@ -383,21 +387,22 @@ impl Mr60bha2Processor {
         self.cfg.bed_distance_max_cm = max_cm;
     }
 
-    /// Feed one UART byte at monotonic timestamp `now_s` (seconds).
-    /// Returns `Some(frame_type)` of the last valid complete frame parsed during this byte.
-    pub fn feed(&mut self, byte: u8, now_s: f64) -> Option<u16> {
+    /// Feed one UART byte at monotonic timestamp `now_s` (seconds), invoking `on_frame`
+    /// for EVERY complete checksum-valid frame parsed (including multiple frames recovered
+    /// during resynchronization). Returns the number of frames parsed.
+    pub fn feed_with<F: FnMut(u16)>(&mut self, byte: u8, now_s: f64, mut on_frame: F) -> usize {
         if !now_s.is_finite() {
-            return None;
+            return 0;
         }
         if self.rx_len == 0 {
             if byte != FRAME_SOF {
-                return None;
+                return 0;
             }
             self.rx_buf[0] = byte;
             self.rx_len = 1;
             self.header_valid = false;
             self.expected_payload_len = 0;
-            return None;
+            return 0;
         }
 
         if self.rx_len >= MAX_FRAME_LEN {
@@ -406,17 +411,17 @@ impl Mr60bha2Processor {
             self.shift_to_next_sof(1);
             if self.rx_len == 0 {
                 if byte != FRAME_SOF {
-                    return None;
+                    return 0;
                 }
                 self.rx_buf[0] = byte;
                 self.rx_len = 1;
-                return None;
+                return 0;
             }
         }
         self.rx_buf[self.rx_len] = byte;
         self.rx_len += 1;
 
-        let mut last_parsed: Option<u16> = None;
+        let mut parsed = 0usize;
         while self.rx_len >= 8 {
             if !self.header_valid {
                 let payload_len = read_u16_be(&self.rx_buf[3..5]);
@@ -460,9 +465,18 @@ impl Mr60bha2Processor {
                 self.rx_len = 0;
             }
             self.process_frame(frame_type, &payload[..payload_len], now_s);
-            last_parsed = Some(frame_type);
+            on_frame(frame_type);
+            parsed += 1;
         }
-        last_parsed
+        parsed
+    }
+
+    /// Feed one UART byte at monotonic timestamp `now_s` (seconds).
+    /// Returns `Some(frame_type)` of the last valid complete frame parsed during this byte.
+    pub fn feed(&mut self, byte: u8, now_s: f64) -> Option<u16> {
+        let mut last = None;
+        self.feed_with(byte, now_s, |ft| last = Some(ft));
+        last
     }
 
     /// Evaluate current vital status, presence, and rates at `now_s`.
@@ -747,12 +761,20 @@ impl Mr60bha2Processor {
                 if !x_m.is_finite() || !y_m.is_finite() {
                     return;
                 }
+                let prev_has_alt = self.has_alt_pos;
+                let prev_valid = self.alt_pos_valid_target;
+                let prev_in_bed = self.alt_pos_in_bed;
+                let prev_s = self.last_alt_pos_s;
+                let prev_x_cm = self.alt_pos_x_cm;
+                let prev_y_cm = self.alt_pos_y_cm;
                 self.has_alt_pos = true;
                 self.last_alt_pos_s = now_s;
                 if x_m == 0.0 && y_m == 0.0 {
                     self.alt_pos_valid_target = false;
                     self.alt_pos_in_bed = false;
                     self.alt_pos_dist_cm = 0.0;
+                    self.alt_pos_x_cm = 0.0;
+                    self.alt_pos_y_cm = 0.0;
                 } else {
                     let x_cm = x_m * 100.0;
                     let y_cm = y_m * 100.0;
@@ -773,6 +795,25 @@ impl Mr60bha2Processor {
                             dist_cm >= self.cfg.bed_distance_min_cm
                                 && dist_cm <= self.cfg.bed_distance_max_cm
                         };
+                    if self.alt_pos_valid_target {
+                        let dt = now_s - prev_s;
+                        if prev_has_alt
+                            && prev_valid
+                            && (0.0..=2.0).contains(&dt)
+                            && (self.alt_pos_in_bed || prev_in_bed)
+                        {
+                            let dx = x_cm - prev_x_cm;
+                            let dy = y_cm - prev_y_cm;
+                            if libm::sqrtf(dx * dx + dy * dy) > 12.0 {
+                                self.mark_gross_motion(now_s);
+                            }
+                        }
+                        self.alt_pos_x_cm = x_cm;
+                        self.alt_pos_y_cm = y_cm;
+                    } else {
+                        self.alt_pos_x_cm = 0.0;
+                        self.alt_pos_y_cm = 0.0;
+                    }
                 }
             }
             FRAME_STATUS_CODE => {

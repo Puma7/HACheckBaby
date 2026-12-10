@@ -24,8 +24,8 @@ This workspace is the **parallel Rust implementation** of the Seeed Studio MR60B
 
 Measured with `rustc` release build (`--target riscv32imac-unknown-none-elf`) and `readelf -S`:
 
-- **Code + read-only data (`.text` + `.rodata`, excluding `libm`):** `11,904 B` + `371 B` = **`12.0 KiB`** (`.data = 0 B`, `.bss = 0 B`).
-- **State RAM (`size_of::<Mr60bha2Processor>()`):** **`6,952 B`** (align 8) vs. **`7,024 B`** (align 8) in the C++ counterpart (`Mr60bha2Processor`) — zero dynamic heap allocations.
+- **Code + read-only data (`.text` + `.rodata`, excluding `libm`):** `11,972 B` + `551 B` = **`12.2 KiB`** (`.data = 0 B`, `.bss = 0 B`).
+- **State RAM (`size_of::<Mr60bha2Processor>()`):** **`6,960 B`** (align 8) vs. **`7,032 B`** (align 8) in the C++ counterpart (`Mr60bha2Processor`) — zero dynamic heap allocations.
 
 ## Running Tests, Cross-Compile & Conformance Diff
 
@@ -65,9 +65,10 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 
 ## Replaying a Real MR60BHA2 UART Capture
 
-You can capture raw binary bytes or timestamped hex lines (`<seconds> <hex>`) from the MR60BHA2 UART (`115200 8N1`) and inspect the detected radar firmware (`0xFFFF`), `0x0A13` phase arrival rate (`phase_hz`), frame-type histogram, checksum errors, and vital status transitions:
+You can capture raw binary bytes, plain hex (including space-separated bytes), or timestamped hex lines (`<seconds> <hex>`) from the MR60BHA2 UART (`115200 8N1`) and inspect the detected radar firmware (`0xFFFF`), `0x0A13` phase arrival rate (`phase_hz`), frame-type histogram, checksum errors, and vital status transitions:
 
 ```bash
 cargo run --manifest-path firmware-rs/Cargo.toml -p mr60bha2-cli -- \
-  replay capture.hex --profile adult --eval-s 2.0
+  replay capture.hex --profile adult --format auto --eval-s 2.0
 ```
+

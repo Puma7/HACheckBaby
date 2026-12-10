@@ -227,5 +227,38 @@ mod tests {
         let out_nan = proc2.evaluate(f64::NAN);
         assert_eq!(out_nan.status, VitalStatus::Unusable);
         assert!(!out_nan.in_bed_valid);
+
+        // Large 0x0A17 jump (>12 cm) triggers gross_motion and clears breathing evidence.
+        let mut proc3 = Mr60bha2Processor::default();
+        let mut alt1 = Vec::with_capacity(8);
+        alt1.extend_from_slice(&0.0f32.to_le_bytes());
+        alt1.extend_from_slice(&0.65f32.to_le_bytes());
+        feed_frame(&mut proc3, &make_frame(FRAME_ALT_POSITION, &alt1), 1.0);
+        feed_frame(&mut proc3, &breath_frame(34.0), 1.0);
+        assert_eq!(proc3.evaluate(1.5).status, VitalStatus::Periodic);
+
+        let mut alt2 = Vec::with_capacity(8);
+        alt2.extend_from_slice(&0.0f32.to_le_bytes());
+        alt2.extend_from_slice(&0.95f32.to_le_bytes());
+        feed_frame(&mut proc3, &make_frame(FRAME_ALT_POSITION, &alt2), 2.0);
+        feed_frame(&mut proc3, &breath_frame(0.0), 2.0);
+        assert_eq!(proc3.evaluate(2.5).status, VitalStatus::GrossMotion);
+
+        feed_frame(&mut proc3, &make_frame(FRAME_ALT_POSITION, &alt2), 7.0);
+        feed_frame(&mut proc3, &breath_frame(0.0), 7.0);
+        assert_eq!(proc3.evaluate(7.5).status, VitalStatus::Unusable);
+
+        // feed_with reports EVERY recovered frame when resync recovers 2 frames in a single call.
+        let mut proc4 = Mr60bha2Processor::default();
+        let mut fake25 = std::vec![FRAME_SOF, 0x00, 0x01, 0x00, 25, 0x0A, 0x14];
+        fake25.push(calc_checksum(&fake25));
+        let mut multi = fake25;
+        multi.extend(&fw);
+        multi.extend(&br);
+        let mut seen = Vec::new();
+        for &b in &multi {
+            proc4.feed_with(b, 1.0, |ft| seen.push(ft));
+        }
+        assert_eq!(seen, std::vec![FRAME_FIRMWARE, FRAME_BREATH_RATE]);
     }
 }

@@ -95,3 +95,24 @@ BREATH 1.0 34.0
 DIST 1.0 1 0.70
 EVAL 1.5
 
+SCENARIO alt_position_gross_motion_clears_breathing_evidence
+ALT 1.0 0.0 0.65
+BREATH 1.0 34.0
+EVAL 1.5
+# 30 cm jump on 0x0A17 -> gross_motion & clears pre-movement breathing evidence
+ALT 2.0 0.0 0.95
+BREATH 2.0 0.0
+EVAL 2.5
+# After gross_motion_hold_s elapses, 0.0 breath must report unusable (never no_motion)
+ALT 7.0 0.0 0.95
+BREATH 7.0 0.0
+EVAL 7.5
+# Fresh post-motion breathing re-arms periodic, then 0.0 reports no_motion
+ALT 9.0 0.0 0.95
+BREATH 9.0 34.0
+EVAL 9.5
+ALT 11.0 0.0 0.95
+BREATH 11.0 0.0
+EVAL 11.5
+
+

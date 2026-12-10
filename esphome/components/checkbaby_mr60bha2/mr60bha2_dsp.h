@@ -560,12 +560,20 @@ class Mr60bha2Processor {
         const float x_m = read_f32_le(data);
         const float y_m = read_f32_le(data + 4);
         if (!std::isfinite(x_m) || !std::isfinite(y_m)) return;
+        const bool prev_has_alt = has_alt_pos_;
+        const bool prev_valid = alt_pos_valid_target_;
+        const bool prev_in_bed = alt_pos_in_bed_;
+        const double prev_s = last_alt_pos_s_;
+        const float prev_x_cm = alt_pos_x_cm_;
+        const float prev_y_cm = alt_pos_y_cm_;
         has_alt_pos_ = true;
         last_alt_pos_s_ = now_s;
         if (x_m == 0.0f && y_m == 0.0f) {
           alt_pos_valid_target_ = false;
           alt_pos_in_bed_ = false;
           alt_pos_dist_cm_ = 0.0f;
+          alt_pos_x_cm_ = 0.0f;
+          alt_pos_y_cm_ = 0.0f;
         } else {
           const float x_cm = x_m * 100.0f;
           const float y_cm = y_m * 100.0f;
@@ -577,6 +585,21 @@ class Mr60bha2Processor {
                                  ? (x_cm >= cfg_.bed_x_min_cm && x_cm <= cfg_.bed_x_max_cm &&
                                     y_cm >= cfg_.bed_y_min_cm && y_cm <= cfg_.bed_y_max_cm)
                                  : (dist_cm >= cfg_.bed_distance_min_cm && dist_cm <= cfg_.bed_distance_max_cm));
+          if (alt_pos_valid_target_) {
+            const double dt = now_s - prev_s;
+            if (prev_has_alt && prev_valid && dt >= 0.0 && dt <= 2.0 && (alt_pos_in_bed_ || prev_in_bed)) {
+              const float dx = x_cm - prev_x_cm;
+              const float dy = y_cm - prev_y_cm;
+              if (std::sqrt(dx * dx + dy * dy) > 12.0f) {
+                mark_gross_motion_(now_s);
+              }
+            }
+            alt_pos_x_cm_ = x_cm;
+            alt_pos_y_cm_ = y_cm;
+          } else {
+            alt_pos_x_cm_ = 0.0f;
+            alt_pos_y_cm_ = 0.0f;
+          }
         }
         break;
       }
@@ -1125,6 +1148,8 @@ class Mr60bha2Processor {
   bool alt_pos_valid_target_ = false;
   bool alt_pos_in_bed_ = false;
   float alt_pos_dist_cm_ = 0.0f;
+  float alt_pos_x_cm_ = 0.0f;
+  float alt_pos_y_cm_ = 0.0f;
 
   // Binary human presence (0x0F09)
   bool has_human_exist_ = false;

@@ -24,8 +24,8 @@ Dieser Workspace ist die **parallele Rust-Implementierung** des Seeed-Studio-MR6
 
 Gemessen per `rustc`-Release-Build (`--target riscv32imac-unknown-none-elf`) und `readelf -S`:
 
-- **Code + Konstanten (`.text` + `.rodata`, ohne `libm`):** `11.904 B` + `371 B` = **`12,0 KiB`** (`.data = 0 B`, `.bss = 0 B`).
-- **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`6.952 B`** (Alignment 8) gegenüber **`7.024 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`) — ohne dynamische Heap-Allokation.
+- **Code + Konstanten (`.text` + `.rodata`, ohne `libm`):** `11.972 B` + `551 B` = **`12,2 KiB`** (`.data = 0 B`, `.bss = 0 B`).
+- **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`6.960 B`** (Alignment 8) gegenüber **`7.032 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`) — ohne dynamische Heap-Allokation.
 
 ## Tests, Cross-Compile & Konformitäts-Diff ausführen
 
@@ -65,9 +65,10 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 
 ## Echten MR60BHA2-UART-Mitschnitt auswerten
 
-Rohe Binärdaten oder zeitgestempelte Hex-Zeilen (`<Sekunden> <Hex>`) vom MR60BHA2-UART (`115200 8N1`) lassen sich direkt am Rechner auf Radar-Firmware (`0xFFFF`), `0x0A13`-Phasenrate (`phase_hz`), Frame-Verteilung, Prüfsummenfehler und Vitalstatus-Übergänge untersuchen:
+Rohe Binärdaten, reines Hex (auch mit Leerzeichen pro Byte) oder zeitgestempelte Hex-Zeilen (`<Sekunden> <Hex>`) vom MR60BHA2-UART (`115200 8N1`) lassen sich direkt am Rechner auf Radar-Firmware (`0xFFFF`), `0x0A13`-Phasenrate (`phase_hz`), Frame-Verteilung, Prüfsummenfehler und Vitalstatus-Übergänge untersuchen:
 
 ```bash
 cargo run --manifest-path firmware-rs/Cargo.toml -p mr60bha2-cli -- \
-  replay capture.hex --profile adult --eval-s 2.0
+  replay capture.hex --profile adult --format auto --eval-s 2.0
 ```
+

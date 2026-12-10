@@ -715,6 +715,34 @@ void test_false_positive_header_recovers_embedded_and_trailing_frames_and_edge_g
     CHECK(out.status == VitalStatus::UNUSABLE);
     CHECK(!out.in_bed_valid);
   }
+
+  // 3) Large 0x0A17 alternate-position movement (>12 cm in <=2 s) must trigger gross_motion and
+  //    clear pre-movement breathing evidence so subsequent 0.0 breath never triggers false no_motion.
+  {
+    Mr60bha2Processor proc;
+    std::vector<uint8_t> alt1;
+    append_f32_le(alt1, 0.0f);
+    append_f32_le(alt1, 0.65f);
+    feed_frame(proc, make_frame(FRAME_ALT_POSITION, alt1), 1.0);
+    feed_frame(proc, breath_frame(34.0f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.status == VitalStatus::PERIODIC);
+
+    std::vector<uint8_t> alt2;
+    append_f32_le(alt2, 0.0f);
+    append_f32_le(alt2, 0.95f);  // +30 cm jump
+    feed_frame(proc, make_frame(FRAME_ALT_POSITION, alt2), 2.0);
+    feed_frame(proc, breath_frame(0.0f), 2.0);
+    out = proc.evaluate(2.5);
+    CHECK(out.status == VitalStatus::GROSS_MOTION);
+    CHECK(out.motion);
+
+    // After motion hold expires, 0.0 breath must stay UNUSABLE until fresh breathing is seen.
+    feed_frame(proc, make_frame(FRAME_ALT_POSITION, alt2), 7.0);
+    feed_frame(proc, breath_frame(0.0f), 7.0);
+    out = proc.evaluate(7.5);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
 }
 
 }  // namespace
