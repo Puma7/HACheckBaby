@@ -743,6 +743,47 @@ async def test_priority_ai_bypasses_exhausted_budget_and_includes_context(
     assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
 
 
+async def test_shadow_no_breathing_does_not_send_ai_followup_push(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    pushes: Pushes,
+) -> None:
+    from custom_components.checkbaby.const import (  # noqa: PLC0415
+        CONF_CAMERA_ENTITY,
+        CONF_FRIGATE_CAMERA,
+        CONF_VITAL_STATUS_ENTITY,
+    )
+
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: "nursery",
+            CONF_CAMERA_ENTITY: "camera.nursery",
+            CONF_VITAL_STATUS_ENTITY: "sensor.shadow_radar_status",
+        },
+        options={
+            CONF_NOTIFY_SERVICES: [PARENT_A, PARENT_B],
+            CONF_AI_ENTITIES: ["ai_task.cloud"],
+            CONF_AI_CONSENT: True,
+        },
+    )
+    hass.states.async_set("sensor.shadow_radar_status", "periodic")
+    ai = FakeAI(hass)
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "ai_assessment_enabled")
+    # breathing_alert stays OFF (default shadow / record-only mode).
+
+    await _sound(hass, freezer, 15)
+    hass.states.async_set("sensor.shadow_radar_status", "no_motion")
+    await _sound(hass, freezer, 25)
+
+    assert len(ai.calls) == 1
+    assert "no_breathing_ai" not in notices(hass)
+    assert not any(msg["data"].get("tag", "").endswith("_no_breathing_ai") for msg in _real(pushes[PARENT_A]))
+    assert not any(msg["data"].get("tag", "").endswith("_no_breathing_ai") for msg in _real(pushes[PARENT_B]))
+
+
+
 
 async def test_shutdown_saves_first_and_handles_notification_timeout(
     hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch

@@ -31,6 +31,7 @@ from .const import (
     CONF_PERSON_IS_CAREGIVER,
     CONF_PRESENCE_ENTITY,
     CONF_TEMPERATURE_ENTITY,
+    CONF_VITAL_HEARTBEAT_ENTITY,
     CONF_VITAL_STATUS_ENTITY,
     DEFAULT_BED_DISTANCE_MAX,
     DEFAULT_BED_DISTANCE_MIN,
@@ -77,6 +78,7 @@ class SleepPlace:
     breath_rate_entity: str | None = None
     heart_rate_entity: str | None = None
     vital_status_entity: str | None = None
+    vital_heartbeat_entity: str | None = None
     engine_id: str | None = None
     audio_url: str | None = None
     cry_entity: str | None = None
@@ -106,6 +108,7 @@ class SleepPlace:
             breath_rate_entity=_text(data, CONF_BREATH_RATE_ENTITY),
             heart_rate_entity=_text(data, CONF_HEART_RATE_ENTITY),
             vital_status_entity=_text(data, CONF_VITAL_STATUS_ENTITY),
+            vital_heartbeat_entity=_text(data, CONF_VITAL_HEARTBEAT_ENTITY),
             engine_id=_text(data, CONF_ENGINE_ID),
             audio_url=_text(data, CONF_AUDIO_URL),
             cry_entity=_text(data, CONF_CRY_ENTITY),

@@ -308,6 +308,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._mqtt_subscribed = False
         place = self.active_place
         self.monitor.expected_vitals = set()
+        self.monitor.crying_expected = False
         if place is None:
             # Nothing is being monitored, and the state must say so.
             watchdog.expect(SOURCE_PLACE, core=True)
@@ -333,6 +334,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             )
         has_audio = bool(place.frigate_camera or place.cry_entity or place.level_entity)
         has_radar = bool(place.breath_rate_entity or place.vital_status_entity)
+        self.monitor.crying_expected = bool(place.frigate_camera or place.cry_entity)
         if place.camera_entity:
             watchdog.expect(SOURCE_CAMERA, minor=True)
         if place.door_entity:
@@ -502,14 +504,31 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             return None
         return state.state == STATE_ON
 
-    def _fresh_text(self, entity_id: str | None, *, max_age_s: float) -> str | None:
-        """Lowercased text state of an entity, None if unavailable, unknown or stale."""
-        state = self.hass.states.get(entity_id) if entity_id else None
+    def _vital_status(self, place: SleepPlace) -> str | None:
+        """Lowercased vital status when available and proven fresh.
+
+        Home Assistant's ESPHome integration drops identical text_sensor updates,
+        so a steady `periodic` or `bed_empty` state does not refresh
+        `last_reported`. When `vital_heartbeat_entity` is set, liveness follows
+        that changing counter; otherwise the status entity itself or a paired
+        numeric radar sensor (`breath_rate`, `distance`) must be fresh.
+        """
+        state = self.hass.states.get(place.vital_status_entity) if place.vital_status_entity else None
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             return None
-        if (dt_util.utcnow() - state.last_reported).total_seconds() > max_age_s:
-            return None
-        return state.state.strip().lower()
+        if place.vital_heartbeat_entity:
+            if self._number(place.vital_heartbeat_entity, max_age_s=_VITAL_SENSOR_MAX_AGE) is None:
+                return None
+            return state.state.strip().lower()
+        if (dt_util.utcnow() - state.last_reported).total_seconds() <= _VITAL_SENSOR_MAX_AGE:
+            return state.state.strip().lower()
+        if any(
+            self._number(eid, max_age_s=_VITAL_SENSOR_MAX_AGE) is not None
+            for eid in (place.breath_rate_entity, place.distance_entity)
+            if eid
+        ):
+            return state.state.strip().lower()
+        return None
 
     def _celsius(self, entity_id: str | None) -> float | None:
         """A temperature in degrees Celsius, whatever unit the sensor reports."""
@@ -603,15 +622,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._health(SOURCE_AUDIO, value is not None, now)
         signals.temperature = self._celsius(place.temperature_entity)
         signals.humidity = self._number(place.humidity_entity)
-        # A radar keeps showing its last heart rate once the person is out of range.
-        self.heart_rate = (
-            None
-            if signals.presence is False
-            else filter_heart_rate(self._number(place.heart_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE))
-        )
         if place.vital_status_entity:
-            raw_status = self._fresh_text(place.vital_status_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
+            raw_status = self._vital_status(place)
             valid, breathing, moving = parse_vital_status(raw_status)
+            if not place.presence_entity and not place.distance_entity:
+                vital_in_bed: bool | None = True if valid else (False if raw_status == "bed_empty" else None)
+                monitor.set_presence(vital_in_bed, now, delay_s=LEAVE_S)
             rate = (
                 breathing_rate(
                     self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE),
@@ -643,6 +659,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # A radar that sees nobody is expected while another source says the bed is empty.
             # The reading stays unknown all the same; only the problem is not raised.
             self._health(SOURCE_VITAL_SENSOR, rate is not None or dip or signals.presence is False, now)
+        # A radar keeps showing its last heart rate once the person is out of range.
+        self.heart_rate = (
+            None
+            if signals.presence is False
+            else filter_heart_rate(self._number(place.heart_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE))
+        )
         if place.camera_entity:
             camera = self.hass.states.get(place.camera_entity)
             self._health(SOURCE_CAMERA, camera is not None and camera.state != STATE_UNAVAILABLE, now)
@@ -1028,7 +1050,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 assessment = parse_assessment(data, self._now())
                 if assessment is not None:
                     self.monitor.apply_assessment(assessment, self._now(), profile, reason)
-                    if reason == "no_breathing" and AlertKind.NO_BREATHING in self.monitor.alerts.active:
+                    no_breathing = self.monitor.alerts.active.get(AlertKind.NO_BREATHING)
+                    if reason == "no_breathing" and no_breathing is not None and not no_breathing.shadow:
                         await self.notifier.async_send_text(
                             assessment_text(self.language, assessment.verdict, assessment.confidence, assessment.reason),
                             topic="no_breathing_ai",

@@ -1575,3 +1575,150 @@ async def test_frigate_audio_status_and_state_topics(
     assert state_of(hass, config_entry, "binary_sensor", "monitoring_problem") == "off"
 
 
+async def test_vital_heartbeat_and_paired_sensor_keep_steady_vital_status_fresh(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    from custom_components.checkbaby.const import (  # noqa: PLC0415
+        CONF_VITAL_HEARTBEAT_ENTITY,
+        CONF_VITAL_STATUS_ENTITY,
+    )
+
+    # 1) Explicit vital_heartbeat_entity keeps steady ESPHome text_sensor states fresh past 120 s.
+    entry = make_entry(
+        place={
+            CONF_VITAL_STATUS_ENTITY: "sensor.radar_vital_status",
+            CONF_VITAL_HEARTBEAT_ENTITY: "sensor.radar_heartbeat",
+        }
+    )
+    hass.states.async_set("sensor.radar_vital_status", "periodic")
+    hass.states.async_set("sensor.radar_heartbeat", "1")
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    await advance(hass, freezer, 15)
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+
+    # Never touch sensor.radar_vital_status again (simulating HA ESPHome text_sensor deduplication);
+    # ticking the heartbeat counter keeps the radar healthy past 120 s.
+    for tick in range(2, 10):
+        await advance(hass, freezer, 25)
+        hass.states.async_set("sensor.radar_heartbeat", str(tick))
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+    assert state_of(hass, entry, "binary_sensor", "monitoring_problem") == "off"
+
+    # Once the heartbeat stops updating for > 120 s, the source fails safe to unknown.
+    await advance(hass, freezer, 130)
+    assert state_of(hass, entry, "sensor", "state") == "unknown"
+    prob_state = hass.states.get(entity_id(hass, entry, "sensor", "monitoring_problems"))
+    assert prob_state is not None
+    assert "vital_sensor" in prob_state.attributes["problems"]
+
+    # 2) Without vital_heartbeat_entity, a fresh paired breath_rate_entity still keeps steady periodic alive.
+    entry2 = make_entry(
+        place={
+            CONF_VITAL_STATUS_ENTITY: "sensor.radar2_status",
+            CONF_BREATH_RATE_ENTITY: "sensor.radar2_breath",
+        }
+    )
+    hass.states.async_set("sensor.radar2_status", "periodic")
+    hass.states.async_set("sensor.radar2_breath", "34")
+    await setup(hass, entry2)
+    await turn_on(hass, entry2, "monitoring")
+    await advance(hass, freezer, 15)
+    for tick in range(5):
+        await advance(hass, freezer, 30)
+        hass.states.async_set("sensor.radar2_breath", str(34 + (tick % 2)))
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry2, "sensor", "state") == "asleep"
+    assert state_of(hass, entry2, "binary_sensor", "monitoring_problem") == "off"
+
+
+async def test_radar_only_vital_status_without_presence_propagates_empty_bed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    from custom_components.checkbaby.const import (  # noqa: PLC0415
+        CONF_HEART_RATE_ENTITY,
+        CONF_VITAL_HEARTBEAT_ENTITY,
+        CONF_VITAL_STATUS_ENTITY,
+    )
+
+    entry = make_entry(
+        place={
+            CONF_VITAL_STATUS_ENTITY: "sensor.radar_only_status",
+            CONF_VITAL_HEARTBEAT_ENTITY: "sensor.radar_only_hb",
+            CONF_HEART_RATE_ENTITY: "sensor.radar_only_hr",
+        }
+    )
+    hass.states.async_set("sensor.radar_only_status", "bed_empty")
+    hass.states.async_set("sensor.radar_only_hb", "1")
+    hass.states.async_set("sensor.radar_only_hr", "78")
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+
+    # Bed empty for 60 s: must report empty, clear frozen HR, and log zero sleep.
+    for tick in range(2, 6):
+        await advance(hass, freezer, 15)
+        hass.states.async_set("sensor.radar_only_hb", str(tick))
+    assert state_of(hass, entry, "sensor", "state") == "empty"
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
+    assert state_of(hass, entry, "sensor", "heart_rate") == "unknown"
+    assert state_of(hass, entry, "binary_sensor", "monitoring_problem") == "off"
+    assert state_of(hass, entry, "sensor", "sleep_today") == "0.0"
+    assert entry.runtime_data.coordinator.monitor.sleep_log.to_dict()["sessions"] == []
+
+    # Child enters crib and breathes -> initially awake, then settles to asleep, heart rate visible.
+    hass.states.async_set("sensor.radar_only_status", "periodic")
+    hass.states.async_set("sensor.radar_only_hr", "130")
+    hass.states.async_set("sensor.radar_only_hb", "6")
+    await advance(hass, freezer, 15)
+    assert state_of(hass, entry, "sensor", "state") == "awake"
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
+    assert state_of(hass, entry, "sensor", "heart_rate") == "130.0"
+    for tick in range(7, 17):
+        await advance(hass, freezer, 35)
+        hass.states.async_set("sensor.radar_only_hb", str(tick))
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+
+    # Unusable status clears presence to unknown and flags vital_sensor.
+    hass.states.async_set("sensor.radar_only_status", "unusable")
+    hass.states.async_set("sensor.radar_only_hb", "17")
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "unknown"
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
+
+
+async def test_radar_with_sound_level_only_passes_function_test_without_crying_source(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    from custom_components.checkbaby.const import CONF_LEVEL_ENTITY, CONF_VITAL_STATUS_ENTITY  # noqa: PLC0415
+
+    entry = make_entry(
+        place={
+            CONF_VITAL_STATUS_ENTITY: "sensor.radar_level_status",
+            CONF_LEVEL_ENTITY: "sensor.nursery_db",
+        }
+    )
+    hass.states.async_set("sensor.radar_level_status", "periodic")
+    hass.states.async_set("sensor.nursery_db", "-55.0")
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    await advance(hass, freezer, 15)
+    assert state_of(hass, entry, "binary_sensor", "monitoring_problem") == "off"
+
+    button = entity_id(hass, entry, "button", "function_test")
+    await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
+    await advance(hass, freezer, 2)
+    hass.states.async_set("sensor.nursery_db", "-48.0")
+    hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_ACK_{entry.entry_id}"})
+    await advance(hass, freezer, 5)
+
+    last_test = hass.states.get(entity_id(hass, entry, "sensor", "last_function_test"))
+    assert last_test is not None
+    assert last_test.state not in ("unknown", "unavailable")
+    assert last_test.attributes["steps"]["sound"] is True
+    assert last_test.attributes["steps"]["crying"] is None
+    assert last_test.attributes["steps"]["push_seen"] is True
+    assert last_test.attributes["steps"]["no_problems"] is True
+
+
+

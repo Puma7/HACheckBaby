@@ -54,6 +54,7 @@ In CheckBaby (**Sleep place** settings — works both with Frigate camera/audio 
 | CheckBaby Sleep Place field | ESPHome Entity |
 |---|---|
 | **Vital status sensor (radar)** | `sensor.checkbaby_radar_crib_vital_status` |
+| **Vital heartbeat sensor (radar)** *(recommended)* | `sensor.checkbaby_radar_crib_heartbeat` |
 | **Breathing rate sensor (radar)** | `sensor.checkbaby_radar_crib_breathing_rate` |
 | **Heart rate sensor (radar)** | `sensor.checkbaby_radar_crib_heart_rate` |
 | **Presence sensor for the bed** | `binary_sensor.checkbaby_radar_crib_in_bed` |

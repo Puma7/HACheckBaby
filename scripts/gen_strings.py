@@ -12,10 +12,10 @@ def build(t):
     """t maps a key to text in one language."""
     place_data = {k: t[f"place.{k}"] for k in ["name", "frigate_camera", "camera_entity", "bed_zone", "door_entity",
         "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "caregiver_states", "temperature_entity", "humidity_entity", "breath_rate_entity",
-        "vital_status_entity", "heart_rate_entity", "distance_entity", "bed_distance_min_cm", "bed_distance_max_cm", "engine_id",
+        "vital_status_entity", "vital_heartbeat_entity", "heart_rate_entity", "distance_entity", "bed_distance_min_cm", "bed_distance_max_cm", "engine_id",
         "audio_stream_url", "cry_entity", "motion_entity", "level_entity"]}
     place_desc = {k: t[f"place_desc.{k}"] for k in ["frigate_camera", "camera_entity", "bed_zone", "door_entity",
-        "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "caregiver_states", "breath_rate_entity", "vital_status_entity", "distance_entity", "bed_distance_min_cm",
+        "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "caregiver_states", "breath_rate_entity", "vital_status_entity", "vital_heartbeat_entity", "distance_entity", "bed_distance_min_cm",
         "bed_distance_max_cm", "engine_id", "audio_stream_url", "cry_entity"]}
     notify_data = {k: t[f"opt.{k}"] for k in ["notify_services", "local_alarm_entities"]}
     notify_desc = {k: t[f"opt_desc.{k}"] for k in ["notify_services", "local_alarm_entities"]}
@@ -126,7 +126,7 @@ EN = {
  "place.name": "Name of the sleep place", "place.frigate_camera": "Frigate camera name", "place.camera_entity": "Camera entity", "place.bed_zone": "Frigate zone of the bed",
  "place.door_entity": "Door contact", "place.person_is_caregiver": "A person seen by the camera counts as a caregiver", "place.presence_entity": "Presence sensor for the bed",
  "place.temperature_entity": "Room temperature", "place.humidity_entity": "Room humidity", "place.breath_rate_entity": "Breathing rate sensor (radar)",
- "place.vital_status_entity": "Vital status sensor (radar)", "place.heart_rate_entity": "Heart rate sensor (radar)", "place.engine_id": "Vital engine ID", "place.audio_stream_url": "Audio stream address",
+ "place.vital_status_entity": "Vital status sensor (radar)", "place.vital_heartbeat_entity": "Vital heartbeat sensor (radar)", "place.heart_rate_entity": "Heart rate sensor (radar)", "place.engine_id": "Vital engine ID", "place.audio_stream_url": "Audio stream address",
  "place.cry_entity": "Crying sensor", "place.motion_entity": "Motion sensor", "place.level_entity": "Sound level sensor",
  "place.caregiver_states": "States for \"someone is with the child\"", "place_desc.caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
  "number.escalate_s": "Escalate to everyone after",
@@ -145,6 +145,7 @@ EN = {
  "place_desc.presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
  "place_desc.breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
  "place_desc.vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
+ "place_desc.vital_heartbeat_entity": "Optional changing counter from the radar firmware (for example sensor.<name>_heartbeat). Proves the vital status sensor is alive while its text stays unchanged (Home Assistant drops repeated identical ESPHome text states).",
  "place_desc.engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
  "place_desc.audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
  "place_desc.cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself.",
@@ -233,7 +234,7 @@ DE = {
  "place.name": "Name des Schlafplatzes", "place.frigate_camera": "Name der Frigate-Kamera", "place.camera_entity": "Kamera-Entität", "place.bed_zone": "Frigate-Zone des Bettes",
  "place.door_entity": "Türkontakt", "place.person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung", "place.presence_entity": "Präsenzsensor für das Bett",
  "place.temperature_entity": "Raumtemperatur", "place.humidity_entity": "Luftfeuchte", "place.breath_rate_entity": "Atemraten-Sensor (Radar)",
- "place.vital_status_entity": "Vitalstatus-Sensor (Radar)", "place.heart_rate_entity": "Herzraten-Sensor (Radar)", "place.engine_id": "ID der Vital-Engine", "place.audio_stream_url": "Adresse des Ton-Streams",
+ "place.vital_status_entity": "Vitalstatus-Sensor (Radar)", "place.vital_heartbeat_entity": "Vital-Heartbeat-Sensor (Radar)", "place.heart_rate_entity": "Herzraten-Sensor (Radar)", "place.engine_id": "ID der Vital-Engine", "place.audio_stream_url": "Adresse des Ton-Streams",
  "place.cry_entity": "Wein-Sensor", "place.motion_entity": "Bewegungssensor", "place.level_entity": "Geräuschpegel-Sensor",
  "place.caregiver_states": "Zustände für „jemand ist beim Kind“", "place_desc.caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
  "number.escalate_s": "Eskalation an alle nach",
@@ -252,6 +253,7 @@ DE = {
  "place_desc.presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
  "place_desc.breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
  "place_desc.vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
+ "place_desc.vital_heartbeat_entity": "Optionaler fortlaufender Zähler der Radar-Firmware (zum Beispiel sensor.<name>_heartbeat). Belegt, dass der Vitalstatus-Sensor lebt, während sein Text unverändert bleibt (Home Assistant verwirft identische ESPHome-Textzustände).",
  "place_desc.engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
  "place_desc.audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
  "place_desc.cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst.",

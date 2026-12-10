@@ -114,6 +114,8 @@ class Monitor:
         self._tired_told: float | None = None
         # The vital sources the active place has; None counts whatever has reported.
         self.expected_vitals: set[str] | None = None
+        # Whether a crying detector (Frigate or cry entity) is configured; None infers from watchdog.
+        self.crying_expected: bool | None = None
         self.vox = VoxController()
         self.durations = Durations()
         self.state = ChildState.UNKNOWN
@@ -269,10 +271,15 @@ class Monitor:
                 self._log("alert_cleared", now, kind=kind.value)
         signals = self.signals
         crying = [flag.since for flag in (signals.crying, signals.scream) if flag.active]
+        crying_expected = (
+            self.crying_expected
+            if self.crying_expected is not None
+            else (self.watchdog.expects(AUDIO) or self.watchdog.expects(CRY_SENSOR))
+        )
         result = self.function_test.update(
             now,
             sound_expected=self.watchdog.expects(AUDIO),
-            crying_expected=self.watchdog.expects(AUDIO) or self.watchdog.expects(CRY_SENSOR),
+            crying_expected=crying_expected,
             level_changed=signals.level_changed,
             crying_since=max(crying, default=None),
             problems=bool(self.problems),

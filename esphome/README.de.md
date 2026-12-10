@@ -54,6 +54,7 @@ In den **Schlafplatz**-Einstellungen von CheckBaby (funktioniert sowohl mit Frig
 | Feld im CheckBaby-Schlafplatz | ESPHome-Entität |
 |---|---|
 | **Vitalstatus-Sensor (Radar)** | `sensor.checkbaby_radar_crib_vital_status` |
+| **Vital-Heartbeat-Sensor (Radar)** *(empfohlen)* | `sensor.checkbaby_radar_crib_heartbeat` |
 | **Atemraten-Sensor (Radar)** | `sensor.checkbaby_radar_crib_breathing_rate` |
 | **Herzraten-Sensor (Radar)** | `sensor.checkbaby_radar_crib_heart_rate` |
 | **Präsenzsensor für das Bett** | `binary_sensor.checkbaby_radar_crib_in_bed` |

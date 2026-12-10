@@ -116,12 +116,13 @@ checkbaby_mr60bha2:
   publish_interval: 2s
 
 # Wire these entities directly into your CheckBaby Sleep Place:
-#   - Vital status sensor  -> sensor.<name>_vital_status
-#   - Breathing rate       -> sensor.<name>_breathing_rate
-#   - Heart rate           -> sensor.<name>_heart_rate
-#   - Presence sensor      -> binary_sensor.<name>_in_bed
-#   - Motion sensor        -> binary_sensor.<name>_motion
-#   - Distance sensor      -> sensor.<name>_distance  (optional)
+#   - Vital status sensor    -> sensor.<name>_vital_status
+#   - Vital heartbeat sensor -> sensor.<name>_heartbeat  (keeps steady status fresh in HA)
+#   - Breathing rate         -> sensor.<name>_breathing_rate
+#   - Heart rate             -> sensor.<name>_heart_rate
+#   - Presence sensor        -> binary_sensor.<name>_in_bed
+#   - Motion sensor          -> binary_sensor.<name>_motion
+#   - Distance sensor        -> sensor.<name>_distance  (optional)
 
 text_sensor:
   - platform: checkbaby_mr60bha2
@@ -142,10 +143,13 @@ sensor:
     checkbaby_mr60bha2_id: radar_hub
     breath_rate:
       name: "Breathing Rate"
+      force_update: true
     heart_rate:
       name: "Heart Rate"
+      force_update: true
     distance:
       name: "Distance"
+      force_update: true
     num_targets:
       name: "Target Count"
     phase_amplitude:

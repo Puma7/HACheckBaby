@@ -70,8 +70,9 @@ void CheckBabyMR60BHA2Component::loop() {
 
   const auto out = this->processor_.evaluate(now_s);
 
-  // Always publish on every interval without deduplicating identical values, so
-  // Home Assistant's `last_reported` stays fresh during steady healthy sleep.
+  // Publish every interval: Home Assistant's ESPHome integration drops identical
+  // text_sensor states, so numeric sensors with force_update: true and the
+  // incrementing heartbeat counter prove liveness while vital_status stays steady.
 #ifdef USE_TEXT_SENSOR
   if (this->vital_status_text_sensor_ != nullptr) {
     this->vital_status_text_sensor_->publish_state(checkbaby_mr60bha2_dsp::vital_status_str(out.status));
@@ -109,7 +110,8 @@ void CheckBabyMR60BHA2Component::loop() {
     this->phase_snr_sensor_->publish_state(out.phase_snr);
   }
   if (this->heartbeat_sensor_ != nullptr) {
-    this->heartbeat_sensor_->publish_state(static_cast<float>(++this->heartbeat_counter_));
+    this->heartbeat_counter_ = (this->heartbeat_counter_ + 1U) % 1000000U;
+    this->heartbeat_sensor_->publish_state(static_cast<float>(this->heartbeat_counter_));
   }
 #endif
 }
