@@ -68,7 +68,7 @@ external_components:
   # - source:
   #     type: git
   #     url: https://github.com/Puma7/HACheckBaby
-  #     ref: claude/zealous-carson-fz0tmx  # or feat/safety-hardening-mr60bha2-dsp before merge
+  #     ref: claude/zealous-carson-fz0tmx
   #     path: esphome/components
   #   components: [checkbaby_mr60bha2]
 
@@ -130,6 +130,8 @@ text_sensor:
     checkbaby_mr60bha2_id: radar_hub
     vital_status:
       name: "Vital Status"
+    firmware_version:
+      name: "Radar Firmware"
 
 binary_sensor:
   - platform: checkbaby_mr60bha2
@@ -157,6 +159,10 @@ sensor:
       name: "Phase Amplitude"
     phase_snr:
       name: "Phase SNR"
+    phase_rate:
+      name: "Phase Frame Rate"
+    checksum_errors:
+      name: "UART Checksum Errors"
     heartbeat:
       name: "Heartbeat"
   - platform: bh1750

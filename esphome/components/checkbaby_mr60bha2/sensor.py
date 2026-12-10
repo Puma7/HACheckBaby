@@ -25,6 +25,8 @@ CONF_HEART_RATE = "heart_rate"
 CONF_NUM_TARGETS = "num_targets"
 CONF_PHASE_AMPLITUDE = "phase_amplitude"
 CONF_PHASE_SNR = "phase_snr"
+CONF_PHASE_RATE = "phase_rate"
+CONF_CHECKSUM_ERRORS = "checksum_errors"
 CONF_HEARTBEAT = "heartbeat"
 
 CONFIG_SCHEMA = cv.Schema(
@@ -67,6 +69,18 @@ CONFIG_SCHEMA = cv.Schema(
             icon="mdi:signal-variant",
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
         ),
+        cv.Optional(CONF_PHASE_RATE): sensor.sensor_schema(
+            unit_of_measurement="Hz",
+            accuracy_decimals=1,
+            state_class=STATE_CLASS_MEASUREMENT,
+            icon="mdi:waveform",
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+        ),
+        cv.Optional(CONF_CHECKSUM_ERRORS): sensor.sensor_schema(
+            accuracy_decimals=0,
+            icon="mdi:alert-circle-outline",
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+        ),
         cv.Optional(CONF_HEARTBEAT): sensor.sensor_schema(
             accuracy_decimals=0,
             icon="mdi:heart-flash",
@@ -85,6 +99,8 @@ async def to_code(config):
         (CONF_NUM_TARGETS, hub.set_num_targets_sensor),
         (CONF_PHASE_AMPLITUDE, hub.set_phase_amplitude_sensor),
         (CONF_PHASE_SNR, hub.set_phase_snr_sensor),
+        (CONF_PHASE_RATE, hub.set_phase_rate_sensor),
+        (CONF_CHECKSUM_ERRORS, hub.set_checksum_errors_sensor),
         (CONF_HEARTBEAT, hub.set_heartbeat_sensor),
     ):
         if sens_cfg := config.get(key):

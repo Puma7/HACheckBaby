@@ -1,0 +1,798 @@
+//! Host CLI for CheckBaby MR60BHA2 DSP:
+//! - `conformance <scenarios.txt>`: run shared C++/Rust conformance scenarios and emit canonical lines
+//! - `replay <capture_file> [--profile infant|adult] [--step-ms 10] [--eval-s 2.0]`:
+//!   replay a real raw-binary or hex-dumped UART capture from an MR60BHA2 module and inspect
+//!   radar firmware version, 0x0A13 phase frame rate, frame-type counts, checksum errors, and
+//!   vital status transitions.
+//!
+//! NOT A MEDICAL DEVICE. Output is a breathing-movement hint only.
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::io::{self, BufRead};
+use std::process::ExitCode;
+
+use mr60bha2_dsp::{
+    encode_frame, Config, Mr60bha2Processor, Output, Profile, FRAME_ALT_POSITION,
+    FRAME_BREATH_RATE, FRAME_DISTANCE, FRAME_FIRMWARE, FRAME_HEART_RATE, FRAME_HUMAN_EXIST,
+    FRAME_PHASE, FRAME_POINT_CLOUD, FRAME_STATUS_CODE, FRAME_TARGET_INFO, MAX_FRAME_LEN,
+};
+
+const TWO_PI: f32 = core::f32::consts::TAU;
+
+fn fmt_opt_f32(v: f32) -> String {
+    if v.is_finite() {
+        // Avoid "-0.0" formatting discrepancy between libc and Rust.
+        let clean = if v.abs() < 0.05 { 0.0 } else { v };
+        format!("{clean:.1}")
+    } else {
+        "nan".to_string()
+    }
+}
+
+fn format_eval_line(scenario: &str, t_s: f64, out: &Output) -> String {
+    let fw = if out.has_firmware {
+        format!("{}.{}.{}", out.fw_major, out.fw_sub, out.fw_modified)
+    } else {
+        "none".to_string()
+    };
+    let sc = if out.has_status_code {
+        out.status_code.to_string()
+    } else {
+        "none".to_string()
+    };
+    format!(
+        "SCENARIO={} t={:.2} status={} in_bed_valid={} in_bed={} motion={} phase_dsp={} breath={} heart={} dist={} targets={} in_bed_targets={} phase_hz={} frames={} phase_frames={} cksum_err={} fw={} sc={}",
+        scenario,
+        t_s,
+        out.status.as_str(),
+        u8::from(out.in_bed_valid),
+        u8::from(out.in_bed),
+        u8::from(out.motion),
+        u8::from(out.phase_dsp_active),
+        fmt_opt_f32(out.breath_rate),
+        fmt_opt_f32(out.heart_rate),
+        fmt_opt_f32(out.distance_cm),
+        out.target_count,
+        out.targets_in_bed,
+        fmt_opt_f32(out.phase_rate_hz),
+        out.frames_ok,
+        out.phase_frames_ok,
+        out.checksum_errors,
+        fw,
+        sc,
+    )
+}
+
+fn parse_hex(s: &str) -> Result<Vec<u8>, String> {
+    let clean: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    if clean.len() % 2 != 0 {
+        return Err(format!("odd hex length: {}", clean.len()));
+    }
+    let mut out = Vec::with_capacity(clean.len() / 2);
+    for pair in clean.as_bytes().chunks_exact(2) {
+        let hex_str = std::str::from_utf8(pair).map_err(|e| e.to_string())?;
+        let byte = u8::from_str_radix(hex_str, 16).map_err(|e| e.to_string())?;
+        out.push(byte);
+    }
+    Ok(out)
+}
+
+fn feed_encoded(proc: &mut Mr60bha2Processor, frame_type: u16, payload: &[u8], t_s: f64) {
+    let mut buf = [0u8; MAX_FRAME_LEN];
+    let n = encode_frame(0x0001, frame_type, payload, &mut buf).expect("frame fits");
+    for &b in &buf[..n] {
+        proc.feed(b, t_s);
+    }
+}
+
+fn run_conformance(path: &str, out_w: &mut impl io::Write) -> Result<(), String> {
+    let file = fs::File::open(path).map_err(|e| format!("open {path}: {e}"))?;
+    let reader = io::BufReader::new(file);
+    let mut scenario = String::from("default");
+    let mut proc = Mr60bha2Processor::default();
+
+    for (line_no, line_res) in reader.lines().enumerate() {
+        let line = line_res.map_err(|e| e.to_string())?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = trimmed.split_whitespace().collect();
+        let cmd = parts[0];
+        let p_f64 = |idx: usize| -> Result<f64, String> {
+            parts
+                .get(idx)
+                .ok_or_else(|| format!("line {}: missing arg {idx}", line_no + 1))?
+                .parse::<f64>()
+                .map_err(|e| format!("line {}: {e}", line_no + 1))
+        };
+        let p_f32 = |idx: usize| -> Result<f32, String> {
+            parts
+                .get(idx)
+                .ok_or_else(|| format!("line {}: missing arg {idx}", line_no + 1))?
+                .parse::<f32>()
+                .map_err(|e| format!("line {}: {e}", line_no + 1))
+        };
+        let p_u32 = |idx: usize| -> Result<u32, String> {
+            parts
+                .get(idx)
+                .ok_or_else(|| format!("line {}: missing arg {idx}", line_no + 1))?
+                .parse::<u32>()
+                .map_err(|e| format!("line {}: {e}", line_no + 1))
+        };
+        let p_i32 = |idx: usize| -> Result<i32, String> {
+            parts
+                .get(idx)
+                .ok_or_else(|| format!("line {}: missing arg {idx}", line_no + 1))?
+                .parse::<i32>()
+                .map_err(|e| format!("line {}: {e}", line_no + 1))
+        };
+
+        match cmd {
+            "SCENARIO" => {
+                scenario = parts
+                    .get(1)
+                    .ok_or_else(|| format!("line {}: missing scenario name", line_no + 1))?
+                    .to_string();
+                proc = Mr60bha2Processor::new(Config::default());
+            }
+            "PROFILE" => {
+                let p = match parts.get(1).copied() {
+                    Some("infant") => Profile::Infant,
+                    Some("adult") => Profile::Adult,
+                    other => return Err(format!("line {}: unknown profile {other:?}", line_no + 1)),
+                };
+                proc.set_profile(p);
+            }
+            "LEAVE_DELAY" => {
+                proc.config_mut().leave_delay_s = p_f32(1)?;
+            }
+            "ENTER_DELAY" => {
+                proc.config_mut().enter_delay_s = p_f32(1)?;
+            }
+            "RAW_HEX" => {
+                let t_s = p_f64(1)?;
+                let hex = parts
+                    .get(2)
+                    .ok_or_else(|| format!("line {}: missing hex", line_no + 1))?;
+                for b in parse_hex(hex)? {
+                    proc.feed(b, t_s);
+                }
+            }
+            "PHASE" => {
+                let t_s = p_f64(1)?;
+                let mut payload = [0u8; 12];
+                payload[0..4].copy_from_slice(&p_f32(2)?.to_le_bytes());
+                payload[4..8].copy_from_slice(&p_f32(3)?.to_le_bytes());
+                payload[8..12].copy_from_slice(&p_f32(4)?.to_le_bytes());
+                feed_encoded(&mut proc, FRAME_PHASE, &payload, t_s);
+            }
+            "PHASE_SINE" => {
+                let t_start = p_f64(1)?;
+                let count = p_u32(2)?;
+                let dt_s = p_f64(3)?;
+                let breath_amp = p_f32(4)?;
+                let breath_hz = p_f32(5)?;
+                let heart_amp = p_f32(6)?;
+                let heart_hz = p_f32(7)?;
+                let tx = p_f32(8)?;
+                let ty = p_f32(9)?;
+                for i in 0..count {
+                    let t = t_start + f64::from(i) * dt_s;
+                    if i % 5 == 0 {
+                        let mut tp = [0u8; 20];
+                        tp[0..4].copy_from_slice(&1u32.to_le_bytes());
+                        tp[4..8].copy_from_slice(&tx.to_le_bytes());
+                        tp[8..12].copy_from_slice(&ty.to_le_bytes());
+                        tp[12..16].copy_from_slice(&0i32.to_le_bytes());
+                        tp[16..20].copy_from_slice(&1i32.to_le_bytes());
+                        feed_encoded(&mut proc, FRAME_TARGET_INFO, &tp, t);
+                    }
+                    let tf = t as f32;
+                    let total = breath_amp * libm::sinf(TWO_PI * breath_hz * tf)
+                        + heart_amp * libm::sinf(TWO_PI * heart_hz * tf);
+                    let mut pp = [0u8; 12];
+                    pp[0..4].copy_from_slice(&total.to_le_bytes());
+                    feed_encoded(&mut proc, FRAME_PHASE, &pp, t);
+                }
+            }
+            "BREATH" => {
+                let t_s = p_f64(1)?;
+                feed_encoded(&mut proc, FRAME_BREATH_RATE, &p_f32(2)?.to_le_bytes(), t_s);
+            }
+            "HEART" => {
+                let t_s = p_f64(1)?;
+                feed_encoded(&mut proc, FRAME_HEART_RATE, &p_f32(2)?.to_le_bytes(), t_s);
+            }
+            "DIST" => {
+                let t_s = p_f64(1)?;
+                let mut payload = [0u8; 8];
+                payload[0..4].copy_from_slice(&p_u32(2)?.to_le_bytes());
+                payload[4..8].copy_from_slice(&p_f32(3)?.to_le_bytes());
+                feed_encoded(&mut proc, FRAME_DISTANCE, &payload, t_s);
+            }
+            "DIST4" => {
+                let t_s = p_f64(1)?;
+                feed_encoded(&mut proc, FRAME_DISTANCE, &p_f32(2)?.to_le_bytes(), t_s);
+            }
+            "ALT" => {
+                let t_s = p_f64(1)?;
+                let mut payload = [0u8; 8];
+                payload[0..4].copy_from_slice(&p_f32(2)?.to_le_bytes());
+                payload[4..8].copy_from_slice(&p_f32(3)?.to_le_bytes());
+                feed_encoded(&mut proc, FRAME_ALT_POSITION, &payload, t_s);
+            }
+            "TARGETS" => {
+                let t_s = p_f64(1)?;
+                let n = p_u32(2)? as usize;
+                let mut payload = Vec::with_capacity(4 + n * 16);
+                payload.extend_from_slice(&(n as u32).to_le_bytes());
+                for i in 0..n {
+                    let base = 3 + i * 4;
+                    payload.extend_from_slice(&p_f32(base)?.to_le_bytes());
+                    payload.extend_from_slice(&p_f32(base + 1)?.to_le_bytes());
+                    payload.extend_from_slice(&p_i32(base + 2)?.to_le_bytes());
+                    payload.extend_from_slice(&p_i32(base + 3)?.to_le_bytes());
+                }
+                feed_encoded(&mut proc, FRAME_TARGET_INFO, &payload, t_s);
+            }
+            "POINTCLOUD" => {
+                let t_s = p_f64(1)?;
+                let n = p_u32(2)? as usize;
+                let mut payload = Vec::with_capacity(4 + n * 16);
+                payload.extend_from_slice(&(n as u32).to_le_bytes());
+                for _ in 0..n {
+                    payload.extend_from_slice(&0.5f32.to_le_bytes());
+                    payload.extend_from_slice(&1.0f32.to_le_bytes());
+                    payload.extend_from_slice(&0i32.to_le_bytes());
+                    payload.extend_from_slice(&1i32.to_le_bytes());
+                }
+                feed_encoded(&mut proc, FRAME_POINT_CLOUD, &payload, t_s);
+            }
+            "HUMAN" => {
+                let t_s = p_f64(1)?;
+                let v = p_u32(2)? as u16;
+                feed_encoded(&mut proc, FRAME_HUMAN_EXIST, &v.to_le_bytes(), t_s);
+            }
+            "FW" => {
+                let t_s = p_f64(1)?;
+                let payload = [
+                    p_u32(2)? as u8,
+                    p_u32(3)? as u8,
+                    p_u32(4)? as u8,
+                    p_u32(5)? as u8,
+                ];
+                feed_encoded(&mut proc, FRAME_FIRMWARE, &payload, t_s);
+            }
+            "STATUS" => {
+                let t_s = p_f64(1)?;
+                let code = p_u32(2)? as u16;
+                feed_encoded(&mut proc, FRAME_STATUS_CODE, &code.to_le_bytes(), t_s);
+            }
+            "EVAL" => {
+                let t_s = p_f64(1)?;
+                let out = proc.evaluate(t_s);
+                writeln!(out_w, "{}", format_eval_line(&scenario, t_s, &out))
+                    .map_err(|e| e.to_string())?;
+            }
+            other => return Err(format!("line {}: unknown directive '{other}'", line_no + 1)),
+        }
+    }
+    Ok(())
+}
+
+fn frame_name(ft: u16) -> &'static str {
+    match ft {
+        FRAME_TARGET_INFO => "0x0A04 TargetInfo",
+        FRAME_POINT_CLOUD => "0x0A08 PointCloud",
+        FRAME_PHASE => "0x0A13 Phase",
+        FRAME_BREATH_RATE => "0x0A14 BreathRate",
+        FRAME_HEART_RATE => "0x0A15 HeartRate",
+        FRAME_DISTANCE => "0x0A16 Distance",
+        FRAME_ALT_POSITION => "0x0A17 AltPosition",
+        FRAME_STATUS_CODE => "0x0A29 StatusCode",
+        FRAME_HUMAN_EXIST => "0x0F09 HumanExist",
+        FRAME_FIRMWARE => "0xFFFF Firmware",
+        _ => "Unknown",
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReplayFormat {
+    Auto,
+    Binary,
+    Hex,
+    TimestampedHex,
+}
+
+fn split_hex_line(line: &str, format: ReplayFormat, line_no: usize) -> Result<(Option<f64>, &str), String> {
+    match format {
+        ReplayFormat::Hex => Ok((None, line)),
+        ReplayFormat::TimestampedHex => {
+            let (first, rest) = line
+                .split_once(char::is_whitespace)
+                .ok_or_else(|| format!("line {}: expected '<timestamp> <hex>'", line_no + 1))?;
+            let ts = first
+                .parse::<f64>()
+                .map_err(|e| format!("line {}: invalid timestamp '{first}': {e}", line_no + 1))?;
+            if !ts.is_finite() {
+                return Err(format!("line {}: non-finite timestamp", line_no + 1));
+            }
+            Ok((Some(ts), rest.trim()))
+        }
+        ReplayFormat::Auto => {
+            let Some((first, rest)) = line.split_once(char::is_whitespace) else {
+                return Ok((None, line));
+            };
+            let rest_trimmed = rest.trim();
+            let second = rest_trimmed.split_whitespace().next().unwrap_or("");
+            // Distinguish timestamps from plain spaced hex bytes (e.g. `01 00 01 00 ...`):
+            // - A token containing '.' that parses as a finite float is unambiguously a timestamp.
+            // - An all-digit integer token is treated as a timestamp unless it looks like a
+            //   fixed-width spaced hex token (e.g. 2-char hex byte followed by 2-char hex bytes,
+            //   or equal even-length hex words such as `0100 0100`).
+            let looks_like_timestamp = if first.contains('.') {
+                first.parse::<f64>().is_ok_and(f64::is_finite)
+            } else if !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit()) {
+                let spaced_hex_bytes = first.len() == 2 && second.len() == 2;
+                let equal_even_hex_words =
+                    first.len() >= 2 && first.len() % 2 == 0 && second.len() == first.len();
+                !spaced_hex_bytes && !equal_even_hex_words && first.parse::<f64>().is_ok_and(f64::is_finite)
+            } else {
+                false
+            };
+
+            if looks_like_timestamp {
+                let ts = first.parse::<f64>().unwrap();
+                Ok((Some(ts), rest_trimmed))
+            } else {
+                Ok((None, line))
+            }
+        }
+        ReplayFormat::Binary => unreachable!("binary format does not split text lines"),
+    }
+}
+
+fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String> {
+    let path = args.first().ok_or_else(|| {
+        "usage: mr60bha2-cli replay <file> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--step-ms 10] [--eval-s 2.0]"
+            .to_string()
+    })?;
+    let mut profile = Profile::Infant;
+    let mut format = ReplayFormat::Auto;
+    let mut step_ms: f64 = 10.0;
+    let mut eval_s: f64 = 2.0;
+
+    let mut idx = 1;
+    while idx < args.len() {
+        match args[idx].as_str() {
+            "--profile" => {
+                idx += 1;
+                profile = match args.get(idx).map(String::as_str) {
+                    Some("infant") => Profile::Infant,
+                    Some("adult") => Profile::Adult,
+                    other => return Err(format!("invalid --profile {other:?}")),
+                };
+            }
+            "--format" => {
+                idx += 1;
+                format = match args.get(idx).map(String::as_str) {
+                    Some("auto") => ReplayFormat::Auto,
+                    Some("binary") => ReplayFormat::Binary,
+                    Some("hex") => ReplayFormat::Hex,
+                    Some("timestamped-hex") => ReplayFormat::TimestampedHex,
+                    other => return Err(format!("invalid --format {other:?}")),
+                };
+            }
+            "--step-ms" => {
+                idx += 1;
+                step_ms = args
+                    .get(idx)
+                    .ok_or("missing --step-ms value")?
+                    .parse::<f64>()
+                    .map_err(|e| e.to_string())?;
+                if !step_ms.is_finite() || step_ms <= 0.0 {
+                    return Err("--step-ms must be positive".to_string());
+                }
+            }
+            "--eval-s" => {
+                idx += 1;
+                eval_s = args
+                    .get(idx)
+                    .ok_or("missing --eval-s value")?
+                    .parse::<f64>()
+                    .map_err(|e| e.to_string())?;
+                if !eval_s.is_finite() || eval_s <= 0.0 {
+                    return Err("--eval-s must be positive".to_string());
+                }
+            }
+            other => return Err(format!("unknown flag '{other}'")),
+        }
+        idx += 1;
+    }
+
+    let raw = fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
+    let cfg = Config {
+        profile,
+        ..Default::default()
+    };
+    let mut proc = Mr60bha2Processor::new(cfg);
+    let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
+    let mut next_eval: Option<f64> = None;
+    let mut last_t: Option<f64> = None;
+
+    // Auto-detect text hex capture vs raw binary unless --format was set explicitly.
+    // Raw binary TinyFrame captures contain ASCII control bytes (0x01 SOF, 0x00 length/ID bytes),
+    // whereas text hex captures may include UTF-8 comments (e.g. `# Säugling`) without control chars.
+    let is_text_hex = match format {
+        ReplayFormat::Binary => false,
+        ReplayFormat::Hex | ReplayFormat::TimestampedHex => true,
+        ReplayFormat::Auto => std::str::from_utf8(&raw).ok().is_some_and(|s| {
+            s.lines().any(|l| !l.trim().is_empty())
+                && s.bytes()
+                    .all(|b| !b.is_ascii_control() || matches!(b, b'\t' | b'\r' | b'\n'))
+        }),
+    };
+
+    if is_text_hex {
+        let text = std::str::from_utf8(&raw)
+            .map_err(|e| format!("invalid UTF-8 for hex capture: {e}"))?;
+        let mut synthetic_t = 0.0f64;
+        for (line_no, line) in text.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let (parsed_ts, hex_part) = split_hex_line(trimmed, format, line_no)?;
+            let t_s = match parsed_ts {
+                Some(ts) => ts,
+                None => {
+                    synthetic_t += step_ms * 0.001;
+                    synthetic_t
+                }
+            };
+            if let Some(prev_t) = last_t {
+                if t_s < prev_t {
+                    return Err(format!(
+                        "line {}: non-monotonic timestamp {t_s} < {prev_t}",
+                        line_no + 1
+                    ));
+                }
+            }
+
+            let eval_cursor = next_eval.get_or_insert(
+                // Anchor to 0 for small relative captures (< eval_s), or to first timestamp for epoch logs.
+                if t_s >= 0.0 && t_s < eval_s {
+                    eval_s
+                } else {
+                    t_s + eval_s
+                },
+            );
+            // Causal ordering: evaluate every checkpoint strictly before `t_s` BEFORE feeding this record.
+            // Checkpoints at exact `t_s` wait until a later timestamp arrives or EOF so multiple frames
+            // logged with the same timestamp are all visible at `t_s`.
+            while *eval_cursor < t_s {
+                let out = proc.evaluate(*eval_cursor);
+                writeln!(out_w, "{}", format_eval_line("replay", *eval_cursor, &out))
+                    .map_err(|e| e.to_string())?;
+                *eval_cursor += eval_s;
+            }
+
+            let bytes = parse_hex(hex_part)?;
+            for b in bytes {
+                proc.feed_with(b, t_s, |ft| {
+                    *counts.entry(ft).or_insert(0) += 1;
+                });
+            }
+            last_t = Some(t_s);
+        }
+        if let (Some(eval_cursor), Some(final_t)) = (next_eval.as_mut(), last_t) {
+            while *eval_cursor <= final_t {
+                let out = proc.evaluate(*eval_cursor);
+                writeln!(out_w, "{}", format_eval_line("replay", *eval_cursor, &out))
+                    .map_err(|e| e.to_string())?;
+                *eval_cursor += eval_s;
+            }
+        }
+    } else {
+        // Raw binary stream: assume 115200 baud (~11,520 B/s).
+        let bytes_per_s = 11520.0f64;
+        let mut eval_cursor = eval_s;
+        for (i, &b) in raw.iter().enumerate() {
+            let t_s = (i as f64) / bytes_per_s;
+            while eval_cursor < t_s {
+                let out = proc.evaluate(eval_cursor);
+                writeln!(out_w, "{}", format_eval_line("replay", eval_cursor, &out))
+                    .map_err(|e| e.to_string())?;
+                eval_cursor += eval_s;
+            }
+            proc.feed_with(b, t_s, |ft| {
+                *counts.entry(ft).or_insert(0) += 1;
+            });
+            last_t = Some(t_s);
+        }
+        if let Some(final_t) = last_t {
+            while eval_cursor <= final_t {
+                let out = proc.evaluate(eval_cursor);
+                writeln!(out_w, "{}", format_eval_line("replay", eval_cursor, &out))
+                    .map_err(|e| e.to_string())?;
+                eval_cursor += eval_s;
+            }
+        }
+    }
+
+    let final_t = last_t.unwrap_or(0.0);
+    let final_out = proc.evaluate(final_t);
+    writeln!(out_w, "--- SUMMARY ---").map_err(|e| e.to_string())?;
+    writeln!(out_w, "{}", format_eval_line("final", final_t, &final_out))
+        .map_err(|e| e.to_string())?;
+    for (ft, cnt) in &counts {
+        writeln!(out_w, "FRAME 0x{ft:04X} ({}) = {cnt}", frame_name(*ft))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut stdout = io::stdout().lock();
+    let result = match args.first().map(String::as_str) {
+        Some("conformance") => match args.get(1) {
+            Some(path) => run_conformance(path, &mut stdout),
+            None => Err("usage: mr60bha2-cli conformance <scenarios.txt>".to_string()),
+        },
+        Some("replay") => run_replay(&args[1..], &mut stdout),
+        _ => Err(
+            "usage:\n  mr60bha2-cli conformance <scenarios.txt>\n  mr60bha2-cli replay <capture.bin|hex> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--step-ms 10] [--eval-s 2.0]"
+                .to_string(),
+        ),
+    };
+
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(msg) => {
+            eprintln!("error: {msg}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn encode_vec(ft: u16, payload: &[u8]) -> Vec<u8> {
+        let mut buf = [0u8; MAX_FRAME_LEN];
+        let n = encode_frame(0x0001, ft, payload, &mut buf).unwrap();
+        buf[..n].to_vec()
+    }
+
+    fn hex_str(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02X}")).collect()
+    }
+
+    fn spaced_hex_str(bytes: &[u8]) -> String {
+        bytes
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn parse_hex_handles_whitespace_and_rejects_invalid() {
+        assert_eq!(parse_hex("01 0A ff\n").unwrap(), vec![0x01, 0x0A, 0xFF]);
+        assert!(parse_hex("01A").is_err());
+        assert!(parse_hex("ZZ").is_err());
+    }
+
+    #[test]
+    fn shared_conformance_scenarios_run_cleanly() {
+        let scenarios = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../esphome/tests/conformance_scenarios.txt");
+        let mut out = Vec::new();
+        run_conformance(scenarios.to_str().unwrap(), &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 26);
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=infant_phase_and_breath_hold")
+                && l.contains("status=periodic")
+                && l.contains("fw=1.6.12")
+                && l.contains("sc=2")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=infant_phase_and_breath_hold") && l.contains("status=no_motion")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=distance_meters_legacy4_alt_position_and_resync")
+                && l.contains("dist=72.0")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=alt_position_crib_zone") && l.contains("status=bed_empty")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=false_positive_header_embedded_frame_recovery")
+                && l.contains("fw=1.6.12")
+                && l.contains("status=periodic")
+                && l.contains("breath=34.0")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=alt_position_gross_motion_clears_breathing_evidence")
+                && l.contains("t=2.50")
+                && l.contains("status=gross_motion")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=alt_position_gross_motion_clears_breathing_evidence")
+                && l.contains("t=7.50")
+                && l.contains("status=unusable")
+        }));
+    }
+
+    #[test]
+    fn replay_supports_timestamped_hex_spaced_hex_causal_eval_and_resync_counts() {
+        let tmp = env::temp_dir();
+        let pid = std::process::id();
+        let hex_path = tmp.join(format!("checkbaby_replay_{pid}.hex"));
+        let bin_path = tmp.join(format!("checkbaby_replay_{pid}.bin"));
+        let epoch_path = tmp.join(format!("checkbaby_replay_epoch_{pid}.hex"));
+        let spaced_path = tmp.join(format!("checkbaby_replay_spaced_{pid}.hex"));
+        let gap_path = tmp.join(format!("checkbaby_replay_gap_{pid}.hex"));
+        let resync_path = tmp.join(format!("checkbaby_replay_resync_{pid}.bin"));
+
+        let fw_frame = encode_vec(FRAME_FIRMWARE, &[0, 1, 6, 12]);
+        let mut dist_payload = [0u8; 8];
+        dist_payload[0..4].copy_from_slice(&1u32.to_le_bytes());
+        dist_payload[4..8].copy_from_slice(&0.70f32.to_le_bytes());
+        let dist_frame = encode_vec(FRAME_DISTANCE, &dist_payload);
+        let breath_frame = encode_vec(FRAME_BREATH_RATE, &34.0f32.to_le_bytes());
+        let status_frame = encode_vec(FRAME_STATUS_CODE, &2u16.to_le_bytes());
+
+        // 1) Timestamped hex with UTF-8 comment: checkpoint at 2.00 must run BEFORE 2.10 status frame!
+        let hex_content = format!(
+            "# Messung für Kinderzimmer (UTF-8 Kommentar)\n0.50 {}\n1.00 {}\n1.50 {}\n2.10 {}\n",
+            hex_str(&fw_frame),
+            hex_str(&dist_frame),
+            hex_str(&breath_frame),
+            hex_str(&status_frame),
+        );
+        fs::write(&hex_path, hex_content).unwrap();
+
+        let mut out_hex = Vec::new();
+        let hex_args = vec![
+            hex_path.to_string_lossy().into_owned(),
+            "--profile".to_string(),
+            "infant".to_string(),
+            "--eval-s".to_string(),
+            "2.0".to_string(),
+        ];
+        run_replay(&hex_args, &mut out_hex).unwrap();
+        let text_hex = String::from_utf8(out_hex).unwrap();
+        // Causal check: at t=2.00, status frame at t=2.10 has NOT arrived yet (sc=none),
+        // while final summary at t=2.10 DOES have sc=2.
+        assert!(text_hex.lines().any(|l| l.contains("SCENARIO=replay t=2.00") && l.contains("sc=none")));
+        assert!(text_hex.lines().any(|l| l.contains("SCENARIO=final t=2.10") && l.contains("sc=2")));
+        assert!(text_hex.contains("fw=1.6.12"));
+        assert!(text_hex.contains("dist=70.0"));
+        assert!(text_hex.contains("FRAME 0xFFFF (0xFFFF Firmware) = 1"));
+        assert!(text_hex.contains("FRAME 0x0A16 (0x0A16 Distance) = 1"));
+
+        // 2) Causal gap check (1.0 s -> 60.0 s): checkpoint at 20.0 s must report UNUSABLE (UART timeout),
+        //    never leaking the 60.0 s breath frame backwards in time!
+        let gap_content = format!(
+            "1.0 {}\n1.0 {}\n60.0 {}\n60.0 {}\n",
+            hex_str(&dist_frame),
+            hex_str(&breath_frame),
+            hex_str(&dist_frame),
+            hex_str(&breath_frame),
+        );
+        fs::write(&gap_path, gap_content).unwrap();
+        let mut out_gap = Vec::new();
+        run_replay(
+            &[
+                gap_path.to_string_lossy().into_owned(),
+                "--eval-s".to_string(),
+                "10.0".to_string(),
+            ],
+            &mut out_gap,
+        )
+        .unwrap();
+        let text_gap = String::from_utf8(out_gap).unwrap();
+        assert!(text_gap.lines().any(|l| l.contains("SCENARIO=replay t=20.00") && l.contains("status=unusable")));
+        assert!(text_gap.lines().any(|l| l.contains("SCENARIO=replay t=60.00") && l.contains("status=periodic")));
+
+        // 3) Plain whitespace-separated hex bytes (`01 00 01 ...`): `01` must NOT be stripped as timestamp!
+        let spaced_content = format!(
+            "{}\n{}\n{}\n",
+            spaced_hex_str(&fw_frame),
+            spaced_hex_str(&dist_frame),
+            spaced_hex_str(&breath_frame),
+        );
+        fs::write(&spaced_path, spaced_content).unwrap();
+        let mut out_spaced = Vec::new();
+        run_replay(&[spaced_path.to_string_lossy().into_owned()], &mut out_spaced).unwrap();
+        let text_spaced = String::from_utf8(out_spaced).unwrap();
+        assert!(text_spaced.contains("fw=1.6.12"));
+        assert!(text_spaced.contains("dist=70.0"));
+        assert!(text_spaced.contains("status=periodic"));
+        assert!(text_spaced.contains("FRAME 0xFFFF (0xFFFF Firmware) = 1"));
+        assert!(text_spaced.contains("FRAME 0x0A16 (0x0A16 Distance) = 1"));
+        assert!(text_spaced.contains("FRAME 0x0A14 (0x0A14 BreathRate) = 1"));
+
+        // 4) Unix epoch timestamps anchor cleanly without looping from 0.
+        let epoch_content = format!(
+            "# Unix epoch timestamps\n1700000000.50 {}\n1700000001.00 {}\n1700000003.00 {}\n",
+            hex_str(&fw_frame),
+            hex_str(&dist_frame),
+            hex_str(&breath_frame),
+        );
+        fs::write(&epoch_path, epoch_content).unwrap();
+        let mut out_epoch = Vec::new();
+        run_replay(
+            &[
+                epoch_path.to_string_lossy().into_owned(),
+                "--eval-s".to_string(),
+                "2.0".to_string(),
+            ],
+            &mut out_epoch,
+        )
+        .unwrap();
+        let text_epoch = String::from_utf8(out_epoch).unwrap();
+        assert!(text_epoch.contains("SCENARIO=replay t=1700000002.50"));
+        assert!(text_epoch.contains("SCENARIO=final t=1700000003.00") && text_epoch.contains("status=periodic"));
+
+        // 5) Raw binary capture works and multi-frame resync counts EVERY recovered frame in histogram.
+        let mut bin_content = Vec::new();
+        bin_content.extend_from_slice(&fw_frame);
+        bin_content.extend_from_slice(&dist_frame);
+        bin_content.extend_from_slice(&breath_frame);
+        bin_content.extend_from_slice(&status_frame);
+        fs::write(&bin_path, bin_content).unwrap();
+
+        let mut out_bin = Vec::new();
+        run_replay(
+            &[
+                bin_path.to_string_lossy().into_owned(),
+                "--profile".to_string(),
+                "adult".to_string(),
+            ],
+            &mut out_bin,
+        )
+        .unwrap();
+        let text_bin = String::from_utf8(out_bin).unwrap();
+        assert!(text_bin.contains("fw=1.6.12"));
+        assert!(text_bin.contains("dist=70.0"));
+        assert!(text_bin.contains("FRAME 0x0A14 (0x0A14 BreathRate) = 1"));
+
+        // False-positive header claiming 25-byte payload enclosing BOTH fw (13 B) + breath (13 B):
+        // when the 25th payload byte + trailing byte fail checksum, BOTH frames are recovered in ONE feed() call!
+        let mut fake_hdr = vec![0x01u8, 0x00, 0x01, 0x00, 25, 0x0A, 0x14];
+        fake_hdr.push(mr60bha2_dsp::calc_checksum(&fake_hdr));
+        let mut resync_bin = fake_hdr;
+        resync_bin.extend_from_slice(&fw_frame);
+        resync_bin.extend_from_slice(&breath_frame);
+        fs::write(&resync_path, resync_bin).unwrap();
+        let mut out_resync = Vec::new();
+        run_replay(&[resync_path.to_string_lossy().into_owned()], &mut out_resync).unwrap();
+        let text_resync = String::from_utf8(out_resync).unwrap();
+        assert!(text_resync.contains("frames=2"));
+        assert!(text_resync.contains("FRAME 0xFFFF (0xFFFF Firmware) = 1"));
+        assert!(text_resync.contains("FRAME 0x0A14 (0x0A14 BreathRate) = 1"));
+
+        // Reject invalid flags / non-positive intervals.
+        let bad_args = vec![
+            bin_path.to_string_lossy().into_owned(),
+            "--eval-s".to_string(),
+            "0".to_string(),
+        ];
+        assert!(run_replay(&bad_args, &mut Vec::new()).is_err());
+
+        for p in [hex_path, bin_path, epoch_path, spaced_path, gap_path, resync_path] {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+

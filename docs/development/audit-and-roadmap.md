@@ -9,11 +9,12 @@
 | Arbeitspaket | Status | Verifikation |
 |---|---|---|
 | **Paket 1 – Code-Härtung (`custom_components/checkbaby/` & Blueprint)** | **Umgesetzt** | `pytest` (Python 3.13 / HA 2026.2 & Python 3.14 / HA 2026.10, **580 Tests, 100 % Coverage**), `mypy` strict & `pyright` strict (**0 Fehler**) |
-| **Paket 2 – Custom ESPHome-Firmware (`esphome/components/checkbaby_mr60bha2/`)** | **Umgesetzt** | C++17-Unit-Tests (`g++ -Wall -Wextra -Werror`, in CI integriert) + **echter ESP32-C6 ESP-IDF 5.5.6 Firmware-Build mit ESPHome 2026.11.2 (0 Fehler, 0 Warnungen)** |
+| **Paket 2 – Custom ESPHome-Firmware (`esphome/components/checkbaby_mr60bha2/`)** | **Umgesetzt & gehärtet** | C++17-Unit-Tests (`g++ -Wall -Wextra -Werror`, in CI integriert), 4 ESPHome-Build-Konfigurationen + **echter ESP32-C6 ESP-IDF 5.5.6 Firmware-Build mit ESPHome 2026.11.2 (0 Fehler, 0 Warnungen)**; Protokoll-Härtung (`0x0A16` m/cm + 4-Byte-Legacy, `0x0A17`, `(0,0)`-Slot-Filter, 256-Byte-`0x0A08`-Drain) & Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`, `UART Checksum Errors`) |
+| **Paket 2b – Paralleler Rust-DSP-Zweig (`firmware-rs/`)** | **Umgesetzt** | `no_std`-Crate `mr60bha2-dsp` (`#![deny(unsafe_code)]`, nur `libm`), `riscv32imac-unknown-none-elf` Cross-Compile (`12,2 KiB` `.text+.rodata`, `6.960 B` RAM vs. C++ `7.032 B`), **0-Diff C++/Rust-Konformitäts-Suite**, C++-`staticlib`-FFI-Linktest & `mr60bha2-cli replay` |
 | **Paket 3 – Benachrichtigungen, Frigate 0.17, KI-Benchmark, Beispiele & CI/Labor** | **Umgesetzt** | `push_image`-Toggle, Android-TTS-Fallback (`alarm_stream_max`), Cross-Modal-`no_breathing_ai`-Kontext, Frigate `status/audio` + `audio/state`, `scripts/benchmark_ai.py`, Dashboards/Beispiele, Labor-Fix (`ubuntu-24.04` + Mosquitto-Stderr), lokal gegen reales HA 2026.12.1 + Mosquitto verifiziert |
-| **Phase C – Echte Hardware- & 14-Tage-Dauerlauf-Validierung** | Offen | Schreibtisch-Test an Erwachsenem (`Adult (Desk Test)`), echte Handy-Pushs (iOS/Android DND & TTS), Puppen-Nachtbilder (`scripts/benchmark_ai.py`), Dead-Man-Summer |
+| **Phase C – Echte Hardware- & 14-Tage-Dauerlauf-Validierung** | Offen | Schreibtisch-Test an Erwachsenem (`Adult (Desk Test)`), echte Handy-Pushs (iOS/Android DND & TTS), Puppen-Nachtbilder (`scripts/benchmark_ai.py`), Dead-Man-Summer, Prüfung der neuen Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`) |
 | **Phase D – Schattenbetrieb am Neugeborenen (≥ 14 Nächte)** | Offen | Auswertung von `usable_percent`, Aussetzern und `breathing_hints_shadow` vor Freigabe des Live-Alarms |
-| **Phase E – v1.0 & Community-Standard** | Offen | ESP-Web-Tools Browser-Flasher, Lovelace-Babyphone-Karte, 2×2-KI-Kontaktbogen, HACS-Standardliste, rechtliche MDR-Prüfung |
+| **Phase E – v1.0 & Community-Standard** | Offen | ESP-Web-Tools Browser-Flasher, Lovelace-Babyphone-Karte, 2×2-KI-Kontaktbogen, HACS-Standardliste, rechtliche MDR-Prüfung, Upstream-Seeed-Beiträge erst nach Hardware-Validierung |
 
 ---
 
@@ -41,9 +42,11 @@ Reale Beobachtungen am Seeed Studio MR60BHA2 Kit (*Herzrate bleibt stundenlang a
 4. **Verborgene Rohdaten über UART (`115200 8N1`, GPIO16/17):**
    - `0x0A13`: `total_phase`, `breath_phase`, `heart_phase` (3× `float32` LE; ~144° Phasenänderung pro mm Brustkorbhub bei 60 GHz) — von der Standard-Komponente komplett verworfen!
    - `0x0A04`: bis zu 3 getrackte 2D-Ziele (`x`, `y` in Metern, `dop_index`, `cluster_index`) — bisher wurden nur die ersten 4 Bytes (`num_targets`) gelesen!
-   - `0x0A16`: `range_flag` + `distance` (cm).
+   - `0x0A16`: `range_flag` + `distance` (je nach Firmware-Revision in Metern oder cm, teils 4-Byte-Legacy-Float).
+   - `0x0A17`: alternatives 2D-Positionsframe (`x`, `y` in Metern, Fallback falls `0x0A04`/`0x0A16` fehlen).
+   - `0x0A29`: 16-Bit-Statuscode (Diagnostik).
    - `0x0F09`: 2-Byte-LE Präsenz-Flag.
-   - `0xFFFF`: Radar-Firmware-Version.
+   - `0xFFFF`: passiv gesendete Radar-Firmware-Version (`major.sub.modified`).
 
 ### Lösung in Paket 2 (`esphome/components/checkbaby_mr60bha2/`)
 
@@ -51,9 +54,9 @@ Ohne gefährliches Patchen des proprietären Radar-Chips (ADT6101P) läuft auf d
 - **Säuglings- & Erwachsenen-Spektralbänder** (live umschaltbar in HA):
   - `Infant (20-90/min)`: Atmung 20–90/min (0,33–1,50 Hz), Herz 90–200 bpm (1,50–3,33 Hz).
   - `Adult (Desk Test)`: Atmung 9–36/min (0,15–0,60 Hz), Herz 48–120 bpm (0,80–2,00 Hz).
-- **2D-Bettzone (`0x0A04`) + `< 1,5 m`-Vitalmodus-Fallback (`0x0A16`):** Ignoriert Eltern neben dem Gitterbett, fällt aber auf das 1D-Abstandsfenster zurück, wenn das Radar im `< 1,5 m`-Vitalmodus die 2D-Tracking-Empfindlichkeit senkt (`target_count == 0`).
+- **2D-Bettzone (`0x0A04`) + `< 1,5 m`-Vitalmodus-Fallback (`0x0A16` / `0x0A17`):** Filtert leere `(0, 0)`-Slots, ignoriert Eltern neben dem Gitterbett, normalisiert Meter/cm (`0 < v < 10 → ×100`) inkl. 4-Byte-Legacy-`0x0A16` und fällt sauber zurück, wenn das Radar im `< 1,5 m`-Vitalmodus die 2D-Tracking-Empfindlichkeit senkt.
 - **Doppler- & Phasengeschwindigkeits-Grobbewegung (`gross_motion`):** Verhindert Fehlalarme beim Umdrehen/Herausheben und ermöglicht echten **Nur-Radar-Betrieb ohne Kamera**.
-- **Expliziter Vitalstatus-Vertrag (`sensor.<name>_vital_status`):** `periodic`, `gross_motion`, `no_motion`, `bed_empty`, `unusable` — alle 2 s ohne Deduplizierung publiziert, mit `NAN`-Bereinigung von Atem-/Herzrate bei leerem Bett oder Störung.
+- **Expliziter Vitalstatus-Vertrag (`sensor.<name>_vital_status`):** `periodic`, `gross_motion`, `no_motion`, `bed_empty`, `unusable` — alle 2 s ohne Deduplizierung publiziert, mit `NAN`-Bereinigung von Atem-/Herzrate bei leerem Bett oder Störung sowie drei Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`, `UART Checksum Errors`).
 
 ---
 
@@ -108,11 +111,44 @@ Vor dem Push wurden alle Änderungen systematisch gegen **echtes ESPHome 2026.11
 
 ---
 
+## 4b. ADT6101P Closed-Source-Radar-Firmware & Paralleler Rust-DSP-Zweig
+
+### Recherche zur geschlossenen Radar-Firmware (MR60BHA2 / HLK-LD6002 / Andar ADT6101P)
+
+Eine Quellcode- und Community-Prüfung zu `Seeed-Projects/Seeed-mmWave-library`, `limengdu/MR60BHA2_ESPHome_external_components` sowie einschlägigen Reverse-Engineering-Projekten ergab folgende gesicherten Fakten:
+
+- **Hardware-Identität:** Das MR60BHA2-Radarmodul ist ein umgelabeltes **Hi-Link HLK-LD6002** auf Basis des **Andar ADT6101P** (ARM Cortex-M3 + 2TX/2RX 57–64 GHz FMCW SoC).
+- **Kein offener Quellcode, keine dokumentierten Konfig-Befehle:** Seeed dokumentiert explizit, dass die Radar-Firmware und deren Vital-Algorithmen Closed Source sind. Anders als beim MR60FDA2 existieren beim MR60BHA2 **keine dokumentierten UART-Schreibbefehle** für Parameter; `0xFFFF` (Firmware-Version) wird passiv gemeldet. Unsere Firmware bleibt daher bewusst **RX-only** auf dem Stock-UART (kein Risiko ungewollter Bootloader-Kommandos wie `0x3000`/`0x4000`).
+- **Bekannte Unterschiede der Seeed-Radar-Firmware-Revisionen:**
+  - `v1.6.3`: ~25 Hz saubere `0x0A13`-Phase, fehlerhafte `0x0A16`-Distanz.
+  - `v1.6.4` / `v1.6.5`: `0x0A13` auf ~10 Hz gesenkt, in `Seeed-mmWave-library` Issue #9 als deutlich verrauschter gemeldet.
+  - `v1.6.10`: Fix für nicht abfallende Atemrate beim Luftanhalten + eingebauter Datensammelmodus.
+  - `v1.6.12`: Fix für Verlust statischer Ziele `< 1,5 m`, jedoch langsamere Aktualisierung.
+- **Stand des Community-Reverse-Engineerings:**
+  - `SergeyZh/hlk-ld6002-adt6101p-internals`: dokumentiert UART1-Bootloader, Boot-Pins (`boot0`/`boot1`), Flash-Layout und JTAG/SWD-Zugang.
+  - `akkauppi/mr60bha2-internals` & `pit711/mr60bha2-radar-console`: analysierten Stock-Firmware `v1.6.12` (120 Range-Rows à ~5,74 cm, 32 Doppler-Bins à 17,28 cm/s, 4 kohärente komplexe Kanäle A/B/C/D). Bereits die **unmodifizierte Stock-Firmware v1.6.10/v1.6.12** besitzt einen Datensammelmodus (`0x0A32` RX1 / `0x0A34` RX2, zwei 8×32 komplexe Range-Doppler-Kacheln). Reproduzierbare Binärpatches auf Basis des offiziellen Seeed-`.bin` (Flash via TinyFrame `0x3000` + XMODEM-CRC) legen alle 4 Kanäle frei, bergen aber ein **echtes Brick-Risiko**, bei dem das Modul nur per J-Link/SWD-Adapter auf winzigen Lötpads wiederhergestellt werden kann (`Radar_Firmware_Recovery_Method-Jlink.zip`).
+- **Daraus abgeleitete 3-Stufen-Strategie:**
+  1. **Stufe 1 (Sicherer Eltern-Standard, umgesetzt):** Passiver Stock-UART (`0x0A13`/`0x0A04`/`0x0A16`/`0x0A17`/`0x0F09`/`0xFFFF`), null Brick-Risiko.
+  2. **Stufe 2 (Optionales R&D auf einem Zweitmodul):** Stock-Datensammelmodus (`0x0A32`/`0x0A34`) bzw. `mr60bha2-internals`, falls sich in Phase D zeigt, dass der ADT6101P-interne Range-Bin-Lock für 0,5–2 mm Neugeborenen-Hub nicht ausreicht.
+  3. **Stufe 3 (Langfristige offene Hardware-Alternative):** **Acconeer A121** (z. B. LilyGO T-Radar) mit offiziellem offenem SDK und dokumentiertem I/Q-Zugriff.
+
+### Paralleler Rust-DSP-Zweig (`firmware-rs/`)
+
+- Warum nicht einfach `duramson/mr60bha2-rs` übernehmen? Dessen `mr60bha2-proto 0.1.0` ist auf Linux-Hosts ausgelegt, verwirft bei fehlerhafter Header-Prüfsumme 7 Bytes statt Embedded-SOF-Resync, normalisiert `0x0A16` (Meter / 4-Byte) nicht und enthält weder Phasen-DSP noch eine Baby-Safety-Zustandsmaschine.
+- Unser eigener Workspace [`firmware-rs/`](../../firmware-rs/README.de.md) bietet:
+  - `mr60bha2-dsp`: `#![no_std]`, `#![deny(unsafe_code)]`, nur `libm` als externe Abhängigkeit, sauber cross-kompiliert für den XIAO ESP32-C6 (`riscv32imac-unknown-none-elf`: **12,2 KiB** `.text+.rodata`, **6.960 B** RAM vs. C++ **7.032 B**).
+  - Optionale `extern "C"`-FFI-Brücke (`--features ffi` + [`checkbaby_mr60bha2_ffi.h`](../../firmware-rs/crates/mr60bha2-dsp/include/checkbaby_mr60bha2_ffi.h)), im echten C++-Linktest (`ffi_smoke.cpp`) gegen `libmr60bha2_dsp.a` verifiziert.
+  - Gemeinsame Konformitäts-Testsuite ([`esphome/tests/conformance_scenarios.txt`](../../esphome/tests/conformance_scenarios.txt)) über alle 8 Szenarien (26 `EVAL`-Prüfpunkte) mit **0 Diff-Zeilen** zwischen C++ und Rust (in CI automatisiert).
+  - `mr60bha2-cli replay` zur Offline-Analyse echter binärer oder Hex-UART-Mitschnitte direkt auf dem Laptop.
+
+---
+
 ## 5. Roadmap (Phasen C – E)
 
 ### Phase C – Echte Hardware- & 14-Tage-Vorab-Prüfung (vor der Geburt)
 1. **MR60BHA2 Schreibtisch- & Bett-Test (`esphome/mr60bha2-checkbaby.yaml`):**
    - Flashen via USB-C auf das XIAO-ESP32-C6-Kit, Profil `Adult (Desk Test)` wählen.
+   - Diagnose-Entitäten ablesen: `Radar Firmware` (`0xFFFF`), `Phase Frame Rate` (Hz), `UART Checksum Errors` (soll `0`).
    - Verifizieren: ruhige Atmung (`periodic`), 25 s Luft anhalten (`no_motion` + `0.0`), schnelle Bewegung (`gross_motion`), Aufstehen (`bed_empty` + `unknown` für Atem-/Herzrate), 2D-Bettzone (Person neben dem Bett ignoriert).
 2. **Alarmkette & Kamera-Prüfung (`docs/development/phase-0-checkliste.md`):**
    - Echte Babywein-Aufnahme über Frigate (`crying` + `yell`).
@@ -131,3 +167,18 @@ Vor dem Push wurden alle Änderungen systematisch gegen **echtes ESPHome 2026.11
 - **Eigene Lovelace-Babyphone-Karte:** Live-Video + Zustand + Vital-Status/SNR + Ein-Tap-Quittierung/Privatmodus.
 - **Safe-Sleep-KI 2.0:** Optionaler 2×2-Kontaktbogen (4 Frames im 2-s-Abstand in einem API-Call) + Community-Puppen-Benchmark.
 - **Verifizierte Hardware-Liste & HACS-Standardliste.**
+
+---
+
+## 6. Zukünftige Upstream-To-Dos (erst nach echter Hardware-Validierung!)
+
+> **Grundsatz:** Keine Issues oder Pull Requests in fremden öffentlichen Seeed-Repositories eröffnen, bevor das Verhalten auf dem eigenen MR60BHA2-Hardware-Kit reproduziert und per UART-Mitschnitt (`mr60bha2-cli replay`) belegt wurde.
+
+Nach erfolgreicher Phase-C-Validierung auf echter Hardware prüfen und ggf. beitragen:
+
+1. **`Seeed-Projects/Seeed-mmWave-library`:**
+   - **Buffer-/SOF-Resync & Protokoll-Check:** Verifizieren, ob `fetch()` / TinyFrame-Parser auf realer Hardware bei Boot-Garbage oder langen `0x0A08`-Frames Bytes verliert; offenen Stand von PR #18, `v2-dev` und PR #11 (ggf. falsche Distanz-Einheiten / Framing) gegen echte UART-Mitschnitte abgleichen.
+   - **Dokumentation der Radar-Firmware-Unterschiede (`v1.6.3` vs. `v1.6.4/5` vs. `v1.6.10/12`):** Reale `0x0A13`-Hz-Raten und `0x0A16`-Einheiten (m vs. cm) anhand eigener Mitschnitte dokumentieren.
+2. **`limengdu/MR60BHA2_ESPHome_external_components` & Upstream ESPHome `seeed_mr60bha2`:**
+   - **Abgleich mit PR #29:** Prüfen, ob unsere Fixes — Entfernen der stillen Deduplizierung, sauberes Veröffentlichen/Zurücksetzen auf `NAN` bei leerem Bett (kein eingefrorener Puls), Filtern leerer `(0, 0)`-Slots in `0x0A04`, Meter-/cm-Normalisierung in `0x0A16` und optionaler `0x0A13`-Phasen-Export — als gezielte, minimal-invasive Upstream-PRs sinnvoll sind.
+

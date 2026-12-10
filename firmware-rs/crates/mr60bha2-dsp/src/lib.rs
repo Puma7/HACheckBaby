@@ -1,0 +1,264 @@
+//! Zero-allocation `no_std` UART parser, 2D bed-zone filter, and phase-domain
+//! breathing-movement hint DSP for the Seeed Studio MR60BHA2 60 GHz mmWave radar.
+//!
+//! Designed as a parallel Rust counterpart to `esphome/components/checkbaby_mr60bha2/mr60bha2_dsp.h`,
+//! targeting Seeed XIAO ESP32-C6 (`riscv32imac-unknown-none-elf`) as well as host replay tools.
+//!
+//! NOT A MEDICAL DEVICE. Output is a breathing-movement hint only.
+
+#![cfg_attr(not(feature = "std"), no_std)]
+#![deny(unsafe_code)]
+
+pub mod dsp;
+#[cfg(feature = "ffi")]
+pub mod ffi;
+pub mod protocol;
+
+pub use dsp::{Config, MonotonicMillis, Mr60bha2Processor, Output, Profile, VitalStatus};
+pub use protocol::{
+    calc_checksum, encode_frame, normalize_range_cm, wrap_pi, FRAME_ALT_POSITION,
+    FRAME_BREATH_RATE, FRAME_DISTANCE, FRAME_FIRMWARE, FRAME_HEART_RATE, FRAME_HUMAN_EXIST,
+    FRAME_PHASE, FRAME_POINT_CLOUD, FRAME_SOF, FRAME_STATUS_CODE, FRAME_TARGET_INFO,
+    MAX_FRAME_LEN, MAX_PAYLOAD_LEN,
+};
+
+#[cfg(test)]
+mod tests {
+    #[cfg(not(feature = "std"))]
+    extern crate std;
+    use std::vec::Vec;
+
+    use super::*;
+    use crate::protocol::TWO_PI;
+
+    fn make_frame(frame_type: u16, payload: &[u8]) -> Vec<u8> {
+        let mut buf = [0u8; MAX_FRAME_LEN];
+        let len = encode_frame(0x0001, frame_type, payload, &mut buf).expect("frame fits");
+        buf[..len].to_vec()
+    }
+
+    fn feed_frame(proc: &mut Mr60bha2Processor, frame: &[u8], t_s: f64) -> usize {
+        let mut count = 0;
+        for &b in frame {
+            if proc.feed(b, t_s).is_some() {
+                count += 1;
+            }
+        }
+        count
+    }
+
+    fn phase_frame(total: f32, breath: f32, heart: f32) -> Vec<u8> {
+        let mut p = Vec::with_capacity(12);
+        p.extend_from_slice(&total.to_le_bytes());
+        p.extend_from_slice(&breath.to_le_bytes());
+        p.extend_from_slice(&heart.to_le_bytes());
+        make_frame(FRAME_PHASE, &p)
+    }
+
+    fn breath_frame(rate: f32) -> Vec<u8> {
+        make_frame(FRAME_BREATH_RATE, &rate.to_le_bytes())
+    }
+
+    fn distance_frame(flag: u32, range: f32) -> Vec<u8> {
+        let mut p = Vec::with_capacity(8);
+        p.extend_from_slice(&flag.to_le_bytes());
+        p.extend_from_slice(&range.to_le_bytes());
+        make_frame(FRAME_DISTANCE, &p)
+    }
+
+    fn targets_frame(targets: &[(f32, f32, i32, i32)], frame_type: u16) -> Vec<u8> {
+        let mut p = Vec::with_capacity(4 + targets.len() * 16);
+        p.extend_from_slice(&(targets.len() as u32).to_le_bytes());
+        for &(x, y, dop, cid) in targets {
+            p.extend_from_slice(&x.to_le_bytes());
+            p.extend_from_slice(&y.to_le_bytes());
+            p.extend_from_slice(&dop.to_le_bytes());
+            p.extend_from_slice(&cid.to_le_bytes());
+        }
+        make_frame(frame_type, &p)
+    }
+
+    #[test]
+    fn checksum_resync_recovers_after_boot_garbage_with_embedded_sof() {
+        let mut proc = Mr60bha2Processor::default();
+        // Garbage containing 0x01 followed by bad header bytes, then a valid firmware frame.
+        let mut stream = std::vec![0xAA, 0x01, 0x00, 0x01, 0x00, 0x04, 0x0A, 0x14, 0x00];
+        stream.extend(make_frame(FRAME_FIRMWARE, &[0x01, 0x01, 0x06, 0x0C]));
+        assert_eq!(feed_frame(&mut proc, &stream, 1.0), 1);
+        let out = proc.evaluate(1.0);
+        assert!(out.has_firmware);
+        assert_eq!((out.fw_major, out.fw_sub, out.fw_modified), (1, 6, 12));
+        assert!(out.checksum_errors >= 1);
+    }
+
+    #[test]
+    fn infant_phase_dsp_detects_breathing_and_heart_rate() {
+        let mut proc = Mr60bha2Processor::default();
+        let f_breath = 36.0f32 / 60.0;
+        let f_heart = 126.0f32 / 60.0;
+        for i in 0..=140 {
+            let t = (i as f64) * 0.1;
+            if i % 5 == 0 {
+                feed_frame(&mut proc, &targets_frame(&[(0.0, 0.65, 0, 1)], FRAME_TARGET_INFO), t);
+            }
+            let total = 0.6 * libm::sinf(TWO_PI * f_breath * (t as f32))
+                + 0.08 * libm::sinf(TWO_PI * f_heart * (t as f32));
+            feed_frame(&mut proc, &phase_frame(total, 0.0, 0.0), t);
+        }
+        let out = proc.evaluate(14.0);
+        assert_eq!(out.status, VitalStatus::Periodic);
+        assert!(out.in_bed_valid && out.in_bed);
+        assert!((out.breath_rate - 36.0).abs() < 2.5);
+        assert!((out.heart_rate - 126.0).abs() < 5.0);
+        assert!((out.phase_rate_hz - 10.0).abs() < 0.3);
+    }
+
+    #[test]
+    fn pending_empty_bed_and_post_motion_never_emit_false_no_motion() {
+        let cfg = Config {
+            leave_delay_s: 60.0,
+            ..Default::default()
+        };
+        let mut proc = Mr60bha2Processor::new(cfg);
+        feed_frame(&mut proc, &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO), 1.0);
+        feed_frame(&mut proc, &breath_frame(32.0), 1.0);
+        assert_eq!(proc.evaluate(1.5).status, VitalStatus::Periodic);
+
+        // Doppler gross motion clears cached pre-movement breathing evidence.
+        feed_frame(&mut proc, &targets_frame(&[(0.0, 0.60, 3, 1)], FRAME_TARGET_INFO), 2.0);
+        assert_eq!(proc.evaluate(2.5).status, VitalStatus::GrossMotion);
+
+        // Lingering raw rate during motion hold must not re-arm breathing.
+        feed_frame(&mut proc, &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO), 3.0);
+        feed_frame(&mut proc, &breath_frame(32.0), 3.0);
+        for s in 7..=36 {
+            feed_frame(
+                &mut proc,
+                &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO),
+                f64::from(s),
+            );
+            if s >= 18 {
+                feed_frame(&mut proc, &breath_frame(0.0), f64::from(s));
+            }
+            assert_eq!(proc.evaluate(f64::from(s)).status, VitalStatus::Unusable);
+        }
+
+        // Re-establish breathing, then start empty-bed transition -> must be Unusable during debounce.
+        feed_frame(&mut proc, &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO), 38.0);
+        feed_frame(&mut proc, &breath_frame(34.0), 38.0);
+        assert_eq!(proc.evaluate(38.5).status, VitalStatus::Periodic);
+
+        for s in 40..=65 {
+            feed_frame(&mut proc, &targets_frame(&[], FRAME_TARGET_INFO), f64::from(s));
+            feed_frame(&mut proc, &distance_frame(0, 0.0), f64::from(s));
+            feed_frame(&mut proc, &breath_frame(0.0), f64::from(s));
+            assert_eq!(proc.evaluate(f64::from(s)).status, VitalStatus::Unusable);
+        }
+    }
+
+    #[test]
+    fn distance_meters_legacy_4byte_and_alt_position_work() {
+        let mut proc = Mr60bha2Processor::default();
+        feed_frame(&mut proc, &distance_frame(1, 0.72), 1.0);
+        feed_frame(&mut proc, &breath_frame(34.0), 1.0);
+        let out = proc.evaluate(1.5);
+        assert_eq!(out.status, VitalStatus::Periodic);
+        assert!((out.distance_cm - 72.0).abs() < 0.1);
+
+        // Legacy 4-byte float (0.68 m)
+        feed_frame(&mut proc, &make_frame(FRAME_DISTANCE, &0.68f32.to_le_bytes()), 2.0);
+        assert!((proc.evaluate(2.5).distance_cm - 68.0).abs() < 0.1);
+
+        // 0x0A04 empty (0,0) slot skipped; 0x0A17 fallback respects 2D zone
+        let mut proc2 = Mr60bha2Processor::default();
+        feed_frame(&mut proc2, &targets_frame(&[(0.0, 0.0, 0, 0)], FRAME_TARGET_INFO), 1.0);
+        assert_eq!(proc2.evaluate(1.5).target_count, 0);
+        let mut alt = Vec::with_capacity(8);
+        alt.extend_from_slice(&0.10f32.to_le_bytes());
+        alt.extend_from_slice(&0.65f32.to_le_bytes());
+        feed_frame(&mut proc2, &make_frame(FRAME_ALT_POSITION, &alt), 2.0);
+        feed_frame(&mut proc2, &breath_frame(36.0), 2.0);
+        let out2 = proc2.evaluate(2.5);
+        assert!(out2.in_bed_valid && out2.in_bed && out2.status == VitalStatus::Periodic);
+    }
+
+    #[test]
+    fn monotonic_millis_wraps_cleanly() {
+        let mut clk = MonotonicMillis::new();
+        let t0 = clk.update(u32::MAX - 500);
+        let t1 = clk.update(500);
+        assert!(((t1 - t0) - 1.001).abs() < 1e-6);
+    }
+
+    #[test]
+    fn false_positive_header_recovers_embedded_and_trailing_frames_and_edge_guards() {
+        let mut proc = Mr60bha2Processor::default();
+        let mut fake_hdr = std::vec![FRAME_SOF, 0x00, 0x01, 0x00, 0x17, 0x0A, 0x14];
+        fake_hdr.push(calc_checksum(&fake_hdr));
+        let fw = make_frame(FRAME_FIRMWARE, &[0x01, 0x01, 0x06, 0x0C]);
+        let br = breath_frame(34.0);
+
+        let mut stream = fake_hdr;
+        stream.extend(&fw);
+        stream.extend(&br);
+        for &b in &stream {
+            proc.feed(b, 1.0);
+        }
+        feed_frame(&mut proc, &distance_frame(1, 0.70), 1.0);
+        let out = proc.evaluate(1.5);
+        assert!(out.checksum_errors >= 1);
+        assert!(out.has_firmware && (out.fw_major, out.fw_sub, out.fw_modified) == (1, 6, 12));
+        assert_eq!(out.status, VitalStatus::Periodic);
+        assert!((out.breath_rate - 34.0).abs() < 0.1);
+
+        // Huge ghost coordinate filtered, i32::MIN Doppler triggers gross motion, NaN fails closed.
+        let mut proc2 = Mr60bha2Processor::default();
+        feed_frame(
+            &mut proc2,
+            &targets_frame(&[(1e30, 0.0, 0, 1), (0.0, 0.65, i32::MIN, 2)], FRAME_TARGET_INFO),
+            1.0,
+        );
+        let out2 = proc2.evaluate(1.5);
+        assert_eq!(out2.target_count, 1);
+        assert_eq!(out2.targets_in_bed, 1);
+        assert!(out2.distance_cm.is_finite());
+        assert_eq!(out2.status, VitalStatus::GrossMotion);
+
+        let out_nan = proc2.evaluate(f64::NAN);
+        assert_eq!(out_nan.status, VitalStatus::Unusable);
+        assert!(!out_nan.in_bed_valid);
+
+        // Large 0x0A17 jump (>12 cm) triggers gross_motion and clears breathing evidence.
+        let mut proc3 = Mr60bha2Processor::default();
+        let mut alt1 = Vec::with_capacity(8);
+        alt1.extend_from_slice(&0.0f32.to_le_bytes());
+        alt1.extend_from_slice(&0.65f32.to_le_bytes());
+        feed_frame(&mut proc3, &make_frame(FRAME_ALT_POSITION, &alt1), 1.0);
+        feed_frame(&mut proc3, &breath_frame(34.0), 1.0);
+        assert_eq!(proc3.evaluate(1.5).status, VitalStatus::Periodic);
+
+        let mut alt2 = Vec::with_capacity(8);
+        alt2.extend_from_slice(&0.0f32.to_le_bytes());
+        alt2.extend_from_slice(&0.95f32.to_le_bytes());
+        feed_frame(&mut proc3, &make_frame(FRAME_ALT_POSITION, &alt2), 2.0);
+        feed_frame(&mut proc3, &breath_frame(0.0), 2.0);
+        assert_eq!(proc3.evaluate(2.5).status, VitalStatus::GrossMotion);
+
+        feed_frame(&mut proc3, &make_frame(FRAME_ALT_POSITION, &alt2), 7.0);
+        feed_frame(&mut proc3, &breath_frame(0.0), 7.0);
+        assert_eq!(proc3.evaluate(7.5).status, VitalStatus::Unusable);
+
+        // feed_with reports EVERY recovered frame when resync recovers 2 frames in a single call.
+        let mut proc4 = Mr60bha2Processor::default();
+        let mut fake25 = std::vec![FRAME_SOF, 0x00, 0x01, 0x00, 25, 0x0A, 0x14];
+        fake25.push(calc_checksum(&fake25));
+        let mut multi = fake25;
+        multi.extend(&fw);
+        multi.extend(&br);
+        let mut seen = Vec::new();
+        for &b in &multi {
+            proc4.feed_with(b, 1.0, |ft| seen.push(ft));
+        }
+        assert_eq!(seen, std::vec![FRAME_FIRMWARE, FRAME_BREATH_RATE]);
+    }
+}

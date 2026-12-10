@@ -1,4 +1,5 @@
 #include "checkbaby_mr60bha2.h"
+#include <cstdio>
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
@@ -8,7 +9,7 @@ namespace checkbaby_mr60bha2 {
 static const char *const TAG = "checkbaby_mr60bha2";
 
 void CheckBabyMR60BHA2Component::dump_config() {
-  const auto &cfg = this->processor_.config();
+  [[maybe_unused]] const auto &cfg = this->processor_.config();
   ESP_LOGCONFIG(TAG, "CheckBaby MR60BHA2 (Not a medical device):");
   ESP_LOGCONFIG(TAG, "  Profile: %s",
                 cfg.profile == checkbaby_mr60bha2_dsp::Profile::INFANT ? "infant" : "adult");
@@ -29,10 +30,13 @@ void CheckBabyMR60BHA2Component::dump_config() {
   LOG_SENSOR("  ", "Target Count", this->num_targets_sensor_);
   LOG_SENSOR("  ", "Phase Amplitude", this->phase_amplitude_sensor_);
   LOG_SENSOR("  ", "Phase SNR", this->phase_snr_sensor_);
+  LOG_SENSOR("  ", "Phase Rate", this->phase_rate_sensor_);
+  LOG_SENSOR("  ", "Checksum Errors", this->checksum_errors_sensor_);
   LOG_SENSOR("  ", "Heartbeat", this->heartbeat_sensor_);
 #endif
 #ifdef USE_TEXT_SENSOR
   LOG_TEXT_SENSOR("  ", "Vital Status", this->vital_status_text_sensor_);
+  LOG_TEXT_SENSOR("  ", "Radar Firmware", this->firmware_version_text_sensor_);
 #endif
 }
 
@@ -77,6 +81,24 @@ void CheckBabyMR60BHA2Component::loop() {
   if (this->vital_status_text_sensor_ != nullptr) {
     this->vital_status_text_sensor_->publish_state(checkbaby_mr60bha2_dsp::vital_status_str(out.status));
   }
+  if (this->firmware_version_text_sensor_ != nullptr) {
+    const uint32_t fw_key = out.has_firmware
+                                ? ((1U << 24) | (static_cast<uint32_t>(out.fw_major) << 16) |
+                                   (static_cast<uint32_t>(out.fw_sub) << 8) |
+                                   static_cast<uint32_t>(out.fw_modified))
+                                : 0U;
+    if (fw_key != this->last_firmware_key_) {
+      if (out.has_firmware) {
+        char fw_buf[24];
+        std::snprintf(fw_buf, sizeof(fw_buf), "%u.%u.%u", static_cast<unsigned>(out.fw_major),
+                      static_cast<unsigned>(out.fw_sub), static_cast<unsigned>(out.fw_modified));
+        this->firmware_version_text_sensor_->publish_state(fw_buf);
+      } else {
+        this->firmware_version_text_sensor_->publish_state("unknown");
+      }
+      this->last_firmware_key_ = fw_key;
+    }
+  }
 #endif
 #ifdef USE_BINARY_SENSOR
   if (this->in_bed_binary_sensor_ != nullptr) {
@@ -108,6 +130,12 @@ void CheckBabyMR60BHA2Component::loop() {
   }
   if (this->phase_snr_sensor_ != nullptr) {
     this->phase_snr_sensor_->publish_state(out.phase_snr);
+  }
+  if (this->phase_rate_sensor_ != nullptr) {
+    this->phase_rate_sensor_->publish_state(out.phase_rate_hz);
+  }
+  if (this->checksum_errors_sensor_ != nullptr) {
+    this->checksum_errors_sensor_->publish_state(static_cast<float>(out.checksum_errors));
   }
   if (this->heartbeat_sensor_ != nullptr) {
     this->heartbeat_counter_ = (this->heartbeat_counter_ + 1U) % 1000000U;
