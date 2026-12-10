@@ -669,6 +669,54 @@ void test_distance_meters_legacy_4byte_alt_position_and_diagnostics() {
   }
 }
 
+void test_false_positive_header_recovers_embedded_and_trailing_frames_and_edge_guards() {
+  // 1) A false-positive 8-byte header (valid 8-bit header checksum!) claiming 23-byte payload,
+  //    whose payload actually contains a complete 13-byte valid firmware frame (0xFFFF) followed
+  //    immediately by the first 10 bytes of a breath-rate frame (0x0A14, 34.0f -> br[10]=0x08),
+  //    then the remaining 2 bytes. When the fake header's payload checksum fails (0x00 != 0x08),
+  //    BOTH real frames must be recovered losslessly!
+  {
+    Mr60bha2Processor proc;
+    std::vector<uint8_t> fake_hdr = {FRAME_SOF, 0x00, 0x01, 0x00, 0x17, 0x0A, 0x14};
+    fake_hdr.push_back(calc_checksum(fake_hdr.data(), 7));
+
+    const auto fw = make_frame(FRAME_FIRMWARE, {0x01, 0x01, 0x06, 0x0C});  // 13 bytes
+    const auto br = breath_frame(34.0f);                                    // 13 bytes
+
+    std::vector<uint8_t> stream = fake_hdr;
+    stream.insert(stream.end(), fw.begin(), fw.end());
+    stream.insert(stream.end(), br.begin(), br.end());
+
+    // Ensure the fake payload checksum byte happens to fail (it's br[7], a valid header checksum
+    // of br, which does not match ~XOR(fw + br[0..7])).
+    for (uint8_t b : stream) {
+      proc.feed(b, 1.0);
+    }
+    feed_frame(proc, distance_frame(1, 0.70f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.checksum_errors >= 1);
+    CHECK(out.has_firmware && out.fw_major == 1 && out.fw_sub == 6 && out.fw_modified == 12);
+    CHECK(out.status == VitalStatus::PERIODIC);
+    CHECK(std::fabs(out.breath_rate - 34.0f) < 0.1f);
+  }
+
+  // 2) INT32_MIN Doppler (no signed overflow UB), huge 1e30 ghost target filtered, NaN timestamp fail-closed.
+  {
+    Mr60bha2Processor proc;
+    feed_frame(proc, targets_frame({{1e30f, 0.0f, 0, 1}, {0.0f, 0.65f, INT32_MIN, 2}}), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.target_count == 1);
+    CHECK(out.targets_in_bed == 1);
+    CHECK(std::isfinite(out.distance_cm));
+    CHECK(out.status == VitalStatus::GROSS_MOTION);
+
+    // Non-finite timestamps must fail closed to UNUSABLE.
+    out = proc.evaluate(NAN);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+    CHECK(!out.in_bed_valid);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -686,6 +734,7 @@ int main() {
   test_pending_empty_bed_suppresses_no_motion_and_clears_breathing_evidence();
   test_raw_fallback_requires_new_breathing_after_gross_motion();
   test_distance_meters_legacy_4byte_alt_position_and_diagnostics();
+  test_false_positive_header_recovers_embedded_and_trailing_frames_and_edge_guards();
 
   if (g_failures == 0) {
     std::printf("ALL MR60BHA2 DSP TESTS PASSED\n");

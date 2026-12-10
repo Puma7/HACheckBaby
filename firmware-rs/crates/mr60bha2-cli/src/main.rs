@@ -352,18 +352,22 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
     };
     let mut proc = Mr60bha2Processor::new(cfg);
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
-    let mut next_eval = eval_s;
+    let mut next_eval: Option<f64> = None;
     let mut last_t = 0.0f64;
 
     // Auto-detect text hex capture (either `<t_s> <hex>` lines or plain hex lines) vs raw binary.
-    let is_text_hex = std::str::from_utf8(&raw)
-        .ok()
-        .is_some_and(|s| s.lines().any(|l| !l.trim().is_empty()) && s.bytes().all(|b| b.is_ascii()));
+    // Raw binary TinyFrame captures contain ASCII control bytes (0x01 SOF, 0x00 length/ID bytes),
+    // whereas text hex captures may include UTF-8 comments (e.g. `# Säugling`) without control chars.
+    let is_text_hex = std::str::from_utf8(&raw).ok().is_some_and(|s| {
+        s.lines().any(|l| !l.trim().is_empty())
+            && s.bytes()
+                .all(|b| !b.is_ascii_control() || matches!(b, b'\t' | b'\r' | b'\n'))
+    });
 
     if is_text_hex {
         let text = std::str::from_utf8(&raw).unwrap();
         let mut synthetic_t = 0.0f64;
-        for line in text.lines() {
+        for (line_no, line) in text.lines().enumerate() {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
@@ -371,6 +375,9 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
             let (t_s, hex_part) = if let Some((first, rest)) = trimmed.split_once(char::is_whitespace)
             {
                 if let Ok(ts) = first.parse::<f64>() {
+                    if !ts.is_finite() {
+                        return Err(format!("line {}: non-finite timestamp", line_no + 1));
+                    }
                     (ts, rest.trim())
                 } else {
                     synthetic_t += step_ms * 0.001;
@@ -387,27 +394,36 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
                 }
             }
             last_t = t_s;
-            while last_t >= next_eval {
-                let out = proc.evaluate(next_eval);
-                writeln!(out_w, "{}", format_eval_line("replay", next_eval, &out))
+            let eval_cursor = next_eval.get_or_insert(
+                // Anchor to 0 for small relative captures (< eval_s), or to first timestamp for epoch logs.
+                if t_s >= 0.0 && t_s < eval_s {
+                    eval_s
+                } else {
+                    t_s + eval_s
+                },
+            );
+            while last_t >= *eval_cursor {
+                let out = proc.evaluate(*eval_cursor);
+                writeln!(out_w, "{}", format_eval_line("replay", *eval_cursor, &out))
                     .map_err(|e| e.to_string())?;
-                next_eval += eval_s;
+                *eval_cursor += eval_s;
             }
         }
     } else {
         // Raw binary stream: assume 115200 baud (~11,520 B/s).
         let bytes_per_s = 11520.0f64;
+        let mut eval_cursor = eval_s;
         for (i, &b) in raw.iter().enumerate() {
             let t_s = (i as f64) / bytes_per_s;
             if let Some(ft) = proc.feed(b, t_s) {
                 *counts.entry(ft).or_insert(0) += 1;
             }
             last_t = t_s;
-            while last_t >= next_eval {
-                let out = proc.evaluate(next_eval);
-                writeln!(out_w, "{}", format_eval_line("replay", next_eval, &out))
+            while last_t >= eval_cursor {
+                let out = proc.evaluate(eval_cursor);
+                writeln!(out_w, "{}", format_eval_line("replay", eval_cursor, &out))
                     .map_err(|e| e.to_string())?;
-                next_eval += eval_s;
+                eval_cursor += eval_s;
             }
         }
     }
@@ -477,7 +493,7 @@ mod tests {
         run_conformance(scenarios.to_str().unwrap(), &mut out).unwrap();
         let text = String::from_utf8(out).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 20);
+        assert_eq!(lines.len(), 21);
         assert!(lines.iter().any(|l| {
             l.contains("SCENARIO=infant_phase_and_breath_hold")
                 && l.contains("status=periodic")
@@ -494,6 +510,12 @@ mod tests {
         assert!(lines.iter().any(|l| {
             l.contains("SCENARIO=alt_position_crib_zone") && l.contains("status=bed_empty")
         }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=false_positive_header_embedded_frame_recovery")
+                && l.contains("fw=1.6.12")
+                && l.contains("status=periodic")
+                && l.contains("breath=34.0")
+        }));
     }
 
     #[test]
@@ -501,6 +523,7 @@ mod tests {
         let tmp = env::temp_dir();
         let hex_path = tmp.join(format!("checkbaby_replay_{}.hex", std::process::id()));
         let bin_path = tmp.join(format!("checkbaby_replay_{}.bin", std::process::id()));
+        let epoch_path = tmp.join(format!("checkbaby_replay_epoch_{}.hex", std::process::id()));
 
         let fw_frame = encode_vec(FRAME_FIRMWARE, &[0, 1, 6, 12]);
         let mut dist_payload = [0u8; 8];
@@ -511,13 +534,21 @@ mod tests {
         let status_frame = encode_vec(FRAME_STATUS_CODE, &2u16.to_le_bytes());
 
         let hex_content = format!(
-            "# synthetic MR60BHA2 capture\n0.50 {}\n1.00 {}\n1.50 {}\n2.10 {}\n",
+            "# Messung für Kinderzimmer (UTF-8 Kommentar)\n0.50 {}\n1.00 {}\n1.50 {}\n2.10 {}\n",
             hex_str(&fw_frame),
             hex_str(&dist_frame),
             hex_str(&breath_frame),
             hex_str(&status_frame),
         );
         fs::write(&hex_path, hex_content).unwrap();
+
+        let epoch_content = format!(
+            "# Unix epoch timestamps\n1700000000.50 {}\n1700000001.00 {}\n1700000003.00 {}\n",
+            hex_str(&fw_frame),
+            hex_str(&dist_frame),
+            hex_str(&breath_frame),
+        );
+        fs::write(&epoch_path, epoch_content).unwrap();
 
         let mut bin_content = Vec::new();
         bin_content.extend_from_slice(&fw_frame);
@@ -543,6 +574,17 @@ mod tests {
         assert!(text_hex.contains("FRAME 0xFFFF (0xFFFF Firmware) = 1"));
         assert!(text_hex.contains("FRAME 0x0A16 (0x0A16 Distance) = 1"));
 
+        let mut out_epoch = Vec::new();
+        let epoch_args = vec![
+            epoch_path.to_string_lossy().into_owned(),
+            "--eval-s".to_string(),
+            "2.0".to_string(),
+        ];
+        run_replay(&epoch_args, &mut out_epoch).unwrap();
+        let text_epoch = String::from_utf8(out_epoch).unwrap();
+        assert!(text_epoch.contains("SCENARIO=replay t=1700000002.50"));
+        assert!(text_epoch.contains("status=periodic"));
+
         let mut out_bin = Vec::new();
         let bin_args = vec![
             bin_path.to_string_lossy().into_owned(),
@@ -565,6 +607,7 @@ mod tests {
 
         let _ = fs::remove_file(&hex_path);
         let _ = fs::remove_file(&bin_path);
+        let _ = fs::remove_file(&epoch_path);
     }
 }
 

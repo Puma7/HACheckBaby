@@ -224,53 +224,81 @@ class Mr60bha2Processor {
   }
 
   /// Feed one UART byte at monotonic timestamp `now_s` (seconds).
-  /// Returns true whenever a valid complete frame was parsed.
+  /// Returns true whenever at least one valid complete frame was parsed.
   bool feed(uint8_t byte, double now_s) {
+    if (!std::isfinite(now_s)) {
+      return false;
+    }
     if (rx_len_ == 0) {
       if (byte != FRAME_SOF) {
         return false;
       }
-      rx_buf_[rx_len_++] = byte;
+      rx_buf_[0] = byte;
+      rx_len_ = 1;
+      header_valid_ = false;
+      expected_payload_len_ = 0;
       return false;
     }
 
     if (rx_len_ >= MAX_FRAME_LEN) {
-      resync_from_(1);
+      header_valid_ = false;
+      expected_payload_len_ = 0;
+      shift_to_next_sof_(1);
+      if (rx_len_ == 0) {
+        if (byte != FRAME_SOF) {
+          return false;
+        }
+        rx_buf_[0] = byte;
+        rx_len_ = 1;
+        return false;
+      }
     }
     rx_buf_[rx_len_++] = byte;
 
-    if (rx_len_ < 8) {
-      return false;
-    }
-
-    if (rx_len_ == 8) {
-      const uint16_t payload_len = read_u16_be(&rx_buf_[3]);
-      if (payload_len > MAX_PAYLOAD_LEN || calc_checksum(rx_buf_, 7) != rx_buf_[7]) {
-        ++checksum_errors_;
-        resync_from_(1);
-        return false;
+    bool parsed_any = false;
+    while (rx_len_ >= 8) {
+      if (!header_valid_) {
+        const uint16_t payload_len = read_u16_be(&rx_buf_[3]);
+        if (payload_len > MAX_PAYLOAD_LEN || calc_checksum(rx_buf_, 7) != rx_buf_[7]) {
+          ++checksum_errors_;
+          shift_to_next_sof_(1);
+          continue;
+        }
+        expected_payload_len_ = payload_len;
+        header_valid_ = true;
       }
-      expected_payload_len_ = payload_len;
-      return false;
-    }
 
-    const size_t total_len = 8 + static_cast<size_t>(expected_payload_len_) + 1;
-    if (rx_len_ < total_len) {
-      return false;
-    }
+      const size_t total_len = 8 + static_cast<size_t>(expected_payload_len_) + 1;
+      if (rx_len_ < total_len) {
+        break;
+      }
 
-    const uint8_t expected_ck = rx_buf_[8 + expected_payload_len_];
-    if (calc_checksum(&rx_buf_[8], expected_payload_len_) != expected_ck) {
-      ++checksum_errors_;
-      resync_from_(1);
-      return false;
-    }
+      const uint8_t expected_ck = rx_buf_[8 + expected_payload_len_];
+      if (calc_checksum(&rx_buf_[8], expected_payload_len_) != expected_ck) {
+        ++checksum_errors_;
+        header_valid_ = false;
+        expected_payload_len_ = 0;
+        shift_to_next_sof_(1);
+        continue;
+      }
 
-    const uint16_t frame_type = read_u16_be(&rx_buf_[5]);
-    process_frame_(frame_type, &rx_buf_[8], expected_payload_len_, now_s);
-    rx_len_ = 0;
-    expected_payload_len_ = 0;
-    return true;
+      const uint16_t frame_type = read_u16_be(&rx_buf_[5]);
+      const size_t payload_len = expected_payload_len_;
+      process_frame_(frame_type, &rx_buf_[8], payload_len, now_s);
+      parsed_any = true;
+      header_valid_ = false;
+      expected_payload_len_ = 0;
+      if (rx_len_ > total_len) {
+        const size_t remaining = rx_len_ - total_len;
+        std::memmove(rx_buf_, &rx_buf_[total_len], remaining);
+        rx_len_ = remaining;
+        shift_to_next_sof_(0);
+      } else {
+        rx_len_ = 0;
+        break;
+      }
+    }
+    return parsed_any;
   }
 
   /// Evaluate current vital status, presence, and rates at `now_s`.
@@ -286,7 +314,7 @@ class Mr60bha2Processor {
     out.fw_modified = fw_modified_;
     out.has_firmware = has_firmware_;
 
-    if (!has_any_frame_ || (now_s - last_frame_s_) > cfg_.uart_timeout_s) {
+    if (!std::isfinite(now_s) || !has_any_frame_ || !((now_s - last_frame_s_) <= cfg_.uart_timeout_s)) {
       presence_valid_ = false;
       presence_in_bed_ = false;
       cand_valid_ = false;
@@ -402,26 +430,18 @@ class Mr60bha2Processor {
   }
 
  private:
-  void resync_from_(size_t start_idx) {
+  void shift_to_next_sof_(size_t start_idx) {
     for (size_t i = start_idx; i < rx_len_; ++i) {
       if (rx_buf_[i] == FRAME_SOF) {
-        const size_t remaining = rx_len_ - i;
-        std::memmove(rx_buf_, &rx_buf_[i], remaining);
-        rx_len_ = remaining;
-        expected_payload_len_ = 0;
-        if (rx_len_ >= 8) {
-          const uint16_t payload_len = read_u16_be(&rx_buf_[3]);
-          if (payload_len <= MAX_PAYLOAD_LEN && calc_checksum(rx_buf_, 7) == rx_buf_[7]) {
-            expected_payload_len_ = payload_len;
-            return;
-          }
-          resync_from_(1);
+        if (i > 0) {
+          const size_t remaining = rx_len_ - i;
+          std::memmove(rx_buf_, &rx_buf_[i], remaining);
+          rx_len_ = remaining;
         }
         return;
       }
     }
     rx_len_ = 0;
-    expected_payload_len_ = 0;
   }
 
   void record_distance_cm_(float range_cm, uint32_t range_flag, double now_s) {
@@ -550,7 +570,7 @@ class Mr60bha2Processor {
           const float x_cm = x_m * 100.0f;
           const float y_cm = y_m * 100.0f;
           const float dist_cm = std::sqrt(x_cm * x_cm + y_cm * y_cm);
-          alt_pos_valid_target_ = (dist_cm >= 5.0f && dist_cm <= 650.0f);
+          alt_pos_valid_target_ = std::isfinite(dist_cm) && (dist_cm >= 5.0f && dist_cm <= 650.0f);
           alt_pos_dist_cm_ = alt_pos_valid_target_ ? dist_cm : 0.0f;
           alt_pos_in_bed_ = alt_pos_valid_target_ &&
                             (cfg_.use_2d_zone
@@ -585,10 +605,11 @@ class Mr60bha2Processor {
           const float y_m = read_f32_le(tp + 4);
           const int32_t dop = read_i32_le(tp + 8);
           if (!std::isfinite(x_m) || !std::isfinite(y_m) || (x_m == 0.0f && y_m == 0.0f)) continue;
-          ++active_targets;
           const float x_cm = x_m * 100.0f;
           const float y_cm = y_m * 100.0f;
           const float dist_cm = std::sqrt(x_cm * x_cm + y_cm * y_cm);
+          if (!std::isfinite(dist_cm) || dist_cm > 1000.0f) continue;
+          ++active_targets;
           if (!have_any || dist_cm < closest_any_2d_cm_) {
             closest_any_2d_cm_ = dist_cm;
             have_any = true;
@@ -601,7 +622,8 @@ class Mr60bha2Processor {
               best_2d_distance_cm_ = dist_cm;
               have_in_bed = true;
             }
-            if (std::abs(dop) >= cfg_.gross_motion_doppler) {
+            const int64_t abs_dop = dop < 0 ? -static_cast<int64_t>(dop) : static_cast<int64_t>(dop);
+            if (abs_dop >= static_cast<int64_t>(cfg_.gross_motion_doppler)) {
               mark_gross_motion_(now_s);
             }
           }
@@ -1067,6 +1089,7 @@ class Mr60bha2Processor {
   // RX state
   uint8_t rx_buf_[MAX_FRAME_LEN]{};
   size_t rx_len_ = 0;
+  bool header_valid_ = false;
   uint16_t expected_payload_len_ = 0;
   uint32_t frames_ok_ = 0;
   uint32_t phase_frames_ok_ = 0;

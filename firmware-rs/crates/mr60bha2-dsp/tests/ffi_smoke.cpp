@@ -65,9 +65,43 @@ int main() {
   }
   auto *proc = static_cast<CheckBabyMr60bha2Processor *>(mem);
   CheckBabyMr60bha2Config cfg = checkbaby_mr60bha2_default_config();
+
+  // Reject invalid profile discriminant, NaN config fields, and misaligned pointers cleanly.
+  CheckBabyMr60bha2Config bad_profile = cfg;
+  bad_profile.profile = 99;
+  if (checkbaby_mr60bha2_init(proc, &bad_profile)) {
+    std::free(mem);
+    return 10;
+  }
+  CheckBabyMr60bha2Config bad_nan = cfg;
+  bad_nan.uart_timeout_s = NAN;
+  if (checkbaby_mr60bha2_init(proc, &bad_nan)) {
+    std::free(mem);
+    return 11;
+  }
+  auto *misaligned = reinterpret_cast<CheckBabyMr60bha2Processor *>(static_cast<uint8_t *>(mem) + 1);
+  if (proc_align > 1 && checkbaby_mr60bha2_init(misaligned, &cfg)) {
+    std::free(mem);
+    return 12;
+  }
+
   if (!checkbaby_mr60bha2_init(proc, &cfg)) {
     std::free(mem);
     return 3;
+  }
+  if (checkbaby_mr60bha2_feed(proc, 0x01, NAN)) {
+    std::free(mem);
+    return 13;
+  }
+  cfg.profile = CHECKBABY_PROFILE_ADULT;
+  if (!checkbaby_mr60bha2_set_config(proc, &cfg)) {
+    std::free(mem);
+    return 14;
+  }
+  cfg.profile = CHECKBABY_PROFILE_INFANT;
+  if (!checkbaby_mr60bha2_set_config(proc, &cfg)) {
+    std::free(mem);
+    return 15;
   }
 
   // Feed 0x0A16 (0.72 m -> 72 cm), 0x0A14 (35.0/min), and 0xFFFF (fw 1.6.12).
@@ -85,6 +119,10 @@ int main() {
   }
 
   CheckBabyMr60bha2Output out{};
+  if (checkbaby_mr60bha2_evaluate(proc, NAN, &out)) {
+    std::free(mem);
+    return 16;
+  }
   if (!checkbaby_mr60bha2_evaluate(proc, 1.5, &out)) {
     std::free(mem);
     return 4;

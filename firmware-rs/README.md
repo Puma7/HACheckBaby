@@ -24,8 +24,8 @@ This workspace is the **parallel Rust implementation** of the Seeed Studio MR60B
 
 Measured with `rustc` release build (`--target riscv32imac-unknown-none-elf`) and `readelf -S`:
 
-- **Code + read-only data (`.text` + `.rodata`, excluding `libm`):** `12,428 B` + `371 B` = **`12.5 KiB`** (`.data = 0 B`, `.bss = 0 B`).
-- **State RAM (`size_of::<Mr60bha2Processor>()`):** **`6,944 B`** (align 8) vs. **`7,024 B`** (align 8) in the C++ counterpart (`Mr60bha2Processor`) — zero dynamic heap allocations.
+- **Code + read-only data (`.text` + `.rodata`, excluding `libm`):** `11,904 B` + `371 B` = **`12.0 KiB`** (`.data = 0 B`, `.bss = 0 B`).
+- **State RAM (`size_of::<Mr60bha2Processor>()`):** **`6,952 B`** (align 8) vs. **`7,024 B`** (align 8) in the C++ counterpart (`Mr60bha2Processor`) — zero dynamic heap allocations.
 
 ## Running Tests, Cross-Compile & Conformance Diff
 

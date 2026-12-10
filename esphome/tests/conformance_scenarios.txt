@@ -86,3 +86,12 @@ EVAL 3.5
 TARGETS 14.0 0
 ALT 14.0 1.20 0.80
 EVAL 14.5
+
+SCENARIO false_positive_header_embedded_frame_recovery
+# Fake valid header (len=23, type=0x0A14, hdr_ck=0xF6) followed by valid FW(1.6.12) + BREATH(34.0)
+RAW_HEX 1.0 01000100170A14F6
+FW 1.0 1 1 6 12
+BREATH 1.0 34.0
+DIST 1.0 1 0.70
+EVAL 1.5
+

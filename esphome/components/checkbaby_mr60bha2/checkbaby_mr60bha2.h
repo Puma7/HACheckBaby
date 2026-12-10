@@ -66,8 +66,7 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   uint32_t publish_interval_ms_{2000};
   uint32_t last_publish_ms_{0};
   uint32_t heartbeat_counter_{0};
-  bool firmware_published_{false};
-  bool firmware_known_published_{false};
+  uint32_t last_firmware_key_{0xFFFFFFFFU};
 };
 
 }  // namespace checkbaby_mr60bha2

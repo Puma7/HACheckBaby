@@ -43,6 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: >-
           g++ -std=c++17 -Wall -Wextra -Werror -O2
+          -fsanitize=address,undefined -fno-omit-frame-pointer
           -I esphome/components/checkbaby_mr60bha2
           esphome/tests/test_mr60bha2_dsp.cpp
           -o /tmp/test_mr60bha2_dsp

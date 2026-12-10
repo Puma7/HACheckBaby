@@ -211,6 +211,7 @@ pub struct Mr60bha2Processor {
     // RX state
     rx_buf: [u8; MAX_FRAME_LEN],
     rx_len: usize,
+    header_valid: bool,
     expected_payload_len: u16,
     frames_ok: u32,
     phase_frames_ok: u32,
@@ -299,6 +300,7 @@ impl Mr60bha2Processor {
             cfg,
             rx_buf: [0u8; MAX_FRAME_LEN],
             rx_len: 0,
+            header_valid: false,
             expected_payload_len: 0,
             frames_ok: 0,
             phase_frames_ok: 0,
@@ -382,60 +384,85 @@ impl Mr60bha2Processor {
     }
 
     /// Feed one UART byte at monotonic timestamp `now_s` (seconds).
-    /// Returns `Some(frame_type)` whenever a valid complete frame was parsed.
+    /// Returns `Some(frame_type)` of the last valid complete frame parsed during this byte.
     pub fn feed(&mut self, byte: u8, now_s: f64) -> Option<u16> {
+        if !now_s.is_finite() {
+            return None;
+        }
         if self.rx_len == 0 {
             if byte != FRAME_SOF {
                 return None;
             }
             self.rx_buf[0] = byte;
             self.rx_len = 1;
+            self.header_valid = false;
+            self.expected_payload_len = 0;
             return None;
         }
 
         if self.rx_len >= MAX_FRAME_LEN {
-            self.resync_from(1);
+            self.header_valid = false;
+            self.expected_payload_len = 0;
+            self.shift_to_next_sof(1);
+            if self.rx_len == 0 {
+                if byte != FRAME_SOF {
+                    return None;
+                }
+                self.rx_buf[0] = byte;
+                self.rx_len = 1;
+                return None;
+            }
         }
         self.rx_buf[self.rx_len] = byte;
         self.rx_len += 1;
 
-        if self.rx_len < 8 {
-            return None;
-        }
-
-        if self.rx_len == 8 {
-            let payload_len = read_u16_be(&self.rx_buf[3..5]);
-            if usize::from(payload_len) > MAX_PAYLOAD_LEN
-                || calc_checksum(&self.rx_buf[0..7]) != self.rx_buf[7]
-            {
-                self.checksum_errors = self.checksum_errors.wrapping_add(1);
-                self.resync_from(1);
-                return None;
+        let mut last_parsed: Option<u16> = None;
+        while self.rx_len >= 8 {
+            if !self.header_valid {
+                let payload_len = read_u16_be(&self.rx_buf[3..5]);
+                if usize::from(payload_len) > MAX_PAYLOAD_LEN
+                    || calc_checksum(&self.rx_buf[0..7]) != self.rx_buf[7]
+                {
+                    self.checksum_errors = self.checksum_errors.wrapping_add(1);
+                    self.shift_to_next_sof(1);
+                    continue;
+                }
+                self.expected_payload_len = payload_len;
+                self.header_valid = true;
             }
-            self.expected_payload_len = payload_len;
-            return None;
-        }
 
-        let payload_len = usize::from(self.expected_payload_len);
-        let total_len = 8 + payload_len + 1;
-        if self.rx_len < total_len {
-            return None;
-        }
+            let payload_len = usize::from(self.expected_payload_len);
+            let total_len = 8 + payload_len + 1;
+            if self.rx_len < total_len {
+                break;
+            }
 
-        let expected_ck = self.rx_buf[8 + payload_len];
-        if calc_checksum(&self.rx_buf[8..8 + payload_len]) != expected_ck {
-            self.checksum_errors = self.checksum_errors.wrapping_add(1);
-            self.resync_from(1);
-            return None;
-        }
+            let expected_ck = self.rx_buf[8 + payload_len];
+            if calc_checksum(&self.rx_buf[8..8 + payload_len]) != expected_ck {
+                self.checksum_errors = self.checksum_errors.wrapping_add(1);
+                self.header_valid = false;
+                self.expected_payload_len = 0;
+                self.shift_to_next_sof(1);
+                continue;
+            }
 
-        let frame_type = read_u16_be(&self.rx_buf[5..7]);
-        let mut payload = [0u8; MAX_PAYLOAD_LEN];
-        payload[..payload_len].copy_from_slice(&self.rx_buf[8..8 + payload_len]);
-        self.rx_len = 0;
-        self.expected_payload_len = 0;
-        self.process_frame(frame_type, &payload[..payload_len], now_s);
-        Some(frame_type)
+            let frame_type = read_u16_be(&self.rx_buf[5..7]);
+            let mut payload = [0u8; MAX_PAYLOAD_LEN];
+            payload[..payload_len].copy_from_slice(&self.rx_buf[8..8 + payload_len]);
+            self.header_valid = false;
+            self.expected_payload_len = 0;
+            if self.rx_len > total_len {
+                let remaining = self.rx_len - total_len;
+                self.rx_buf.copy_within(total_len..self.rx_len, 0);
+                self.rx_len = remaining;
+                self.shift_to_next_sof(0);
+            } else {
+                self.rx_len = 0;
+            }
+            self.process_frame(frame_type, &payload[..payload_len], now_s);
+            last_parsed = Some(frame_type);
+        }
+        last_parsed
     }
 
     /// Evaluate current vital status, presence, and rates at `now_s`.
@@ -454,7 +481,11 @@ impl Mr60bha2Processor {
         };
 
         let timeout = f64::from(self.cfg.uart_timeout_s);
-        if !self.has_any_frame || (now_s - self.last_frame_s) > timeout {
+        if !now_s.is_finite()
+            || !timeout.is_finite()
+            || !self.has_any_frame
+            || (now_s - self.last_frame_s) > timeout
+        {
             self.presence_valid = false;
             self.presence_in_bed = false;
             self.cand_valid = false;
@@ -567,32 +598,19 @@ impl Mr60bha2Processor {
         out
     }
 
-    fn resync_from(&mut self, mut start_idx: usize) {
-        loop {
-            let found = self.rx_buf[start_idx..self.rx_len]
-                .iter()
-                .position(|&b| b == FRAME_SOF)
-                .map(|rel| start_idx + rel);
-            let Some(pos) = found else {
-                self.rx_len = 0;
-                self.expected_payload_len = 0;
-                return;
-            };
+    fn shift_to_next_sof(&mut self, start_idx: usize) {
+        let found = self.rx_buf[start_idx..self.rx_len]
+            .iter()
+            .position(|&b| b == FRAME_SOF)
+            .map(|rel| start_idx + rel);
+        let Some(pos) = found else {
+            self.rx_len = 0;
+            return;
+        };
+        if pos > 0 {
             let remaining = self.rx_len - pos;
             self.rx_buf.copy_within(pos..self.rx_len, 0);
             self.rx_len = remaining;
-            self.expected_payload_len = 0;
-            if self.rx_len < 8 {
-                return;
-            }
-            let payload_len = read_u16_be(&self.rx_buf[3..5]);
-            if usize::from(payload_len) <= MAX_PAYLOAD_LEN
-                && calc_checksum(&self.rx_buf[0..7]) == self.rx_buf[7]
-            {
-                self.expected_payload_len = payload_len;
-                return;
-            }
-            start_idx = 1;
         }
     }
 
@@ -739,7 +757,7 @@ impl Mr60bha2Processor {
                     let x_cm = x_m * 100.0;
                     let y_cm = y_m * 100.0;
                     let dist_cm = libm::sqrtf(x_cm * x_cm + y_cm * y_cm);
-                    self.alt_pos_valid_target = (5.0..=650.0).contains(&dist_cm);
+                    self.alt_pos_valid_target = dist_cm.is_finite() && (5.0..=650.0).contains(&dist_cm);
                     self.alt_pos_dist_cm = if self.alt_pos_valid_target {
                         dist_cm
                     } else {
@@ -786,10 +804,13 @@ impl Mr60bha2Processor {
                     if !x_m.is_finite() || !y_m.is_finite() || (x_m == 0.0 && y_m == 0.0) {
                         continue;
                     }
-                    active_targets += 1;
                     let x_cm = x_m * 100.0;
                     let y_cm = y_m * 100.0;
                     let dist_cm = libm::sqrtf(x_cm * x_cm + y_cm * y_cm);
+                    if !dist_cm.is_finite() || dist_cm > 1000.0 {
+                        continue;
+                    }
+                    active_targets += 1;
                     if !have_any || dist_cm < self.closest_any_2d_cm {
                         self.closest_any_2d_cm = dist_cm;
                         have_any = true;
@@ -804,7 +825,7 @@ impl Mr60bha2Processor {
                             self.best_2d_distance_cm = dist_cm;
                             have_in_bed = true;
                         }
-                        if dop.saturating_abs() >= self.cfg.gross_motion_doppler {
+                        if i64::from(dop).abs() >= i64::from(self.cfg.gross_motion_doppler) {
                             self.mark_gross_motion(now_s);
                         }
                     }

@@ -123,7 +123,8 @@ int main(int argc, char **argv) {
       double t_s = 0.0;
       std::string hex;
       iss >> t_s >> hex;
-      for (size_t i = 0; i + 1 < hex.size(); i += 2) {
+      if (hex.size() % 2 != 0) return 2;
+      for (size_t i = 0; i < hex.size(); i += 2) {
         int hi = hex_nibble(hex[i]);
         int lo = hex_nibble(hex[i + 1]);
         if (hi < 0 || lo < 0) return 2;

@@ -24,8 +24,8 @@ Dieser Workspace ist die **parallele Rust-Implementierung** des Seeed-Studio-MR6
 
 Gemessen per `rustc`-Release-Build (`--target riscv32imac-unknown-none-elf`) und `readelf -S`:
 
-- **Code + Konstanten (`.text` + `.rodata`, ohne `libm`):** `12.428 B` + `371 B` = **`12,5 KiB`** (`.data = 0 B`, `.bss = 0 B`).
-- **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`6.944 B`** (Alignment 8) gegenüber **`7.024 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`) — ohne dynamische Heap-Allokation.
+- **Code + Konstanten (`.text` + `.rodata`, ohne `libm`):** `11.904 B` + `371 B` = **`12,0 KiB`** (`.data = 0 B`, `.bss = 0 B`).
+- **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`6.952 B`** (Alignment 8) gegenüber **`7.024 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`) — ohne dynamische Heap-Allokation.
 
 ## Tests, Cross-Compile & Konformitäts-Diff ausführen
 

@@ -82,6 +82,7 @@ size_t checkbaby_mr60bha2_config_size(void);
 size_t checkbaby_mr60bha2_output_size(void);
 CheckBabyMr60bha2Config checkbaby_mr60bha2_default_config(void);
 bool checkbaby_mr60bha2_init(CheckBabyMr60bha2Processor *slot, const CheckBabyMr60bha2Config *cfg);
+bool checkbaby_mr60bha2_set_config(CheckBabyMr60bha2Processor *proc, const CheckBabyMr60bha2Config *cfg);
 bool checkbaby_mr60bha2_feed(CheckBabyMr60bha2Processor *proc, uint8_t byte, double now_s);
 bool checkbaby_mr60bha2_evaluate(CheckBabyMr60bha2Processor *proc, double now_s, CheckBabyMr60bha2Output *out);
 

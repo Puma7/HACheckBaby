@@ -189,4 +189,43 @@ mod tests {
         let t1 = clk.update(500);
         assert!(((t1 - t0) - 1.001).abs() < 1e-6);
     }
+
+    #[test]
+    fn false_positive_header_recovers_embedded_and_trailing_frames_and_edge_guards() {
+        let mut proc = Mr60bha2Processor::default();
+        let mut fake_hdr = std::vec![FRAME_SOF, 0x00, 0x01, 0x00, 0x17, 0x0A, 0x14];
+        fake_hdr.push(calc_checksum(&fake_hdr));
+        let fw = make_frame(FRAME_FIRMWARE, &[0x01, 0x01, 0x06, 0x0C]);
+        let br = breath_frame(34.0);
+
+        let mut stream = fake_hdr;
+        stream.extend(&fw);
+        stream.extend(&br);
+        for &b in &stream {
+            proc.feed(b, 1.0);
+        }
+        feed_frame(&mut proc, &distance_frame(1, 0.70), 1.0);
+        let out = proc.evaluate(1.5);
+        assert!(out.checksum_errors >= 1);
+        assert!(out.has_firmware && (out.fw_major, out.fw_sub, out.fw_modified) == (1, 6, 12));
+        assert_eq!(out.status, VitalStatus::Periodic);
+        assert!((out.breath_rate - 34.0).abs() < 0.1);
+
+        // Huge ghost coordinate filtered, i32::MIN Doppler triggers gross motion, NaN fails closed.
+        let mut proc2 = Mr60bha2Processor::default();
+        feed_frame(
+            &mut proc2,
+            &targets_frame(&[(1e30, 0.0, 0, 1), (0.0, 0.65, i32::MIN, 2)], FRAME_TARGET_INFO),
+            1.0,
+        );
+        let out2 = proc2.evaluate(1.5);
+        assert_eq!(out2.target_count, 1);
+        assert_eq!(out2.targets_in_bed, 1);
+        assert!(out2.distance_cm.is_finite());
+        assert_eq!(out2.status, VitalStatus::GrossMotion);
+
+        let out_nan = proc2.evaluate(f64::NAN);
+        assert_eq!(out_nan.status, VitalStatus::Unusable);
+        assert!(!out_nan.in_bed_valid);
+    }
 }

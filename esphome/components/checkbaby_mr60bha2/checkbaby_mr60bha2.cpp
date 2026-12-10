@@ -82,16 +82,21 @@ void CheckBabyMR60BHA2Component::loop() {
     this->vital_status_text_sensor_->publish_state(checkbaby_mr60bha2_dsp::vital_status_str(out.status));
   }
   if (this->firmware_version_text_sensor_ != nullptr) {
-    if (out.has_firmware && !this->firmware_known_published_) {
-      char fw_buf[24];
-      std::snprintf(fw_buf, sizeof(fw_buf), "%u.%u.%u", static_cast<unsigned>(out.fw_major),
-                    static_cast<unsigned>(out.fw_sub), static_cast<unsigned>(out.fw_modified));
-      this->firmware_version_text_sensor_->publish_state(fw_buf);
-      this->firmware_known_published_ = true;
-      this->firmware_published_ = true;
-    } else if (!out.has_firmware && !this->firmware_published_) {
-      this->firmware_version_text_sensor_->publish_state("unknown");
-      this->firmware_published_ = true;
+    const uint32_t fw_key = out.has_firmware
+                                ? ((1U << 24) | (static_cast<uint32_t>(out.fw_major) << 16) |
+                                   (static_cast<uint32_t>(out.fw_sub) << 8) |
+                                   static_cast<uint32_t>(out.fw_modified))
+                                : 0U;
+    if (fw_key != this->last_firmware_key_) {
+      if (out.has_firmware) {
+        char fw_buf[24];
+        std::snprintf(fw_buf, sizeof(fw_buf), "%u.%u.%u", static_cast<unsigned>(out.fw_major),
+                      static_cast<unsigned>(out.fw_sub), static_cast<unsigned>(out.fw_modified));
+        this->firmware_version_text_sensor_->publish_state(fw_buf);
+      } else {
+        this->firmware_version_text_sensor_->publish_state("unknown");
+      }
+      this->last_firmware_key_ = fw_key;
     }
   }
 #endif
