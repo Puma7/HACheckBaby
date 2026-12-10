@@ -34,11 +34,11 @@ Example manifest (`cases.json`):
 ]
 
 Live run (copy doll/empty-crib test photos into HA's `/media/checkbaby_bench/` first;
-uses validated HTTPS for remote hosts, or `http://127.0.0.1:8123` for loopback only):
-    python scripts/benchmark_ai.py \
+uses validated HTTPS for remote hosts, or `http://127.0.0.1:8123` for loopback only;
+pass the token via `HA_TOKEN` or `--token-file`, never on argv):
+    HA_TOKEN=... python scripts/benchmark_ai.py \
         --manifest cases.json \
         --ha-url https://homeassistant.local:8123 \
-        --token "$HA_TOKEN" \
         --entity ai_task.google_ai_task \
         --entity ai_task.ollama_gemma3 \
         --save-responses responses.json
@@ -474,7 +474,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--manifest", required=True, type=Path, help="Path to JSON list of labeled doll/empty-crib cases.")
     parser.add_argument("--responses", type=Path, help="Offline mode: path to saved responses JSON to score.")
     parser.add_argument("--ha-url", default=os.environ.get("HA_URL"), help="Home Assistant base URL (or $HA_URL).")
-    parser.add_argument("--token", default=os.environ.get("HA_TOKEN"), help="Long-lived HA token (or $HA_TOKEN).")
+    parser.add_argument(
+        "--token-file",
+        type=Path,
+        help="Path to file containing the long-lived HA token (or set $HA_TOKEN; never passed on argv).",
+    )
     parser.add_argument("--entity", action="append", default=[], help="ai_task entity ID (repeat to compare models).")
     parser.add_argument("--language", default="en", help="Prompt language for reason text (default: en).")
     parser.add_argument("--timeout", type=float, default=25.0, help="Per-request HTTP timeout in seconds.")
@@ -491,8 +495,16 @@ def main(argv: list[str] | None = None) -> int:
         saved = json.loads(args.responses.read_text(encoding="utf-8"))
         results = run_offline(manifest, saved)
     else:
-        if not args.ha_url or not args.token or not args.entity:
-            parser.error("Live mode requires --ha-url, --token, and at least one --entity (or pass --responses).")
+        token = (
+            args.token_file.read_text(encoding="utf-8").strip()
+            if args.token_file is not None
+            else (os.environ.get("HA_TOKEN") or "").strip()
+        )
+        if not args.ha_url or not token or not args.entity:
+            parser.error(
+                "Live mode requires --ha-url, $HA_TOKEN (or --token-file), and at least one --entity "
+                "(or pass --responses)."
+            )
         try:
             args.ha_url = validate_ha_url(args.ha_url)
         except ValueError as url_err:
@@ -510,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
                 instructions = build_instructions(args.language, profile, reason)
                 data, latency_ms, err = call_ha_ai_task(
                     ha_url=args.ha_url,
-                    token=args.token,
+                    token=token,
                     entity_id=entity_id,
                     instructions=instructions,
                     media_content_id=media_id,

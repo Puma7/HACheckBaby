@@ -452,6 +452,83 @@ void test_missing_breathing_frames_report_unusable() {
   CHECK(std::isfinite(wrapped) && std::fabs(wrapped) <= kPi + 1e-4f);
 }
 
+void test_pending_empty_bed_suppresses_no_motion_and_clears_breathing_evidence() {
+  // 1) Raw fallback: child lifted out without motion -> fresh no-target distance + 0.0 rate
+  //    must NEVER produce NO_MOTION during the 60 s leave_delay_s debounce.
+  {
+    Config cfg;
+    cfg.leave_delay_s = 60.0f;
+    Mr60bha2Processor proc(cfg);
+    feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+    feed_frame(proc, breath_frame(32.0f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+    // 30 s of no-target + zero rate during the 60 s debounce -> must stay UNUSABLE (never NO_MOTION).
+    for (int s = 2; s <= 32; ++s) {
+      feed_frame(proc, distance_frame(0, 0.0f), static_cast<double>(s));
+      feed_frame(proc, breath_frame(0.0f), static_cast<double>(s));
+      out = proc.evaluate(static_cast<double>(s));
+      CHECK(out.status != VitalStatus::NO_MOTION);
+      CHECK(out.status == VitalStatus::UNUSABLE);
+    }
+
+    // Occupancy returns with 0.0 rate (no fresh breathing yet) -> must remain UNUSABLE until breathing returns!
+    feed_frame(proc, distance_frame(1, 70.0f), 33.0);
+    feed_frame(proc, breath_frame(0.0f), 33.0);
+    out = proc.evaluate(33.5);
+    CHECK(out.in_bed_valid && out.in_bed);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+
+    // Once real breathing is re-established, a genuine subsequent pause while steadily occupied reports NO_MOTION.
+    feed_frame(proc, distance_frame(1, 70.0f), 35.0);
+    feed_frame(proc, breath_frame(32.0f), 35.0);
+    out = proc.evaluate(35.5);
+    CHECK(out.status == VitalStatus::PERIODIC);
+    feed_frame(proc, distance_frame(1, 70.0f), 37.0);
+    feed_frame(proc, breath_frame(0.0f), 37.0);
+    out = proc.evaluate(37.5);
+    CHECK(out.status == VitalStatus::NO_MOTION);
+  }
+
+  // 2) Phase DSP: periodic breathing -> pending leave with flat phase -> return with flat phase stays UNUSABLE.
+  {
+    Config cfg;
+    cfg.profile = Profile::ADULT;
+    cfg.leave_delay_s = 60.0f;
+    Mr60bha2Processor proc(cfg);
+    const float f_breath = 16.0f / 60.0f;
+    for (int i = 0; i <= 120; ++i) {
+      const double t = i * 0.1;
+      if (i % 5 == 0) feed_frame(proc, distance_frame(1, 70.0f), t);
+      feed_frame(proc, phase_frame(1.0f * std::sin(kTwoPi * f_breath * static_cast<float>(t)), 0.0f, 0.0f), t);
+    }
+    auto out = proc.evaluate(12.0);
+    CHECK(out.status == VitalStatus::PERIODIC);
+
+    // Child leaves crib: no-target + flat phase for 10 s -> must be UNUSABLE (never NO_MOTION).
+    for (int i = 121; i <= 220; ++i) {
+      const double t = i * 0.1;
+      if (i % 5 == 0) feed_frame(proc, distance_frame(0, 0.0f), t);
+      feed_frame(proc, phase_frame(0.2f, 0.0f, 0.0f), t);
+      if (i % 10 == 0) {
+        out = proc.evaluate(t);
+        CHECK(out.status == VitalStatus::UNUSABLE);
+      }
+    }
+
+    // Target returns with flat phase (no breathing established yet) -> must stay UNUSABLE!
+    for (int i = 221; i <= 290; ++i) {
+      const double t = i * 0.1;
+      if (i % 5 == 0) feed_frame(proc, distance_frame(1, 70.0f), t);
+      feed_frame(proc, phase_frame(0.2f, 0.0f, 0.0f), t);
+    }
+    out = proc.evaluate(29.0);
+    CHECK(out.in_bed_valid && out.in_bed);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -466,6 +543,7 @@ int main() {
   test_human_exist_2byte_and_monotonic_millis_wrap();
   test_stale_occupancy_invalidates_presence();
   test_missing_breathing_frames_report_unusable();
+  test_pending_empty_bed_suppresses_no_motion_and_clears_breathing_evidence();
 
   if (g_failures == 0) {
     std::printf("ALL MR60BHA2 DSP TESTS PASSED\n");

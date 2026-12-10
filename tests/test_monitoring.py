@@ -1721,4 +1721,30 @@ async def test_radar_with_sound_level_only_passes_function_test_without_crying_s
     assert last_test.attributes["steps"]["no_problems"] is True
 
 
+async def test_engine_only_unusable_reports_monitoring_failure_not_asleep(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_ENGINE_ID: "crib"})
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
 
+    # Online engine continuously publishing "unusable" must never satisfy the core watchdog.
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "online")
+    for _ in range(10):
+        async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "unusable", "rate": None}))
+        await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "unknown"
+    assert "engine" in entry.runtime_data.coordinator.monitor.problems
+
+    # Once usable periodic measurements arrive while online, engine becomes healthy and state recovers.
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0}))
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+    assert state_of(hass, entry, "binary_sensor", "monitoring_problem") == "off"
+
+    # Offline availability immediately marks engine unhealthy even if a stray periodic payload arrives.
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "offline")
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0}))
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "unknown"
+    assert "engine" in entry.runtime_data.coordinator.monitor.problems

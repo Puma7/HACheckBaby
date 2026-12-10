@@ -417,6 +417,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if not any(audio_faults.values()):
                 watchdog.set_healthy(SOURCE_AUDIO, True, now)
 
+        engine_online = True
+
         def engine_state(payload: str, now: float) -> None:
             try:
                 data = json.loads(payload)
@@ -425,15 +427,22 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 rate = float(rate) if rate is not None else None
             except (ValueError, TypeError, KeyError):
                 return
+            usable = status in _ENGINE_VALID
             signals.set_vital(
                 VITAL_VIDEO,
-                valid=status in _ENGINE_VALID,
+                valid=usable,
                 breathing=status == "periodic",
                 moving=status == "gross_motion",
                 rate=rate,
                 now=now,
             )
-            watchdog.seen(SOURCE_ENGINE, now)
+            watchdog.set_healthy(SOURCE_ENGINE, engine_online and usable, now)
+
+        def engine_availability(payload: str, now: float) -> None:
+            nonlocal engine_online
+            engine_online = payload.strip().lower() == "online"
+            if not engine_online:
+                watchdog.set_healthy(SOURCE_ENGINE, False, now)
 
         if place.frigate_camera:
             prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip("/")
@@ -492,9 +501,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if place.engine_id:
             engine = f"{DEFAULT_ENGINE_PREFIX}/{place.engine_id}"
             topics[f"{engine}/state"] = engine_state
-            topics[f"{engine}/availability"] = lambda payload, now: watchdog.set_healthy(
-                SOURCE_ENGINE, payload.strip().lower() == "online", now
-            )
+            topics[f"{engine}/availability"] = engine_availability
         return topics
 
     def _is_on(self, entity_id: str | None) -> bool | None:

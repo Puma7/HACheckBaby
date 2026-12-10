@@ -272,6 +272,9 @@ class Mr60bha2Processor {
       presence_in_bed_ = false;
       cand_valid_ = false;
       saw_valid_raw_breath_ = false;
+      saw_valid_phase_breath_ = false;
+      phase_count_ = 0;
+      phase_head_ = 0;
       out.status = VitalStatus::UNUSABLE;
       out.in_bed_valid = false;
       out.in_bed = false;
@@ -332,6 +335,16 @@ class Mr60bha2Processor {
 
     if (!presence_in_bed_) {
       out.status = VitalStatus::BED_EMPTY;
+      out.motion = false;
+      out.breath_rate = NAN;
+      out.heart_rate = NAN;
+      return out;
+    }
+
+    // Pending empty-bed transition: radar already sees no target in the crib while
+    // leave_delay_s is debouncing. Never infer NO_MOTION from an empty bed.
+    if (cand_valid_ && !cand_in_bed_) {
+      out.status = VitalStatus::UNUSABLE;
       out.motion = false;
       out.breath_rate = NAN;
       out.heart_rate = NAN;
@@ -404,9 +417,6 @@ class Mr60bha2Processor {
         raw_breath_rate_ = rate;
         has_raw_breath_ = true;
         last_raw_breath_s_ = now_s;
-        if (rate >= 5.0f && rate <= 95.0f) {
-          saw_valid_raw_breath_ = true;
-        }
         break;
       }
       case FRAME_HEART_RATE: {
@@ -512,6 +522,7 @@ class Mr60bha2Processor {
     has_gross_motion_ = true;
     last_gross_motion_s_ = now_s;
     saw_valid_raw_breath_ = false;
+    saw_valid_phase_breath_ = false;
   }
 
   void push_phase_(float total, float breath, float heart, double now_s) {
@@ -543,12 +554,19 @@ class Mr60bha2Processor {
     last_phase_s_ = now_s;
   }
 
+  void clear_breathing_evidence_() {
+    phase_count_ = 0;
+    phase_head_ = 0;
+    saw_valid_raw_breath_ = false;
+    saw_valid_phase_breath_ = false;
+  }
+
   void update_presence_(bool raw_valid, bool raw_in_bed, double now_s) {
     if (!raw_valid) {
       presence_valid_ = false;
       presence_in_bed_ = false;
       cand_valid_ = false;
-      saw_valid_raw_breath_ = false;
+      clear_breathing_evidence_();
       return;
     }
     if (!presence_valid_) {
@@ -577,6 +595,13 @@ class Mr60bha2Processor {
       return;
     }
 
+    if (!raw_in_bed) {
+      // As soon as the radar reports no target in the crib, discard prior breathing evidence
+      // so the pending leave_delay_s debounce never infers NO_MOTION and returning occupancy
+      // must establish breathing anew.
+      clear_breathing_evidence_();
+    }
+
     if (!cand_valid_ || cand_in_bed_ != raw_in_bed) {
       cand_valid_ = true;
       cand_in_bed_ = raw_in_bed;
@@ -588,9 +613,7 @@ class Mr60bha2Processor {
       presence_in_bed_ = raw_in_bed;
       cand_valid_ = false;
       if (!presence_in_bed_) {
-        phase_count_ = 0;
-        phase_head_ = 0;
-        saw_valid_raw_breath_ = false;
+        clear_breathing_evidence_();
       }
     }
   }
@@ -777,7 +800,7 @@ class Mr60bha2Processor {
     return std::sqrt(var_sum / static_cast<float>(cnt));
   }
 
-  void evaluate_phase_dsp_(double now_s, Output &out) const {
+  void evaluate_phase_dsp_(double now_s, Output &out) {
     float t_arr[PHASE_RING_CAP];
     float x_arr[PHASE_RING_CAP];
     float b_arr[PHASE_RING_CAP];
@@ -816,11 +839,15 @@ class Mr60bha2Processor {
       const float breath_recent = has_breath_channel ? recent_rms_(t_arr, b_arr, n, recent_start, b_recent_n) : 0.0f;
       const float best_recent = std::max(total_recent, breath_recent);
       if (best_recent < 0.45f * cfg_.min_breath_amp_rad) {
-        out.status = VitalStatus::NO_MOTION;
-        out.breath_rate = 0.0f;
-        out.heart_rate = NAN;
         out.phase_amplitude = best_recent;
         out.phase_snr = 0.0f;
+        if (saw_valid_phase_breath_) {
+          out.status = VitalStatus::NO_MOTION;
+          out.breath_rate = 0.0f;
+          out.heart_rate = NAN;
+        } else {
+          out.status = VitalStatus::UNUSABLE;
+        }
         return;
       }
     }
@@ -850,12 +877,17 @@ class Mr60bha2Processor {
     out.phase_snr = b_peak.snr;
 
     if (b_peak.amp < cfg_.min_breath_amp_rad || b_peak.snr < cfg_.min_breath_snr) {
-      out.status = VitalStatus::NO_MOTION;
-      out.breath_rate = 0.0f;
-      out.heart_rate = NAN;
+      if (saw_valid_phase_breath_) {
+        out.status = VitalStatus::NO_MOTION;
+        out.breath_rate = 0.0f;
+        out.heart_rate = NAN;
+      } else {
+        out.status = VitalStatus::UNUSABLE;
+      }
       return;
     }
 
+    saw_valid_phase_breath_ = true;
     out.status = VitalStatus::PERIODIC;
     out.breath_rate = b_peak.freq_hz * 60.0f;
 
@@ -883,9 +915,10 @@ class Mr60bha2Processor {
     }
   }
 
-  void evaluate_raw_fallback_(double now_s, Output &out) const {
+  void evaluate_raw_fallback_(double now_s, Output &out) {
     if (has_raw_breath_ && (now_s - last_raw_breath_s_) <= 15.0) {
       if (raw_breath_rate_ >= 5.0f && raw_breath_rate_ <= 95.0f) {
+        saw_valid_raw_breath_ = true;
         out.status = VitalStatus::PERIODIC;
         out.breath_rate = raw_breath_rate_;
         if (has_raw_heart_ && (now_s - last_raw_heart_s_) <= 15.0 &&
@@ -972,6 +1005,7 @@ class Mr60bha2Processor {
   double last_phase_s_ = 0.0;
   float unwrapped_phase_ = 0.0f;
   float prev_raw_phase_ = 0.0f;
+  bool saw_valid_phase_breath_ = false;
 };
 
 }  // namespace checkbaby_mr60bha2_dsp

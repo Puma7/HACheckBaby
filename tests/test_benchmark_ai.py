@@ -135,6 +135,8 @@ def test_live_http_call_and_save_responses(tmp_path: Path, monkeypatch: pytest.M
         data = GOOD_PRONE if "Priority check" in body["instructions"] else GOOD_SUPINE
         return FakeResp({"service_response": {"conversation_id": "c1", "data": data}})
 
+    token_file = tmp_path / "ha_token"
+    token_file.write_text("secret-token\n", encoding="utf-8")
     monkeypatch.setattr(benchmark_ai, "_open_request", fake_urlopen)
     rc = benchmark_ai.main(
         [
@@ -142,8 +144,8 @@ def test_live_http_call_and_save_responses(tmp_path: Path, monkeypatch: pytest.M
             str(manifest_path),
             "--ha-url",
             "https://ha.local:8123",
-            "--token",
-            "secret-token",
+            "--token-file",
+            str(token_file),
             "--entity",
             "ai_task.gemini",
             "--language",
@@ -184,7 +186,9 @@ def test_http_error_is_recorded_cleanly(monkeypatch: pytest.MonkeyPatch) -> None
     assert err is not None and "connection refused" in err
 
 
-def test_rejects_cleartext_non_loopback_and_invalid_urls(tmp_path: Path) -> None:
+def test_rejects_cleartext_non_loopback_and_invalid_urls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert benchmark_ai.validate_ha_url("https://homeassistant.local:8123/") == "https://homeassistant.local:8123"
     assert benchmark_ai.validate_ha_url("http://127.0.0.1:8123") == "http://127.0.0.1:8123"
     assert benchmark_ai.validate_ha_url("http://localhost:8123") == "http://localhost:8123"
@@ -202,6 +206,7 @@ def test_rejects_cleartext_non_loopback_and_invalid_urls(tmp_path: Path) -> None
 
     manifest_path = tmp_path / "cases.json"
     manifest_path.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    monkeypatch.setenv("HA_TOKEN", "secret")
     with pytest.raises(SystemExit) as exc:
         benchmark_ai.main(
             [
@@ -209,8 +214,6 @@ def test_rejects_cleartext_non_loopback_and_invalid_urls(tmp_path: Path) -> None
                 str(manifest_path),
                 "--ha-url",
                 "http://homeassistant.local:8123",
-                "--token",
-                "secret",
                 "--entity",
                 "ai_task.gemini",
             ]
