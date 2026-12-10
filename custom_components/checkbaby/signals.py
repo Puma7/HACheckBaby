@@ -17,6 +17,9 @@ BREATHING_AFTER_MOVEMENT_S = 10.0
 FLAT_LEVEL_S = 600.0
 # After the door closes, a caregiver is still assumed present this long.
 CAREGIVER_LINGER_S = 20.0
+# A door left ajar longer than this stops holding "attended" on its own, so
+# leaving the nursery door slightly open cannot silently disable monitoring all night.
+DOOR_ATTENDED_MAX_S = 1800.0
 
 
 @dataclass
@@ -124,6 +127,12 @@ class Signals:
         previous = self.level_updated
         self.level_db = level_db
         self.level_updated = now
+        # Frigate publishes exact 0.0 dBFS when RMS is 0 (digital silence / muted
+        # microphone). Treat that as silence rather than full-scale loudness, while
+        # still recording level_updated/level_changed so microphone_flat catches it.
+        if self.flat_detection and level_db == 0.0:
+            self.loud.set(False, now)
+            return
         if self.baseline_db is None:
             self.baseline_db = level_db
         is_loud = level_db > self.baseline_db + margin_db
@@ -184,8 +193,9 @@ class Signals:
         `extra_s` widens the look back, for a reading that arrives late.
         """
         within = CAREGIVER_LINGER_S + extra_s
+        door = self.door_open.recently_active(now, within) and self.door_open.active_for(now) < DOOR_ATTENDED_MAX_S
         return (
-            self.door_open.recently_active(now, within)
+            door
             or self.person.recently_active(now, within)
             or self.adult_at_bed.recently_active(now, within)
         )

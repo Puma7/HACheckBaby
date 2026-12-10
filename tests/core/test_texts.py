@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.checkbaby.push import build_clear, build_push, notification_tag
+from custom_components.checkbaby.push import build_clear, build_critical_tts, build_push, notification_tag
 from custom_components.checkbaby.report import night_report, night_report_text, quick_check_text
 from custom_components.checkbaby.sleep_log import SleepLog
 from custom_components.checkbaby.texts import (
@@ -84,6 +84,25 @@ def test_warning_push_is_time_sensitive_and_works_without_a_camera() -> None:
         "message": "clear_notification",
         "data": {"tag": "checkbaby_abc_crying"},
     }
+
+
+def test_push_without_image_and_critical_tts() -> None:
+    payload = build_push(
+        language="en", child="Mia", entry_id="abc", kind=AlertKind.CRYING, level=AlertLevel.WARNING,
+        detail={"seconds": 20}, camera_entity="camera.nursery", dashboard_path="/lovelace",
+        include_image=False,
+    )  # fmt: skip
+    assert "image" not in payload["data"]
+    assert "entity_id" not in payload["data"]
+
+    tts = build_critical_tts(
+        language="de", child="Mia", kind=AlertKind.NO_BREATHING, level=AlertLevel.CRITICAL, detail={}
+    )
+    assert tts["message"] == "TTS"
+    assert tts["data"]["media_stream"] == "alarm_stream_max"
+    assert (tts["data"]["ttl"], tts["data"]["priority"]) == (0, "high")
+    assert "Mia" in tts["data"]["tts_text"]
+
 
 
 def test_night_report_numbers_and_text() -> None:

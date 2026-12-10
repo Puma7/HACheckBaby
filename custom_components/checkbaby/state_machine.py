@@ -45,16 +45,18 @@ def next_state(
         return ChildState.UNKNOWN
     if signals.caregiver_present(now):
         return ChildState.ATTENDED
-    if signals.presence is False:
-        return ChildState.EMPTY
 
+    # An empty bed does not cry: distress takes priority over a noisy bed sensor.
     if signals.distress(times.cry_confirm_s, times.scream_confirm_s, now):
         return ChildState.CRYING
     if previous is ChildState.CRYING:
-        # Crying only ends after a stretch of quiet; the child is awake then.
+        # Crying only ends after a stretch of quiet; the child is awake (or empty) then.
         if signals.distress_quiet_for(now) < times.crying_calm_s:
             return ChildState.CRYING
-        return ChildState.AWAKE
+        return ChildState.EMPTY if signals.presence is False else ChildState.AWAKE
+
+    if signals.presence is False:
+        return ChildState.EMPTY
 
     # Calm only counts from the moment the current state began.
     calm = min(signals.calm_for(now), now - state_since)

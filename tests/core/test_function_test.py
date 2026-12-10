@@ -138,3 +138,19 @@ def test_a_test_alert_does_not_outlive_a_restart() -> None:
     restored = Night()
     restored.monitor.restore(night.monitor.to_dict())
     assert AlertKind.TEST not in restored.monitor.alerts.active
+
+
+def test_radar_only_function_test_skips_sound_and_crying() -> None:
+    test = FunctionTest(created=0.0)
+    test.start(10.0)
+    assert test.update(11.0, sound_expected=False, crying_expected=False, level_changed=None, crying_since=None, problems=False) is None
+    assert test.steps["sound"] is None
+    assert test.steps["crying"] is None
+    test.seen()
+    result = test.update(12.0, sound_expected=False, crying_expected=False, level_changed=None, crying_since=None, problems=False)
+    assert result == {
+        "passed": True,
+        "steps": {"sound": None, "crying": None, "push_seen": True, "no_problems": True},
+        "seconds": 2,
+    }
+

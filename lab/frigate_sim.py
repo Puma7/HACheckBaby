@@ -61,7 +61,8 @@ class FrigateSim:
     def stop(self) -> None:
         """Say goodbye like a clean Frigate shutdown."""
         self._stop.set()
-        self._client.publish(f"{self.prefix}/available", "offline", retain=True).wait_for_publish(2)
+        if self._client.is_connected():
+            self._client.publish(f"{self.prefix}/available", "offline", retain=True).wait_for_publish(2)
         self._client.loop_stop()
         self._client.disconnect()
 
@@ -85,9 +86,9 @@ class FrigateSim:
         self._client.publish(self._topic("audio/crying"), "ON" if on else "OFF")
 
     def scream(self, on: bool) -> None:
-        """Frigate hears (or stops hearing) a scream."""
+        """Frigate hears (or stops hearing) a scream (Frigate's default audio label is yell)."""
         self.level = -10.0 if on else -50.0
-        self._client.publish(self._topic("audio/scream"), "ON" if on else "OFF")
+        self._client.publish(self._topic("audio/yell"), "ON" if on else "OFF")
 
     def motion(self, on: bool) -> None:
         """Frigate sees (or stops seeing) motion."""

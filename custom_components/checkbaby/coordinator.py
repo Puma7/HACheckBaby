@@ -52,6 +52,7 @@ from .const import (
     SOURCE_AUDIO,
     SOURCE_CAMERA,
     SOURCE_CRY_SENSOR,
+    SOURCE_DOOR,
     SOURCE_ENGINE,
     SOURCE_FRIGATE,
     SOURCE_LOCAL_ALARM,
@@ -59,6 +60,7 @@ from .const import (
     SOURCE_NOTIFY,
     SOURCE_PLACE,
     SOURCE_DISTANCE_SENSOR,
+    SOURCE_SMOKE,
     SOURCE_VITAL_SENSOR,
     SUBENTRY_PLACE,
     TICK_SECONDS,
@@ -69,13 +71,22 @@ from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
 from .notifier import Notifier
 from .profiles import AgeProfile, age_in_days, profile_for
-from .radar import LEAVE_S, LOW_RATE_GRACE_S, BedWindow, breathing_rate, in_window, is_low
+from .radar import (
+    LEAVE_S,
+    LOW_RATE_GRACE_S,
+    BedWindow,
+    breathing_rate,
+    heart_rate as filter_heart_rate,
+    in_window,
+    is_low,
+    parse_vital_status,
+)
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
 from .settings import Settings
 from .texts import assessment_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
-from .types import AlertLevel, ChildState, Stage
+from .types import AlertKind, AlertLevel, Audience, ChildState, Stage
 from .vox import VoxAction
 
 _LOGGER = logging.getLogger(__name__)
@@ -86,13 +97,17 @@ _SOURCES = (
     SOURCE_AUDIO,
     SOURCE_CAMERA,
     SOURCE_CRY_SENSOR,
+    SOURCE_DOOR,
     SOURCE_ENGINE,
     SOURCE_PLACE,
+    SOURCE_SMOKE,
     SOURCE_VITAL_SENSOR,
     SOURCE_DISTANCE_SENSOR,
     SOURCE_LOCAL_ALARM,
 )
 _ENGINE_VALID = ("periodic", "gross_motion", "no_motion")
+_PRIORITY_AI_REASONS = frozenset({"recheck", "no_breathing"})
+_LANGUAGE_NAMES = {"de": "German", "en": "English"}
 # A radar reading that has not been reported again for this long is not a reading.
 _VITAL_SENSOR_MAX_AGE = 120.0
 # Entities are told about a new snapshot at least this often, even if nothing changed.
@@ -104,6 +119,8 @@ _EVENING_HOUR = 18.0
 # A morning report later than this many hours after its time is not sent (Home Assistant was down).
 _MORNING_REPORT_LATE_H = 2.0
 _SAVE_DELAY_SECONDS = 15
+# While armed, refresh last_alive on disk at most this often when nothing else changed.
+_SAVE_ALIVE_SECONDS = 45.0
 
 
 class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
@@ -141,6 +158,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._mqtt_expected = False
         self._mqtt_subscribed = False
         self._save_scheduled = False
+        self._last_saved = 0.0
+        self._saved_key: tuple[Any, ...] | None = None
         self._assessing = False
         self.ai_error = ""
         self._last_heartbeat = 0.0
@@ -212,7 +231,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     def _data_to_save(self) -> dict[str, Any]:
         self._save_scheduled = False
-        return {**self.monitor.to_dict(), "last_alive": self._now(), "local_alarm_on": self.notifier.local_on}
+        now = self._now()
+        self._last_saved = now
+        return {**self.monitor.to_dict(), "last_alive": now, "local_alarm_on": self.notifier.local_on}
 
     def _schedule_save(self) -> None:
         """Save soon. A pending save is left alone: rescheduling it on every tick would postpone it forever."""
@@ -281,10 +302,13 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if self._options(CONF_LOCAL_ALARM):
             # A local alarm that cannot be reached is shown; it wakes nobody by itself.
             watchdog.expect(SOURCE_LOCAL_ALARM, minor=True)
+        if self._options(CONF_SMOKE_ENTITIES):
+            watchdog.expect(SOURCE_SMOKE, minor=True)
         self._mqtt_expected = False
         self._mqtt_subscribed = False
         place = self.active_place
         self.monitor.expected_vitals = set()
+        self.monitor.crying_expected = False
         if place is None:
             # Nothing is being monitored, and the state must say so.
             watchdog.expect(SOURCE_PLACE, core=True)
@@ -298,6 +322,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 place.door_entity,
                 place.cry_entity,
                 place.motion_entity,
+                place.vital_status_entity,
                 self._options(CONF_INTERNET_ENTITY),
                 *self._options(CONF_SMOKE_ENTITIES, []),
             )
@@ -307,10 +332,15 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._source_unsubs.append(
                 async_track_state_change_event(self.hass, watched, self._handle_entity_event)
             )
+        has_audio = bool(place.frigate_camera or place.cry_entity or place.level_entity)
+        has_radar = bool(place.breath_rate_entity or place.vital_status_entity)
+        self.monitor.crying_expected = bool(place.frigate_camera or place.cry_entity)
         if place.camera_entity:
             watchdog.expect(SOURCE_CAMERA, minor=True)
-        if place.breath_rate_entity:
-            watchdog.expect(SOURCE_VITAL_SENSOR, minor=True)
+        if place.door_entity:
+            watchdog.expect(SOURCE_DOOR, minor=True)
+        if has_radar:
+            watchdog.expect(SOURCE_VITAL_SENSOR, core=not has_audio, minor=has_audio)
         if place.distance_entity:
             watchdog.expect(SOURCE_DISTANCE_SENSOR, minor=True)
         self._bed_window = (
@@ -326,17 +356,17 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
         # The vital sources this place has, counted in the night report from the start.
         self.monitor.expected_vitals = {
-            name for name, on in ((VITAL_RADAR, place.breath_rate_entity), (VITAL_VIDEO, place.engine_id)) if on
+            name for name, on in ((VITAL_RADAR, has_radar), (VITAL_VIDEO, place.engine_id)) if on
         }
         if not (place.frigate_camera or place.engine_id):
             return
         self._mqtt_expected = True
-        watchdog.expect(SOURCE_MQTT, core=bool(place.frigate_camera))
+        watchdog.expect(SOURCE_MQTT, core=bool(place.frigate_camera) or not has_audio)
         if place.frigate_camera:
             watchdog.expect(SOURCE_FRIGATE, core=True)
             watchdog.expect(SOURCE_AUDIO, max_age_s=60.0, core=True)
         if place.engine_id:
-            watchdog.expect(SOURCE_ENGINE, max_age_s=30.0, minor=True)
+            watchdog.expect(SOURCE_ENGINE, max_age_s=30.0, core=not has_audio, minor=has_audio)
         if not self._mqtt_available():
             return
         from homeassistant.components import mqtt  # noqa: PLC0415 - only needed with MQTT sources
@@ -376,13 +406,18 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
             return _handle
 
+        audio_faults: dict[str, bool] = {}
+
         def level(payload: str, now: float) -> None:
             try:
                 value = float(payload)
             except ValueError:
                 return
             signals.set_level(value, self.settings.noise_margin_db, now)
-            watchdog.seen(SOURCE_AUDIO, now)
+            if not any(audio_faults.values()):
+                watchdog.set_healthy(SOURCE_AUDIO, True, now)
+
+        engine_online = True
 
         def engine_state(payload: str, now: float) -> None:
             try:
@@ -392,15 +427,25 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 rate = float(rate) if rate is not None else None
             except (ValueError, TypeError, KeyError):
                 return
+            usable = engine_online and status in _ENGINE_VALID
             signals.set_vital(
                 VITAL_VIDEO,
-                valid=status in _ENGINE_VALID,
+                valid=usable,
                 breathing=status == "periodic",
                 moving=status == "gross_motion",
                 rate=rate,
                 now=now,
             )
-            watchdog.seen(SOURCE_ENGINE, now)
+            watchdog.set_healthy(SOURCE_ENGINE, usable, now)
+            self._sync_vital_motion(place, now)
+
+        def engine_availability(payload: str, now: float) -> None:
+            nonlocal engine_online
+            engine_online = payload.strip().lower() == "online"
+            if not engine_online:
+                signals.set_vital(VITAL_VIDEO, valid=False, breathing=False, moving=False, rate=None, now=now)
+                watchdog.set_healthy(SOURCE_ENGINE, False, now)
+                self._sync_vital_motion(place, now)
 
         if place.frigate_camera:
             prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip("/")
@@ -409,9 +454,38 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 SOURCE_FRIGATE, payload.strip().lower() == "online", now
             )
             topics[f"{camera}/audio/crying"] = flag(signals.crying.set)
-            topics[f"{camera}/audio/scream"] = flag(signals.scream.set)
+            # Frigate's audio label map uses "yell" for screaming/shrieking/wailing;
+            # keep listening to "scream" too for custom maps and existing setups.
+            screams: dict[str, bool] = {}
+
+            def scream(label: str) -> Callable[[bool, float], None]:
+                def _set(active: bool, now: float) -> None:
+                    screams[label] = active
+                    signals.scream.set(any(screams.values()), now)
+
+                return _set
+
+            topics[f"{camera}/audio/yell"] = flag(scream("yell"))
+            topics[f"{camera}/audio/scream"] = flag(scream("scream"))
             topics[f"{camera}/audio/cough"] = flag(monitor.set_cough)
             topics[f"{camera}/audio/dBFS"] = level
+
+            def audio_status(key: str) -> Callable[[str, float], None]:
+                # Frigate 0.17+ reports audio role health ("online"/"offline"/"disabled") and
+                # audio/state ("ON"/"OFF"). Faults mark audio unhealthy right away; clearing a
+                # fault still requires live dBFS before audio counts as healthy again.
+                def _handle(payload: str, now: float) -> None:
+                    state = payload.strip().lower()
+                    if state in ("offline", "disabled", "off"):
+                        audio_faults[key] = True
+                        watchdog.set_healthy(SOURCE_AUDIO, False, now)
+                    elif state in ("online", "on"):
+                        audio_faults[key] = False
+
+                return _handle
+
+            topics[f"{camera}/status/audio"] = audio_status("status")
+            topics[f"{camera}/audio/state"] = audio_status("state")
             topics[f"{camera}/motion"] = flag(monitor.set_motion)
             if place.person_is_caregiver:
                 topics[f"{camera}/person"] = count(signals.person.set)
@@ -430,9 +504,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if place.engine_id:
             engine = f"{DEFAULT_ENGINE_PREFIX}/{place.engine_id}"
             topics[f"{engine}/state"] = engine_state
-            topics[f"{engine}/availability"] = lambda payload, now: watchdog.set_healthy(
-                SOURCE_ENGINE, payload.strip().lower() == "online", now
-            )
+            topics[f"{engine}/availability"] = engine_availability
         return topics
 
     def _is_on(self, entity_id: str | None) -> bool | None:
@@ -441,6 +513,32 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
             return None
         return state.state == STATE_ON
+
+    def _vital_status(self, place: SleepPlace) -> str | None:
+        """Lowercased vital status when available and proven fresh.
+
+        Home Assistant's ESPHome integration drops identical text_sensor updates,
+        so a steady `periodic` or `bed_empty` state does not refresh
+        `last_reported`. When `vital_heartbeat_entity` is set, liveness follows
+        that changing counter; otherwise the status entity itself or a paired
+        numeric radar sensor (`breath_rate`, `distance`) must be fresh.
+        """
+        state = self.hass.states.get(place.vital_status_entity) if place.vital_status_entity else None
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return None
+        if place.vital_heartbeat_entity:
+            if self._number(place.vital_heartbeat_entity, max_age_s=_VITAL_SENSOR_MAX_AGE) is None:
+                return None
+            return state.state.strip().lower()
+        if (dt_util.utcnow() - state.last_reported).total_seconds() <= _VITAL_SENSOR_MAX_AGE:
+            return state.state.strip().lower()
+        if any(
+            self._number(eid, max_age_s=_VITAL_SENSOR_MAX_AGE) is not None
+            for eid in (place.breath_rate_entity, place.distance_entity)
+            if eid
+        ):
+            return state.state.strip().lower()
+        return None
 
     def _celsius(self, entity_id: str | None) -> float | None:
         """A temperature in degrees Celsius, whatever unit the sensor reports."""
@@ -484,8 +582,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         signals = monitor.signals
         place = self.active_place
 
-        smoke = [self._is_on(entity_id) for entity_id in self._options(CONF_SMOKE_ENTITIES, [])]
+        smoke_entities = self._options(CONF_SMOKE_ENTITIES, [])
+        smoke = [self._is_on(entity_id) for entity_id in smoke_entities]
         signals.smoke.set(any(value is True for value in smoke), now)
+        if smoke_entities:
+            self._health(SOURCE_SMOKE, all(value is not None for value in smoke), now)
         internet_entity = self._options(CONF_INTERNET_ENTITY)
         signals.internet = self._is_on(internet_entity) if internet_entity else None
         notifier = self.notifier
@@ -509,8 +610,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._in_bed_since = None
         elif self._in_bed_since is None:
             self._in_bed_since = dt_util.utcnow()
-        if place.door_entity and (door := self._is_on(place.door_entity)) is not None:
-            signals.door_open.set(door, now)
+        if place.door_entity:
+            door = self._is_on(place.door_entity)
+            # Clear door_open if the sensor drops out, so child alerts cannot stay paused forever.
+            signals.door_open.set(door is True, now)
+            self._health(SOURCE_DOOR, door is not None, now)
         if not place.frigate_camera:
             # With a Frigate camera these come over MQTT; entities would overwrite them.
             if place.cry_entity:
@@ -518,8 +622,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 if crying is not None:
                     signals.crying.set(crying, now)
                 self._health(SOURCE_CRY_SENSOR, crying is not None, now)
-            if place.motion_entity and (motion := self._is_on(place.motion_entity)) is not None:
-                monitor.set_motion(motion, now)
+            if place.motion_entity:
+                monitor.set_motion(self._is_on(place.motion_entity) is True, now)
             if place.level_entity:
                 signals.flat_detection = False
                 value = self._number(place.level_entity)
@@ -528,9 +632,23 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._health(SOURCE_AUDIO, value is not None, now)
         signals.temperature = self._celsius(place.temperature_entity)
         signals.humidity = self._number(place.humidity_entity)
-        # A radar keeps showing its last heart rate once the person is out of range.
-        self.heart_rate = self._number(place.heart_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
-        if place.breath_rate_entity:
+        if place.vital_status_entity:
+            raw_status = self._vital_status(place)
+            valid, breathing, moving = parse_vital_status(raw_status)
+            if not place.presence_entity and not place.distance_entity:
+                vital_in_bed: bool | None = True if valid else (False if raw_status == "bed_empty" else None)
+                monitor.set_presence(vital_in_bed, now, delay_s=LEAVE_S)
+            rate = (
+                breathing_rate(
+                    self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE),
+                    someone_in_bed=False,
+                )
+                if breathing and place.breath_rate_entity
+                else None
+            )
+            signals.set_vital(VITAL_RADAR, valid=valid, breathing=breathing, moving=moving, rate=rate, now=now)
+            self._health(SOURCE_VITAL_SENSOR, valid or raw_status == "bed_empty", now)
+        elif place.breath_rate_entity:
             raw = self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
             rate = breathing_rate(
                 raw,
@@ -549,21 +667,32 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # A radar that sees nobody is expected while another source says the bed is empty.
             # The reading stays unknown all the same; only the problem is not raised.
             self._health(SOURCE_VITAL_SENSOR, rate is not None or dip or signals.presence is False, now)
+        self._sync_vital_motion(place, now)
+        # A radar keeps showing its last heart rate once the person is out of range.
+        self.heart_rate = (
+            None
+            if signals.presence is False
+            else filter_heart_rate(self._number(place.heart_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE))
+        )
         if place.camera_entity:
             camera = self.hass.states.get(place.camera_entity)
             self._health(SOURCE_CAMERA, camera is not None and camera.state != STATE_UNAVAILABLE, now)
+
+    def _sync_vital_motion(self, place: SleepPlace, now: float) -> None:
+        """Drive the child-state motion flag from fresh vital readings when no dedicated motion source exists."""
+        if not place.frigate_camera and not place.motion_entity and (place.vital_status_entity or place.engine_id):
+            moving = any(reading.usable(now) and reading.moving for reading in self.monitor.signals.vitals.values())
+            self.monitor.set_motion(moving, now)
 
     def _bed_presence(self, place: SleepPlace, now: float) -> tuple[bool | None, bool]:
         """Whether the child is in bed, and whether every bed source says so right now.
 
         The first value goes to the monitor: the presence entity and the radar
-        distance window together, delayed by the window. A source that says
-        "empty" wins, one that knows nothing makes the answer unknown. A
-        classification that names neither state (an adult, a class the model
-        is unsure of) is a deliberate "not sure": then nothing makes the bed
-        empty, because an empty bed pauses the child's alerts. The
-        second value is undelayed and decides whether a radar rate of 0 may
-        count as no breathing movement.
+        distance window together, delayed by the window. Both sources must agree
+        for "in bed"; "empty" only wins when no source disagrees and no named
+        classifier is unsure (calling the bed empty pauses child alerts, so a
+        conflict stays unknown). The second value is undelayed and decides
+        whether a radar rate of 0 may count as no breathing movement.
         """
         answers: list[bool | None] = []
         now_answers: list[bool | None] = []
@@ -585,10 +714,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._health(SOURCE_DISTANCE_SENSOR, distance is not None, now)
             answers.append(self._bed_window.update(distance, now))
             now_answers.append(in_window(distance, place.bed_distance_min_cm, place.bed_distance_max_cm))
-        if False in answers and not unsure:
-            in_bed: bool | None = False
-        elif answers and all(answer is True for answer in answers):
-            in_bed = True
+        if answers and all(answer is True for answer in answers):
+            in_bed: bool | None = True
+        elif False in answers and True not in answers and not unsure:
+            in_bed = False
         else:
             in_bed = None
         return in_bed, bool(now_answers) and all(answer is True for answer in now_answers)
@@ -697,11 +826,17 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 self.hass, self._async_vox(vox_action), f"{DOMAIN} audio relay"
             )
         if not self._assessing and self._ai_ready():
-            reason = self.monitor.take_ai_request(now)
-            if reason is not None and self.budget.allow(now):
-                self.config_entry.async_create_background_task(
-                    self.hass, self.async_assess(reason), f"{DOMAIN} assessment"
-                )
+            pending = self.monitor.peek_ai_request()
+            if pending is not None:
+                priority = pending in _PRIORITY_AI_REASONS
+                allowed = self.budget.allow_priority(now, pending) if priority else self.budget.allow(now)
+                if allowed:
+                    self.monitor.take_ai_request(now)
+                    self.config_entry.async_create_background_task(
+                        self.hass, self.async_assess(pending, priority=priority), f"{DOMAIN} assessment"
+                    )
+                elif priority:
+                    self.monitor.discard_ai_request()
         if now - self._last_heartbeat >= HEARTBEAT_SECONDS:
             self._last_heartbeat = now
             self._heartbeat()
@@ -710,16 +845,18 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         snapshot = self.monitor.snapshot(now, *self._day_and_night_start())
         self._update_nights(snapshot, now)
         self._gentle_notes(now)
+        changed = snapshot != self.data or self.heart_rate != self._shown_heart_rate
         # The heart rate is not part of the snapshot; its entity follows it all the same.
-        if (
-            snapshot != self.data
-            or self.heart_rate != self._shown_heart_rate
-            or now - self._last_refresh >= _REFRESH_SECONDS
-        ):
+        if changed or now - self._last_refresh >= _REFRESH_SECONDS:
             self._last_refresh = now
             self._shown_heart_rate = self.heart_rate
             self.async_set_updated_data(snapshot)
-        self._schedule_save()
+        save_key = (snapshot.state, snapshot.alerts, snapshot.problems, snapshot.assessment, snapshot.coughs_tonight)
+        if save_key != self._saved_key or test_result is not None or (
+            self.settings.armed and now - self._last_saved >= _SAVE_ALIVE_SECONDS
+        ):
+            self._saved_key = save_key
+            self._schedule_save()
 
     def _gentle_notes(self, now: float) -> None:
         """Information pushes that are switched on: awake but calm, tired window begins.
@@ -753,7 +890,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         _, night_start = self._day_and_night_start()
         history = self.monitor.night_history
         if snapshot.state in (ChildState.ASLEEP, ChildState.RESTLESS):
-            radar = self.monitor.signals.vitals.get("radar")
+            radar = self.monitor.signals.vitals.get(VITAL_RADAR)
             breath = radar.rate if radar is not None and radar.usable(now) else None
             history.sample(night_start, now, breath, self.heart_rate)
         local = dt_util.now()
@@ -828,10 +965,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.snooze(SNOOZE_SECONDS)
 
     async def _handle_stop(self, event: Event[Any]) -> None:
-        """Home Assistant is going down: say so while armed, then save."""
-        if self.settings.armed and not self.settings.privacy:
-            await self.notifier.async_send_text(text(self.language, "stopping", child=self.child_name), topic="stopping")
+        """Home Assistant is going down: save first, then tell while armed."""
         await self._store.async_save(self._data_to_save())
+        if self.settings.armed and not self.settings.privacy:
+            try:
+                async with asyncio.timeout(5):
+                    await self.notifier.async_send_text(
+                        text(self.language, "stopping", child=self.child_name), topic="stopping"
+                    )
+            except TimeoutError:
+                _LOGGER.warning("Timed out sending shutdown notification for %s", self.child_name)
 
     # -- AI ----------------------------------------------------------------
 
@@ -867,21 +1010,36 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         await self.notifier.async_send_text(message, topic="ai_check")
         return assessment
 
-    async def async_assess(self, reason: str, *, manual: bool = False) -> Assessment | None:
+    async def async_assess(
+        self, reason: str, *, manual: bool = False, priority: bool = False
+    ) -> Assessment | None:
         """Ask the configured AI tasks, in order, for an assessment of a fresh image."""
         place = self.active_place
         if not self._ai_ready() or place is None or self._assessing:
             return None
         now = self._now()
-        if not manual and not self.budget.allow(now):
-            return None
+        if not manual:
+            allowed = self.budget.allow_priority(now, reason) if priority else self.budget.allow(now)
+            if not allowed:
+                return None
         self._assessing = True
-        self.budget.record(now)
+        self.budget.record(now, priority_reason=reason if priority else None)
         profile = self.profile
-        instructions = INSTRUCTIONS.format(language=self.language) + (
-            f" Context: age profile {profile.value}, the monitor currently reads "
-            f"'{self.monitor.state.value}'."
-        )
+        lang = _LANGUAGE_NAMES.get(self.language.split("-")[0].lower(), self.language)
+        context = [
+            f"age profile {profile.value}",
+            f"monitor state '{self.monitor.state.value}'",
+            f"trigger '{reason}'",
+        ]
+        if self.monitor.signals.temperature is not None:
+            context.append(f"room temperature {self.monitor.signals.temperature:.1f} C")
+        extra = ""
+        if reason == "no_breathing":
+            extra = (
+                " Priority check: a vital sensor reports no breathing movement. Check carefully whether the child is "
+                "still in bed and whether the face and airways are completely clear."
+            )
+        instructions = INSTRUCTIONS.format(language=lang) + f" Context: {', '.join(context)}.{extra}"
         error = "no AI task configured"
         try:
             for entity_id in self._options(CONF_AI_ENTITIES, []):
@@ -915,6 +1073,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 assessment = parse_assessment(data, self._now())
                 if assessment is not None:
                     self.monitor.apply_assessment(assessment, self._now(), profile, reason)
+                    no_breathing = self.monitor.alerts.active.get(AlertKind.NO_BREATHING)
+                    if reason == "no_breathing" and no_breathing is not None and not no_breathing.shadow:
+                        await self.notifier.async_send_text(
+                            assessment_text(self.language, assessment.verdict, assessment.confidence, assessment.reason),
+                            topic="no_breathing_ai",
+                            level=AlertLevel.WARNING if assessment.verdict in ("warning", "critical") else AlertLevel.INFO,
+                            audience=Audience.ALL,
+                        )
                     return assessment
                 error = f"{entity_id}: unusable answer"
             self.ai_error = error
@@ -933,17 +1099,20 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.monitor.change_place(self._now())
             await self._async_subscribe_sources()
         self.async_refresh_now()
+        self._schedule_save()
 
     def acknowledge(self, *, from_push: bool = False) -> int:
         """Acknowledge all active alerts; `from_push` for "Seen" on a phone."""
         count = self.monitor.acknowledge(self._now(), from_push=from_push)
         self.async_refresh_now()
+        self._schedule_save()
         return count
 
     def snooze(self, seconds: float) -> None:
         """Hold warnings back for a while."""
         self.monitor.snooze(seconds, self._now())
         self.async_refresh_now()
+        self._schedule_save()
 
     def start_function_test(self) -> None:
         """Begin the guided function test and say what to do now."""
@@ -957,16 +1126,19 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             f"{DOMAIN} function test",
         )
         self.async_refresh_now()
+        self._schedule_save()
 
     def test_alert(self, level: AlertLevel = AlertLevel.CRITICAL) -> None:
         """Run the notification chain with a test alert."""
         self.monitor.test_alert(self._now(), level)
         self.async_refresh_now()
+        self._schedule_save()
 
     def force_state(self, state: ChildState) -> None:
         """Manually mark the child asleep or awake."""
         self.monitor.force_state(state, self._now())
         self.async_refresh_now()
+        self._schedule_save()
 
     def quick_check(self) -> dict[str, Any]:
         """How is the child right now."""

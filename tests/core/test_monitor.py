@@ -851,7 +851,38 @@ def test_state_survives_a_restart() -> None:
     assert fresh.monitor.alerts.active[AlertKind.CRYING].acked is True
     assert fresh.monitor.sleep_log.sessions
     assert fresh.monitor.signals.baseline_db == pytest.approx(-50.0, abs=0.3)
+    # Restored rule alert survives initial ticks while sources reconnect, then clears once hold expires.
+    fresh.advance(5)
+    assert AlertKind.CRYING in fresh.monitor.alerts.active
+    fresh.advance(15)
+    assert AlertKind.CRYING not in fresh.monitor.alerts.active
     fresh.monitor.restore(None)
+
+
+def test_presence_flicker_through_none_still_detects_empty_bed() -> None:
+    night = Night(profile=AgeProfile.NEWBORN)
+    night.monitor.set_presence(True, night.now)
+    night.advance(5)
+    night.monitor.set_presence(None, night.now)
+    night.advance(5)
+    night.monitor.set_presence(False, night.now)
+    night.advance(2)
+    assert len(night.pushes(AlertKind.BED_EMPTY_UNSEEN)) == 1
+
+
+def test_gross_motion_reports_unknown_breathing_and_per_source_rates() -> None:
+    night = Night()
+    night.monitor.signals.set_vital("radar", valid=True, breathing=False, moving=True, rate=None, now=night.now)
+    snap = night.monitor.snapshot(night.now, night.now, night.now)
+    assert snap.breathing is None
+    assert snap.breathing_sources == {}
+
+    night.monitor.signals.set_vital("radar", valid=True, breathing=True, moving=False, rate=34.0, now=night.now)
+    night.monitor.signals.set_vital("video", valid=True, breathing=True, moving=False, rate=30.0, now=night.now)
+    snap = night.monitor.snapshot(night.now, night.now, night.now)
+    assert snap.breathing is True
+    assert snap.breathing_rate == 34.0
+    assert snap.breathing_sources == {"radar": 34.0, "video": 30.0}
 
 
 def test_snapshot_reports_the_night() -> None:

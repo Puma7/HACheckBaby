@@ -93,34 +93,41 @@ Die Aktion `checkbaby.assess_now` verhält sich wie bisher: Sie gibt die Daten z
 
 ## Budget, Zeitlimit und Ausweichkette
 
-- **Budget:** höchstens die eingestellte Zahl von Aufrufen in beliebigen 60 Minuten. Ist es verbraucht, entfallen automatische Bewertungen, bis Aufrufe aus der Stunde herausfallen. Bewertungen von Hand werden immer ausgeführt und zählen zum Budget. Der Sensor „KI-Aufrufe in der letzten Stunde" zeigt den Stand. Bei einer Routineprüfung alle 10 Minuten kannst du mit etwa 6 Aufrufen pro Stunde rechnen, dazu die ereignisgesteuerten; die Kosten hängen von deinem Anbieter ab.
+- **Budget:** höchstens die eingestellte Zahl von Aufrufen in beliebigen 60 Minuten. Ist es verbraucht, entfallen Routineprüfungen, bis Aufrufe aus der Stunde herausfallen. Sicherheitskritische Rückprüfungen (zweiter Blick und „Keine Atembewegung“) sowie Bewertungen von Hand werden immer ausgeführt und zählen zum Budget. Der Sensor „KI-Aufrufe in der letzten Stunde“ zeigt den Stand. Bei einer Routineprüfung alle 10 Minuten kannst du mit etwa 6 Aufrufen pro Stunde rechnen, dazu die ereignisgesteuerten; die Kosten hängen von deinem Anbieter ab.
 - **Ausweichkette:** Die KI-Aufgaben werden in der Reihenfolge gefragt, die du gewählt hast. Die erste verwertbare Antwort gilt. So setzt du ein Cloud-Modell an die erste und ein lokales an die zweite Stelle, oder umgekehrt.
 - **Zeitlimit:** Jede KI-Aufgabe hat 20 Sekunden. Eine Zeitüberschreitung, ein Fehler oder eine unbrauchbare Antwort führt zur nächsten Aufgabe.
-- **Wenn keine antwortet:** Der Binärsensor „KI-Bewertung verfügbar" geht aus, und sonst ändert sich nichts. Ein Check, den du mit der Taste „KI-Check jetzt" gestartet hast, sagt das auch in seinem Ergebnis. Die deterministischen Alarme arbeiten wie zuvor. Eine KI, die nicht erreichbar ist, führt nie zu „alles in Ordnung".
+- **Wenn keine antwortet:** Der Binärsensor „KI-Bewertung verfügbar“ geht aus, und sonst ändert sich nichts. Ein Check, den du mit der Taste „KI-Check jetzt“ gestartet hast, sagt das auch in seinem Ergebnis. Die deterministischen Alarme arbeiten wie zuvor. Eine KI, die nicht erreichbar ist, führt nie zu „alles in Ordnung“.
 
 Eine Bewertung zählt als ein Aufruf im Budget, egal wie viele KI-Aufgaben dafür versucht werden mussten.
 
 ## Was die KI darf: die Leitplanken
 
-Die KI kann nur vier eigene Alarme anlegen, ändern und löschen: **Risiko für die Atemwege**, **Bauchlage**, **Lose Gegenstände im Bett** und **Kamerablick verdeckt**. Einen Alarm aus einer anderen Quelle kann sie nicht anfassen. Eine KI-Antwort „alles in Ordnung" während des Weinens, einer Störung der Überwachung oder „keine Atembewegung" ändert an diesen Alarmen nichts.
+Die KI kann nur fünf eigene Alarme anlegen, ändern und löschen: **Risiko für die Atemwege**, **Bauchlage**, **Steht im Bett**, **Lose Gegenstände im Bett** und **Kamerablick verdeckt**. Einen Alarm aus einer anderen Quelle kann sie nicht anfassen. Eine KI-Antwort „alles in Ordnung“ während des Weinens, einer Störung der Überwachung oder „keine Atembewegung“ ändert an diesen Alarmen nichts.
 
-„Sicher" heißt unten: Konfidenz von mindestens 0,5. „Bestätigt" heißt: Die Bewertung davor, höchstens 180 Sekunden früher, hat dasselbe gesagt.
+Wenn ein deterministischer Alarm **„Keine Atembewegung“** automatisch eine priorisierte KI-Prüfung auslöst, sendet CheckBaby den kurzen Ergebnissatz der KI sofort als zusätzlichen Kontext an alle Eltern – ohne den kritischen Alarm zu löschen, abzuschwächen oder zu verzögern.
+
+„Sicher“ heißt unten: Konfidenz von mindestens 0,5. „Bestätigt“ heißt: Die Bewertung davor, höchstens 180 Sekunden früher, hat dasselbe gesagt.
 
 | Was die KI meldet | Ergebnis |
 |---|---|
-| Kind im Bett, Atemwegs-Risiko „likely", sicher | **Warnung.** **Kritisch**, sobald der zweite Blick es bestätigt. |
-| Kind im Bett, Atemwegs-Risiko „possible", oder „likely", aber nicht sicher | Hinweis |
-| Kind im Bett, Lage „prone", Profil Neugeborenes | **Warnung**, wenn sicher, sonst Hinweis. **Kritisch**, sobald bestätigt. |
-| Kind im Bett, Lage „prone", Profil Säugling | **Warnung**, wenn sicher, sonst Hinweis. Nie kritisch: Ältere Säuglinge dürfen sich selbst drehen. |
-| Lage „prone", Profil Kleinkind | Nichts |
-| Lose Gegenstände genannt | Hinweis, mit den Gegenständen in den Einzelheiten des Alarms |
-| Blick nicht in Ordnung | Hinweis; **Warnung**, sobald bestätigt |
+| Kind im Bett, Atemwegs-Risiko „likely“ (oder Gesicht verdeckt bei Urteil `warning`/`critical`), sicher | **Warnung** (mit lokalem Alarm nach 60 s). **Kritisch**, sobald der zweite Blick es bestätigt. |
+| Kind im Bett, Atemwegs-Risiko „possible“, Gesicht verdeckt oder unsicher | Hinweis |
+| Kind im Bett, Lage „prone“, Profil Neugeborenes | **Warnung**, wenn sicher, sonst Hinweis. **Kritisch**, sobald bestätigt. |
+| Kind im Bett, Lage „prone“, Profil Säugling | **Warnung**, wenn sicher, sonst Hinweis. Nie kritisch: Ältere Säuglinge dürfen sich selbst drehen. |
+| Lage „prone“, Profil Kleinkind | Nichts |
+| Kind im Bett, Lage „standing“, Profil Kleinkind | **Warnung**, wenn sicher, sonst Hinweis |
+| Lose Gegenstände genannt | **Warnung** im Profil Neugeborenes (wenn sicher), sonst Hinweis – mit den Gegenständen in den Einzelheiten des Alarms |
+| Blick nicht in Ordnung (oder unlesbarer `view_ok`-Wert) | Hinweis; **Warnung**, sobald bestätigt |
 
 Allein, mit einem einzigen Bild, erreicht die KI also höchstens eine Warnung. Kritisch braucht zwei Bewertungen in Folge, die dieselbe definierte Gefahr sehen.
 
 Ein KI-Alarm endet, wenn eine spätere Bewertung seine Ursache nicht mehr meldet, und er sinkt auf eine niedrigere Stufe, wenn eine spätere Bewertung die Ursache als weniger ernst meldet. Ein sicheres „possible" nach einem „likely" zum Beispiel stuft eine Atemwegs-Warnung zum Hinweis herab, und die Benachrichtigung wird dann von den Handys entfernt. Eine Ausnahme schützt vor einem unsicheren Blick: Eine Bewertung, die nicht sicher ist, beendet einen KI-Alarm auf Stufe Warnung oder höher nicht und stuft ihn auch nicht herab. Die KI-Alarme werden außerdem gelöscht, wenn die Überwachung ausgeschaltet, der Privatmodus eingeschaltet wird oder jemand beim Kind ist.
 
 Einmal ausgelöst, verhält sich ein KI-Alarm wie jeder andere Alarm seiner Stufe: Ein kritischer geht an alle Handys, wiederholt sich alle 30 Sekunden und schaltet nach einer Minute den lokalen Alarm ein, bis jemand auf „Gesehen" tippt (siehe [So funktioniert es](how-it-works.md#die-drei-alarmstufen)). Die nächste Routinebewertung kann bis zum eingestellten Abstand entfernt sein; quittiere also selbst, nachdem du nachgesehen hast.
+
+## KI-Modelle vergleichen
+
+Bevor du dich auf ein Cloud- oder Lokalmodell verlässt (z. B. Gemini gegenüber einem lokalen Ollama-Vision-Modell), kannst du [`scripts/benchmark_ai.py`](../../scripts/benchmark_ai.py) gegen eigene Testfotos **einer Puppe oder eines leeren Bettes** (nie echte Kinder) im `/media`-Ordner von Home Assistant laufen lassen. Das Skript sendet genau CheckBabys Prompt und Schema an eine oder mehrere `ai_task`-Entitäten, prüft jede Antwort mit `parse_assessment` und `evaluate_assessment` und gibt eine Markdown-Tabelle mit JSON-Quote, Feldgenauigkeit, verpassten Alarmen, Fehlwarnungen und Latenz aus.
 
 ## Datenschutz und Einwilligung
 

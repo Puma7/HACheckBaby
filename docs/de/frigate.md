@@ -14,16 +14,17 @@ Die MQTT-Themen unten sind die aus dem Code. Sie folgen der Frigate-Dokumentatio
 |---|---|---|
 | `<präfix>/available` | `online`; alles andere zählt als offline | Ausfallüberwachung: Frigate läuft. |
 | `<präfix>/<kamera>/audio/crying` | `ON` / `OFF` | Weinen ist zu hören. |
-| `<präfix>/<kamera>/audio/scream` | `ON` / `OFF` | Schreien ist zu hören. Es zählt wie Weinen, mit kürzerer Bestätigungszeit. |
+| `<präfix>/<kamera>/audio/yell` *(und `…/scream`)* | `ON` / `OFF` | Schreien ist zu hören. Frigates Standard-Audiokarte nennt Schreien `yell`; `scream` wird für eigene Karten weiter mitgehört. Es zählt wie Weinen, mit kürzerer Bestätigungszeit. |
 | `<präfix>/<kamera>/audio/cough` | `ON` / `OFF` | Husten. Jeder Wechsel auf `ON` zählt als ein Hustenanfall für den Sensor „Husten heute Nacht“ und den Nachtbericht. Löst nie einen Alarm aus. |
-| `<präfix>/<kamera>/audio/dBFS` | eine Zahl | Geräuschpegel. Speist den Pegelsensor, den gelernten Grundpegel und „laut". Zugleich der Beleg für die Ausfallüberwachung, dass Ton ankommt. |
+| `<präfix>/<kamera>/audio/dBFS` | eine Zahl | Geräuschpegel. Speist den Pegelsensor, den gelernten Grundpegel und „laut“. Exakt `0.0` dBFS (Frigates Wert bei digitaler Stille / stummem Mikrofon) zählt nicht als laut, löst aber nach zehn Minuten `microphone` aus. Zugleich der Beleg für die Ausfallüberwachung, dass Ton ankommt. |
+| `<präfix>/<kamera>/status/audio`, `<präfix>/<kamera>/audio/state` | `online` / `offline` / `disabled`, `ON` / `OFF` | Optional (ab Frigate 0.17): meldet `audio_level` sofort als gestört, sobald die Audio-Pipeline offline geht oder abgeschaltet wird. Für die Entwarnung braucht es weiterhin echte `dBFS`-Werte. |
 | `<präfix>/<kamera>/motion` | `ON` / `OFF` | Bewegung im Bild. |
 | `<präfix>/<kamera>/person` | eine Anzahl | Nur wenn „Eine von der Kamera erkannte Person zählt als Betreuung" an ist: Eine Anzahl über null heißt, jemand ist beim Kind. |
 | `<präfix>/<zone>/cat`, `<präfix>/<zone>/dog` | eine Anzahl | Nur wenn eine Bett-Zone gesetzt ist: Eine Anzahl über null löst die Warnung „Haustier im Bett" aus. |
 
 Nutzlasten, die sich nicht lesen lassen (keine Zahl, wo eine Zahl erwartet wird), werden ignoriert.
 
-CheckBaby liest **nicht**: andere Audio-Labels wie `yell` oder `speech`, `audio/rms`, `frigate/events`, `frigate/reviews`, Schnappschüsse oder Clips. Das Bild in einer Benachrichtigung kommt von der Kamera-Entität in Home Assistant, nicht von Frigate.
+CheckBaby liest **nicht**: andere Audio-Labels wie `speech` oder `bark`, `audio/rms`, `frigate/events`, `frigate/reviews`, Schnappschüsse oder Clips. Das Bild in einer Benachrichtigung kommt von der Kamera-Entität in Home Assistant, nicht von Frigate.
 
 Abonniert wird nur der aktive Schlafplatz. Wenn du den Schlafplatz wechselst, beendet CheckBaby die alten Abonnements und abonniert die neue Kamera.
 
@@ -33,7 +34,7 @@ Ein Beispiel liegt in [`docs/examples/frigate-camera.yaml`](../examples/frigate-
 
 1. **MQTT ist in Frigate eingeschaltet** und nutzt denselben Broker wie Home Assistant.
 2. **Der Kamerastream enthält Ton**, und ein Eingang der Kamera hat die Rolle `audio`. Viele günstige Kameras liefern RTSP ohne Ton; siehe [Hardware](hardware.md).
-3. **Die Audio-Erkennung ist für die Kamera eingeschaltet**, und **`listen` enthält `crying` und `scream`**. Laut Frigate-Dokumentation ist die Standardliste `bark`, `fire_alarm`, `scream`, `speech`, `yell`. `crying` steht nicht darin; mit den Standardwerten meldet Frigate also nie Weinen. `yell` kannst du für eigene Zwecke ergänzen; CheckBaby ignoriert es.
+3. **Die Audio-Erkennung ist für die Kamera eingeschaltet**, und **`listen` enthält `crying` und `yell`**. Frigates Standardliste (`bark`, `fire_alarm`, `speech`, `yell`) enthält `crying` nicht; ohne `crying` meldet Frigate also nie Weinen. Ein eigenes Label `scream` existiert in Frigates Standard-Audiomodell nicht – Schreien fällt unter `yell`.
 4. **Die Bewegungserkennung läuft** für die Kamera, damit `<kamera>/motion` veröffentlicht wird.
 5. Optional, für die Haustier-Warnung: Frigate verfolgt `cat` und `dog`, und eine Zone deckt das Bett ab. Trage den Namen der Zone im Schlafplatz ein.
 6. Optional, für die Husten-Zählung: `cough` in `listen` aufnehmen. Das Label kommt aus Frigates Audiomodell; wie zuverlässig es ein Baby husten hört, ist nicht gemessen.
@@ -51,7 +52,7 @@ Solange ein Schlafplatz eine Frigate-Kamera nutzt, werden diese Quellen überwac
 |---|---|
 | `mqtt` | Die MQTT-Integration ist nicht geladen oder nicht mit dem Broker verbunden. |
 | `frigate` | `<präfix>/available` meldet nicht `online`, oder dort kam in den zwei Minuten nach dem Start nichts an. |
-| `audio_level` | Auf `<kamera>/audio/dBFS` kam länger als 60 Sekunden kein Geräuschpegel an. |
+| `audio_level` | Auf `<kamera>/audio/dBFS` kam länger als 60 Sekunden kein Geräuschpegel an, oder Frigate meldete `status/audio` `offline`/`disabled` bzw. `audio/state` `OFF`. |
 | `microphone` | Pegel kommen aus Frigate an, aber der Wert hat sich zehn Minuten lang überhaupt nicht verändert. Das deutet auf ein totes Mikrofon oder einen stummgeschalteten Stream hin. |
 
 `mqtt`, `frigate` und `audio_level` sind Kernquellen. Solange eine davon gestört ist, weiß CheckBaby nicht, wie es dem Kind geht, und der Zustand zeigt „Unbekannt" statt „Schläft".
@@ -73,17 +74,18 @@ Was dabei gilt:
 - Frigate meldet nur Änderungen. Bleibt das Modell hängen, sieht CheckBaby das nicht; überwacht wird nur, ob Frigate selbst erreichbar ist.
 - Das Labor und die Tests prüfen nur, wie CheckBaby die Zustände liest, nicht ein echtes Frigate-Modell.
 
-## Ohne Frigate
+## Ohne Frigate (Entitäten oder reiner Radar-Betrieb)
 
-Ein Schlafplatz kann stattdessen gewöhnliche Home-Assistant-Entitäten nutzen. Lass **Name der Frigate-Kamera** leer und fülle aus:
+Ein Schlafplatz funktioniert auch ganz ohne Frigate – entweder mit eigenen Ton-/Bewegungs-Entitäten **oder im reinen Radar-Betrieb** (ohne Kamera und Mikrofon). Lass **Name der Frigate-Kamera** leer und fülle mindestens eine dieser Quellen aus:
 
 | Feld | Entität | Hinweise |
 |---|---|---|
-| Wein-Sensor | ein Binärsensor | Pflicht. An, solange das Kind weint, zum Beispiel die Wein-Erkennung der Kamera selbst. |
+| Wein-Sensor | ein Binärsensor | Optional, wenn eine Vitalquelle eingetragen ist. An, solange das Kind weint, zum Beispiel die Wein-Erkennung der Kamera selbst. |
 | Bewegungssensor | ein Binärsensor | Optional. An, solange sich etwas bewegt. |
 | Geräuschpegel-Sensor | ein Sensor mit Zahlenwert | Optional. Er wird mit dem gelernten Grundpegel plus einem Abstand in dB verglichen, sollte also ein Pegel in dB sein. |
+| Vitalstatus- oder Atemraten-Sensor (Radar) | Sensor | Ermöglicht reinen Radar-Betrieb ohne Tonquelle; fällt das Radar aus, wird `vital_sensor` zur Kernstörung und der Zustand „Unbekannt“. |
 
-CheckBaby liest diese Entitäten alle zwei Sekunden und sofort, wenn sich der Wein- oder Bewegungssensor ändert. Die Ausfallüberwachung meldet `cry_sensor`, wenn der Wein-Sensor nicht verfügbar ist, und `audio_level`, wenn der Pegelsensor keinen Zahlenwert hat; in beiden Fällen wird der Zustand „Unbekannt".
+CheckBaby liest diese Entitäten alle zwei Sekunden und sofort, wenn sich der Wein-, Bewegungs- oder Vitalstatus-Sensor ändert. Die Ausfallüberwachung meldet `cry_sensor`, wenn der Wein-Sensor nicht verfügbar ist, `audio_level`, wenn der Pegelsensor keinen Zahlenwert hat, und im reinen Radar-Betrieb `vital_sensor` als Kernquelle; in all diesen Fällen wird der Zustand „Unbekannt“.
 
 Ein Geräuschpegel aus einer Sensor-Entität darf gleich bleiben. Die Prüfung auf ein totes Mikrofon (`microphone`) gilt nur für den Pegel aus Frigate.
 

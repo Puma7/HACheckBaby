@@ -29,8 +29,10 @@ All examples are untested on real hardware. Each file says so at the top and exp
 | [`dashboard.yaml`](../examples/dashboard.yaml) | Dashboard view made of standard cards, for a Home Assistant set to English. Loaded in the lab with simulated devices. |
 | [`dashboard.de.yaml`](../examples/dashboard.de.yaml) | The same view for a Home Assistant set to German (the entity IDs differ, see [Entities and actions](entities-and-actions.md#entity-ids-depend-on-the-language)) |
 | [`frigate-camera.yaml`](../examples/frigate-camera.yaml) | Frigate camera section with audio detection for crying |
-| [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) | ESPHome configuration for the Seeed MR60BHA2 radar kit |
+| [`mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) | Custom ESPHome DSP firmware for the Seeed MR60BHA2 radar kit (recommended over stock `seeed_mr60bha2`; see [`esphome/README.md`](../../esphome/README.md)) |
+| [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) | Legacy ESPHome configuration using the stock `seeed_mr60bha2` component |
 | [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml) | Outage buzzer (dead-man buzzer): an ESP32 with a buzzer that sounds when Home Assistant stops sending its sign of life |
+| [`benchmark_ai.py`](../../scripts/benchmark_ai.py) | CLI to compare Home Assistant `ai_task` models against labeled doll / empty-crib photos with CheckBaby's exact prompt and guard rails |
 | [`quiet_house.yaml`](../../blueprints/automation/checkbaby/quiet_house.yaml) | Automation blueprint: run actions while the child sleeps and when it wakes |
 | [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml) | Automation blueprint: a light shows warning and critical alerts by colour |
 | [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Automation blueprint without the integration: breathing-movement hint straight from the radar (MR60BHA2: no new breathing rate while the bed is occupied), starts in record-only mode |

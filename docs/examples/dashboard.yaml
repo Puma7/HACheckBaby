@@ -121,19 +121,25 @@ views:
           - entity: button.baby_quick_check
           - entity: button.baby_send_night_report
           - entity: button.baby_test_alert
+          - entity: button.baby_start_function_test
+          - entity: sensor.baby_last_passed_function_test
 
       - type: entities
         title: Sleep
         entities:
           - entity: sensor.baby_asleep_since
+          - entity: sensor.baby_usually_tired_from
           - entity: sensor.baby_last_sleep
           - entity: sensor.baby_sleep_today
           - entity: sensor.baby_wake_ups_tonight
           - entity: sensor.baby_crying_today
+          - entity: sensor.baby_coughing_tonight
           - entity: sensor.baby_last_movement
           - entity: sensor.baby_sleeping_bag_suggestion
 
       # Optional parts. Remove what you do not use.
+      # For a radar-only setup (without camera/microphone), remove the
+      # picture-entity card and sound-level gauge above and keep this card.
       # "Breathing movement" is a hint from an unvalidated source, not a
       # measurement. "Unknown" means no source is usable, not "all fine".
       - type: entities
@@ -141,6 +147,10 @@ views:
         entities:
           - entity: binary_sensor.baby_breathing_movement
           - entity: sensor.baby_breathing_rate_estimate
+          - type: attribute
+            entity: sensor.baby_breathing_rate_estimate
+            attribute: sources
+            name: Vital sources
           - entity: sensor.baby_heart_rate_estimate
           - entity: binary_sensor.baby_in_bed
           - entity: switch.baby_breathing_movement_alert
@@ -166,12 +176,19 @@ views:
           - entity: select.baby_sensitivity
           - entity: number.baby_crying_before_a_warning
           - entity: number.baby_unanswered_crying_before_critical
+          - entity: number.baby_escalate_to_everyone_after
           - entity: number.baby_loudness_above_the_noise_floor
           - entity: sensor.baby_learned_noise_floor
           - entity: number.baby_no_breathing_movement_before_an_alert
           - entity: number.baby_ai_routine_check_interval
           - entity: number.baby_lowest_room_temperature
           - entity: number.baby_highest_room_temperature
+          - entity: number.baby_lowest_humidity
+          - entity: number.baby_highest_humidity
+          - entity: number.baby_morning_report_hour
+          - entity: number.baby_function_test_reminder
+          - entity: switch.baby_note_awake_but_calm
+          - entity: switch.baby_note_wake_window_begins
           - entity: switch.baby_audio_relay
           - entity: binary_sensor.baby_audio_relay_playing
           - entity: sensor.baby_age_profile

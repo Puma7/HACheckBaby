@@ -52,8 +52,8 @@
 # buzzer and switches "Armed" off, so you can stop the noise while Home
 # Assistant is down. Remove that block if your board has no such button.
 #
-# Secrets: put wifi_ssid, wifi_password, api_encryption_key and ota_password
-# into the secrets.yaml of ESPHome. Never commit them.
+# Secrets: put wifi_ssid, wifi_password, api_encryption_key, ota_password and
+# fallback_ap_password into the secrets.yaml of ESPHome. Never commit them.
 
 substitutions:
   heartbeat_timeout: 120s
@@ -74,6 +74,9 @@ esphome:
 
 esp32:
   board: esp32dev
+  # For a Seeed XIAO ESP32-C6 instead of an ESP32 DevKit, replace the two lines
+  # above with `board: esp32-c6-devkitc-1` and `variant: esp32c6`, and move the
+  # buzzer pin to e.g. GPIO2 and boot_button to GPIO9.
   framework:
     type: esp-idf
 
@@ -94,6 +97,11 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   reboot_timeout: 0s
+  ap:
+    ssid: "CheckBaby Buzzer Fallback"
+    password: !secret fallback_ap_password
+
+captive_portal:
 
 output:
   - platform: gpio
@@ -133,6 +141,12 @@ button:
             switch.is_on: armed
           then:
             - script.execute: countdown
+  - platform: restart
+    name: Restart
+    entity_category: diagnostic
+  - platform: safe_mode
+    name: Safe Mode
+    entity_category: diagnostic
 
 binary_sensor:
   # Shows in Home Assistant whether the buzzer is sounding.

@@ -1,0 +1,599 @@
+// Standalone C++17 unit test suite for CheckBaby's MR60BHA2 UART parser & DSP.
+// Build & run:
+//   g++ -std=c++17 -Wall -Wextra -Werror -O2 -I esphome/components/checkbaby_mr60bha2 esphome/tests/test_mr60bha2_dsp.cpp -o /tmp/test_mr60bha2_dsp && /tmp/test_mr60bha2_dsp
+
+#include "mr60bha2_dsp.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+using namespace checkbaby_mr60bha2_dsp;
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char *expr, int line) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL line %d: %s\n", line, expr);
+    ++g_failures;
+  }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+
+void append_u16_be(std::vector<uint8_t> &v, uint16_t x) {
+  v.push_back(static_cast<uint8_t>((x >> 8) & 0xFF));
+  v.push_back(static_cast<uint8_t>(x & 0xFF));
+}
+
+void append_u32_le(std::vector<uint8_t> &v, uint32_t x) {
+  v.push_back(static_cast<uint8_t>(x & 0xFF));
+  v.push_back(static_cast<uint8_t>((x >> 8) & 0xFF));
+  v.push_back(static_cast<uint8_t>((x >> 16) & 0xFF));
+  v.push_back(static_cast<uint8_t>((x >> 24) & 0xFF));
+}
+
+void append_i32_le(std::vector<uint8_t> &v, int32_t x) {
+  uint32_t u = 0;
+  std::memcpy(&u, &x, sizeof(u));
+  append_u32_le(v, u);
+}
+
+void append_f32_le(std::vector<uint8_t> &v, float f) {
+  uint32_t u = 0;
+  std::memcpy(&u, &f, sizeof(u));
+  append_u32_le(v, u);
+}
+
+std::vector<uint8_t> make_frame(uint16_t frame_type, const std::vector<uint8_t> &payload, uint16_t frame_id = 1) {
+  std::vector<uint8_t> frame;
+  frame.push_back(FRAME_SOF);
+  append_u16_be(frame, frame_id);
+  append_u16_be(frame, static_cast<uint16_t>(payload.size()));
+  append_u16_be(frame, frame_type);
+  frame.push_back(calc_checksum(frame.data(), 7));
+  frame.insert(frame.end(), payload.begin(), payload.end());
+  frame.push_back(calc_checksum(payload.data(), payload.size()));
+  return frame;
+}
+
+bool feed_frame(Mr60bha2Processor &proc, const std::vector<uint8_t> &frame, double t_s) {
+  bool parsed = false;
+  for (uint8_t b : frame) {
+    if (proc.feed(b, t_s)) parsed = true;
+  }
+  return parsed;
+}
+
+std::vector<uint8_t> phase_frame(float total, float breath, float heart) {
+  std::vector<uint8_t> p;
+  append_f32_le(p, total);
+  append_f32_le(p, breath);
+  append_f32_le(p, heart);
+  return make_frame(FRAME_PHASE, p);
+}
+
+std::vector<uint8_t> breath_frame(float rate) {
+  std::vector<uint8_t> p;
+  append_f32_le(p, rate);
+  return make_frame(FRAME_BREATH_RATE, p);
+}
+
+std::vector<uint8_t> heart_frame(float rate) {
+  std::vector<uint8_t> p;
+  append_f32_le(p, rate);
+  return make_frame(FRAME_HEART_RATE, p);
+}
+
+std::vector<uint8_t> distance_frame(uint32_t range_flag, float range_cm) {
+  std::vector<uint8_t> p;
+  append_u32_le(p, range_flag);
+  append_f32_le(p, range_cm);
+  return make_frame(FRAME_DISTANCE, p);
+}
+
+struct TargetSpec {
+  float x_m;
+  float y_m;
+  int32_t dop;
+  int32_t cluster;
+};
+
+std::vector<uint8_t> targets_frame(const std::vector<TargetSpec> &targets, uint16_t type = FRAME_TARGET_INFO) {
+  std::vector<uint8_t> p;
+  append_u32_le(p, static_cast<uint32_t>(targets.size()));
+  for (const auto &t : targets) {
+    append_f32_le(p, t.x_m);
+    append_f32_le(p, t.y_m);
+    append_i32_le(p, t.dop);
+    append_i32_le(p, t.cluster);
+  }
+  return make_frame(type, p);
+}
+
+void test_protocol_and_checksum_resync() {
+  Mr60bha2Processor proc;
+  proc.feed(0xAA, 0.0);
+  proc.feed(0x55, 0.0);
+  auto bad = make_frame(FRAME_FIRMWARE, {1, 2, 0, 5});
+  bad.back() ^= 0xFF;
+  CHECK(!feed_frame(proc, bad, 0.1));
+
+  auto good_fw = make_frame(FRAME_FIRMWARE, {1, 2, 0, 5});
+  CHECK(feed_frame(proc, good_fw, 0.2));
+  auto out = proc.evaluate(0.2);
+  CHECK(out.frames_ok == 1);
+  CHECK(out.checksum_errors >= 1);
+  CHECK(out.has_firmware);
+  CHECK(out.fw_major == 2 && out.fw_sub == 0 && out.fw_modified == 5);
+}
+
+void test_infant_phase_breathing_and_heart_rate() {
+  Mr60bha2Processor proc;
+  proc.set_profile(Profile::INFANT);
+
+  // Target in crib at (x=10 cm, y=65 cm), breathing at 42/min (0.70 Hz) and heart at 138 bpm (2.30 Hz).
+  const float f_breath = 42.0f / 60.0f;
+  const float f_heart = 138.0f / 60.0f;
+  for (int i = 0; i <= 140; ++i) {
+    const double t = i * 0.1;  // 10 Hz frames over 14 s
+    if (i % 5 == 0) {
+      feed_frame(proc, targets_frame({{0.10f, 0.65f, 0, 1}}), t);
+    }
+    const float raw_total = 0.60f * std::sin(kTwoPi * f_breath * static_cast<float>(t)) +
+                            0.08f * std::sin(kTwoPi * f_heart * static_cast<float>(t));
+    // Simulate wrapped phase modulo 2*pi to verify phase unwrapping.
+    const float wrapped = std::atan2(std::sin(raw_total), std::cos(raw_total));
+    feed_frame(proc, phase_frame(wrapped, 0.0f, 0.0f), t);
+  }
+
+  auto out = proc.evaluate(14.0);
+  CHECK(out.in_bed_valid && out.in_bed);
+  CHECK(out.phase_dsp_active);
+  CHECK(out.status == VitalStatus::PERIODIC);
+  CHECK(std::fabs(out.breath_rate - 42.0f) < 3.0f);
+  CHECK(std::fabs(out.heart_rate - 138.0f) < 5.0f);
+  CHECK(out.phase_snr > 5.0f);
+}
+
+void test_adult_desk_mode_and_breath_hold() {
+  Mr60bha2Processor proc;
+  proc.set_profile(Profile::ADULT);
+
+  // Adult breathing at 16/min (0.2667 Hz) and heart at 72 bpm (1.20 Hz) for 14 s.
+  const float f_breath = 16.0f / 60.0f;
+  const float f_heart = 72.0f / 60.0f;
+  for (int i = 0; i <= 140; ++i) {
+    const double t = i * 0.1;
+    if (i % 5 == 0) {
+      feed_frame(proc, targets_frame({{0.0f, 0.70f, 0, 1}}), t);
+    }
+    const float total = 1.20f * std::sin(kTwoPi * f_breath * static_cast<float>(t)) +
+                        0.10f * std::sin(kTwoPi * f_heart * static_cast<float>(t));
+    feed_frame(proc, phase_frame(total, 0.0f, 0.0f), t);
+  }
+  auto out = proc.evaluate(14.0);
+  CHECK(out.status == VitalStatus::PERIODIC);
+  CHECK(std::fabs(out.breath_rate - 16.0f) < 2.5f);
+  CHECK(std::fabs(out.heart_rate - 72.0f) < 4.0f);
+
+  // User now holds their breath (flat phase + tiny thermal noise) for 6 s -> must detect no_motion!
+  for (int i = 141; i <= 200; ++i) {
+    const double t = i * 0.1;
+    if (i % 5 == 0) {
+      feed_frame(proc, targets_frame({{0.0f, 0.70f, 0, 1}}), t);
+    }
+    const float noise = 0.005f * std::sin(static_cast<float>(i) * 1.7f);
+    feed_frame(proc, phase_frame(0.5f + noise, 0.0f, 0.0f), t);
+  }
+  out = proc.evaluate(20.0);
+  CHECK(out.in_bed_valid && out.in_bed);
+  CHECK(out.status == VitalStatus::NO_MOTION);
+  CHECK(out.breath_rate == 0.0f);
+  CHECK(std::isnan(out.heart_rate));
+}
+
+void test_breath_phase_channel_fallback_and_heart_phase() {
+  Mr60bha2Processor proc;
+  proc.set_profile(Profile::ADULT);
+
+  // Simulate firmware where total_phase is noisy/drifting while breath_phase & heart_phase carry clean signals.
+  const float f_breath = 18.0f / 60.0f;
+  const float f_heart = 66.0f / 60.0f;
+  for (int i = 0; i <= 140; ++i) {
+    const double t = i * 0.1;
+    if (i % 5 == 0) {
+      feed_frame(proc, targets_frame({{0.0f, 0.65f, 0, 1}}), t);
+    }
+    const float total_noise = 0.01f * std::sin(static_cast<float>(i) * 2.3f);
+    const float breath_sig = 0.45f * std::sin(kTwoPi * f_breath * static_cast<float>(t));
+    const float heart_sig = 0.06f * std::sin(kTwoPi * f_heart * static_cast<float>(t));
+    feed_frame(proc, phase_frame(total_noise, breath_sig, heart_sig), t);
+  }
+  auto out = proc.evaluate(14.0);
+  CHECK(out.status == VitalStatus::PERIODIC);
+  CHECK(std::fabs(out.breath_rate - 18.0f) < 2.5f);
+  CHECK(std::fabs(out.heart_rate - 66.0f) < 4.0f);
+}
+
+void test_gross_motion_from_phase_and_doppler() {
+  Mr60bha2Processor proc;
+  proc.set_profile(Profile::INFANT);
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 0.0);
+  feed_frame(proc, phase_frame(0.0f, 0.0f, 0.0f), 0.0);
+  feed_frame(proc, phase_frame(2.5f, 0.0f, 0.0f), 0.1);
+  auto out = proc.evaluate(0.2);
+  CHECK(out.status == VitalStatus::GROSS_MOTION);
+  CHECK(out.motion);
+  CHECK(std::isnan(out.breath_rate));
+
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 3, 1}}), 6.0);
+  out = proc.evaluate(6.5);
+  CHECK(out.status == VitalStatus::GROSS_MOTION);
+  CHECK(out.motion);
+}
+
+void test_2d_bed_zone_ignores_parent_outside_crib_and_clears_frozen_hr() {
+  Config cfg;
+  cfg.leave_delay_s = 60.0f;
+  cfg.enter_delay_s = 10.0f;
+  Mr60bha2Processor proc(cfg);
+
+  for (int i = 0; i <= 120; ++i) {
+    const double t = i * 0.1;
+    feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), t);
+    feed_frame(proc, phase_frame(0.6f * std::sin(kTwoPi * 0.6f * static_cast<float>(t)), 0.0f, 0.0f), t);
+    if (i % 10 == 0) {
+      feed_frame(proc, heart_frame(125.0f), t);
+    }
+  }
+  auto out = proc.evaluate(12.0);
+  CHECK(out.in_bed && out.status == VitalStatus::PERIODIC);
+
+  // Empty 0x0A08 point-cloud frame must NEVER overwrite tracked 0x0A04 targets!
+  feed_frame(proc, targets_frame({}, FRAME_POINT_CLOUD), 12.1);
+  out = proc.evaluate(12.2);
+  CHECK(out.target_count == 1 && out.targets_in_bed == 1 && out.in_bed);
+
+  // Baby leaves crib; parent is still standing beside crib at x=+110 cm, y=80 cm (outside [-45, +45] cm)!
+  // Meanwhile radar stock HR keeps sending 78 bpm.
+  for (int sec = 13; sec <= 75; ++sec) {
+    feed_frame(proc, targets_frame({{1.10f, 0.80f, 0, 1}}), static_cast<double>(sec));
+    feed_frame(proc, heart_frame(78.0f), static_cast<double>(sec));
+    proc.evaluate(static_cast<double>(sec));
+  }
+  out = proc.evaluate(75.0);
+  CHECK(out.in_bed_valid && !out.in_bed);
+  CHECK(out.status == VitalStatus::BED_EMPTY);
+  CHECK(std::isnan(out.heart_rate));
+  CHECK(std::isnan(out.breath_rate));
+  CHECK(out.target_count == 1 && out.targets_in_bed == 0);
+}
+
+void test_vital_mode_zero_2d_targets_falls_back_to_0x0a16_distance() {
+  // Seeed documents reduced 0x0A04 human-tracking sensitivity inside <1.5 m vital mode.
+  // If 0x0A04 drops to 0 targets while 0x0A16 still reports a valid target inside the crib
+  // distance window, the child must stay marked in_bed (never falsely BED_EMPTY!).
+  Config cfg;
+  cfg.leave_delay_s = 60.0f;
+  Mr60bha2Processor proc(cfg);
+
+  for (int sec = 0; sec <= 75; ++sec) {
+    const double t = static_cast<double>(sec);
+    feed_frame(proc, targets_frame({}), t);        // 0x0A04 dropped target in <1.5 m vital mode
+    feed_frame(proc, distance_frame(1, 65.0f), t); // 0x0A16 still sees baby at 65 cm
+    feed_frame(proc, breath_frame(36.0f), t);
+    proc.evaluate(t);
+  }
+  auto out = proc.evaluate(75.0);
+  CHECK(out.in_bed_valid && out.in_bed);
+  CHECK(out.status == VitalStatus::PERIODIC);
+  CHECK(std::fabs(out.distance_cm - 65.0f) < 0.1f);
+
+  // Once 0x0A16 also reports range_flag == 0 (even as a short 4-byte payload), bed becomes empty after leave_delay_s.
+  for (int sec = 76; sec <= 140; ++sec) {
+    const double t = static_cast<double>(sec);
+    feed_frame(proc, targets_frame({}), t);
+    feed_frame(proc, make_frame(FRAME_DISTANCE, {0, 0, 0, 0}), t);
+    proc.evaluate(t);
+  }
+  out = proc.evaluate(140.0);
+  CHECK(out.in_bed_valid && !out.in_bed);
+  CHECK(out.status == VitalStatus::BED_EMPTY);
+}
+
+void test_1d_distance_fallback_and_raw_0x0a14_fallback() {
+  Mr60bha2Processor proc;
+  feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+  feed_frame(proc, breath_frame(32.0f), 1.0);
+  feed_frame(proc, heart_frame(130.0f), 1.0);
+  auto out = proc.evaluate(2.0);
+  CHECK(!out.phase_dsp_active);
+  CHECK(out.in_bed_valid && out.in_bed);
+  CHECK(out.status == VitalStatus::PERIODIC);
+  CHECK(out.breath_rate == 32.0f);
+  CHECK(out.heart_rate == 130.0f);
+
+  // MR60BHA2 outputs 1.0 when breath is lost -> must report no_motion and 0.0, not 1.0!
+  feed_frame(proc, distance_frame(1, 70.0f), 5.0);
+  feed_frame(proc, breath_frame(1.0f), 5.0);
+  out = proc.evaluate(6.0);
+  CHECK(out.status == VitalStatus::NO_MOTION);
+  CHECK(out.breath_rate == 0.0f);
+  CHECK(std::isnan(out.heart_rate));
+
+  for (int s = 10; s <= 75; ++s) {
+    feed_frame(proc, distance_frame(0, 70.0f), static_cast<double>(s));
+    proc.evaluate(static_cast<double>(s));
+  }
+  out = proc.evaluate(75.0);
+  CHECK(out.in_bed_valid && !out.in_bed);
+  CHECK(out.status == VitalStatus::BED_EMPTY);
+
+  // UART silence > 10 s -> unusable (never "all fine" or "bed_empty").
+  out = proc.evaluate(90.0);
+  CHECK(out.status == VitalStatus::UNUSABLE);
+  CHECK(!out.in_bed_valid);
+}
+
+void test_human_exist_2byte_and_monotonic_millis_wrap() {
+  // 0x0F09 2-byte little-endian uint16_t.
+  Mr60bha2Processor proc;
+  feed_frame(proc, make_frame(FRAME_HUMAN_EXIST, {1, 0}), 1.0);
+  feed_frame(proc, breath_frame(28.0f), 1.0);
+  auto out = proc.evaluate(1.5);
+  CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+  // 32-bit millis() wrap-around across 2^32 ms (~49.7 days) must stay strictly monotonic!
+  MonotonicMillis clk;
+  const double t1 = clk.update(0xFFFFFF00u);
+  const double t2 = clk.update(0x00000100u);  // wrapped by +512 ms
+  CHECK(t2 > t1);
+  CHECK(std::fabs((t2 - t1) - 0.512) < 1e-6);
+}
+
+void test_stale_occupancy_invalidates_presence() {
+  // 1) Last occupancy was occupied, then occupancy frames stop while breathing frames continue.
+  {
+    Mr60bha2Processor proc;
+    feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+    feed_frame(proc, breath_frame(32.0f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+    // 39 seconds of breathing-only frames (no distance/2D/human_exist frames).
+    for (int s = 2; s <= 40; ++s) {
+      feed_frame(proc, breath_frame(32.0f), static_cast<double>(s));
+      out = proc.evaluate(static_cast<double>(s));
+    }
+    CHECK(!out.in_bed_valid);
+    CHECK(!out.in_bed);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+
+    // Once occupancy resumes inside the crib, presence becomes valid again.
+    feed_frame(proc, distance_frame(1, 70.0f), 41.0);
+    feed_frame(proc, breath_frame(32.0f), 41.0);
+    out = proc.evaluate(41.5);
+    CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+  }
+
+  // 2) Last occupancy was bed_empty, then occupancy frames stop while breathing/phase frames continue.
+  {
+    Config cfg;
+    cfg.leave_delay_s = 10.0f;
+    Mr60bha2Processor proc(cfg);
+    for (int s = 0; s <= 12; ++s) {
+      feed_frame(proc, distance_frame(0, 0.0f), static_cast<double>(s));
+      proc.evaluate(static_cast<double>(s));
+    }
+    auto out = proc.evaluate(12.0);
+    CHECK(out.in_bed_valid && !out.in_bed && out.status == VitalStatus::BED_EMPTY);
+
+    // Occupancy frames stop while phase frames continue for 20 s -> must invalidate BED_EMPTY.
+    for (int s = 13; s <= 33; ++s) {
+      feed_frame(proc, phase_frame(0.1f, 0.0f, 0.0f), static_cast<double>(s));
+      out = proc.evaluate(static_cast<double>(s));
+    }
+    CHECK(!out.in_bed_valid);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
+
+  // 3) Full UART timeout must also invalidate cached occupancy if only breath frames return later.
+  {
+    Mr60bha2Processor proc;
+    feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+    feed_frame(proc, breath_frame(32.0f), 1.0);
+    auto out = proc.evaluate(2.0);
+    CHECK(out.in_bed_valid && out.in_bed);
+    out = proc.evaluate(20.0);
+    CHECK(!out.in_bed_valid && out.status == VitalStatus::UNUSABLE);
+    feed_frame(proc, breath_frame(32.0f), 21.0);
+    out = proc.evaluate(21.5);
+    CHECK(!out.in_bed_valid && out.status == VitalStatus::UNUSABLE);
+  }
+}
+
+void test_missing_breathing_frames_report_unusable() {
+  Mr60bha2Processor proc;
+  feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+  feed_frame(proc, breath_frame(32.0f), 1.0);
+  auto out = proc.evaluate(1.5);
+  CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+  // 39 seconds of distance-only frames (no breathing frames): must report UNUSABLE, never NO_MOTION!
+  for (int s = 2; s <= 40; ++s) {
+    feed_frame(proc, distance_frame(1, 70.0f), static_cast<double>(s));
+    out = proc.evaluate(static_cast<double>(s));
+  }
+  CHECK(out.in_bed_valid && out.in_bed);
+  CHECK(out.status == VitalStatus::UNUSABLE);
+  CHECK(std::isnan(out.breath_rate));
+  CHECK(std::isnan(out.heart_rate));
+
+  // Implausibly high raw breathing rate (> 95/min) must also report UNUSABLE, never NO_MOTION.
+  feed_frame(proc, distance_frame(1, 70.0f), 42.0);
+  feed_frame(proc, breath_frame(120.0f), 42.0);
+  out = proc.evaluate(42.5);
+  CHECK(out.status == VitalStatus::UNUSABLE);
+
+  // Fresh 1.0 artefact while breathing frames are actively arriving still reports NO_MOTION.
+  feed_frame(proc, distance_frame(1, 70.0f), 44.0);
+  feed_frame(proc, breath_frame(1.0f), 44.0);
+  out = proc.evaluate(44.5);
+  CHECK(out.status == VitalStatus::NO_MOTION);
+  CHECK(out.breath_rate == 0.0f);
+
+  // wrap_pi must terminate in O(1) even on extreme finite floats.
+  const float wrapped = wrap_pi(1e30f);
+  CHECK(std::isfinite(wrapped) && std::fabs(wrapped) <= kPi + 1e-4f);
+}
+
+void test_pending_empty_bed_suppresses_no_motion_and_clears_breathing_evidence() {
+  // 1) Raw fallback: child lifted out without motion -> fresh no-target distance + 0.0 rate
+  //    must NEVER produce NO_MOTION during the 60 s leave_delay_s debounce.
+  {
+    Config cfg;
+    cfg.leave_delay_s = 60.0f;
+    Mr60bha2Processor proc(cfg);
+    feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+    feed_frame(proc, breath_frame(32.0f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+    // 30 s of no-target + zero rate during the 60 s debounce -> must stay UNUSABLE (never NO_MOTION).
+    for (int s = 2; s <= 32; ++s) {
+      feed_frame(proc, distance_frame(0, 0.0f), static_cast<double>(s));
+      feed_frame(proc, breath_frame(0.0f), static_cast<double>(s));
+      out = proc.evaluate(static_cast<double>(s));
+      CHECK(out.status != VitalStatus::NO_MOTION);
+      CHECK(out.status == VitalStatus::UNUSABLE);
+    }
+
+    // Occupancy returns with 0.0 rate (no fresh breathing yet) -> must remain UNUSABLE until breathing returns!
+    feed_frame(proc, distance_frame(1, 70.0f), 33.0);
+    feed_frame(proc, breath_frame(0.0f), 33.0);
+    out = proc.evaluate(33.5);
+    CHECK(out.in_bed_valid && out.in_bed);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+
+    // Once real breathing is re-established, a genuine subsequent pause while steadily occupied reports NO_MOTION.
+    feed_frame(proc, distance_frame(1, 70.0f), 35.0);
+    feed_frame(proc, breath_frame(32.0f), 35.0);
+    out = proc.evaluate(35.5);
+    CHECK(out.status == VitalStatus::PERIODIC);
+    feed_frame(proc, distance_frame(1, 70.0f), 37.0);
+    feed_frame(proc, breath_frame(0.0f), 37.0);
+    out = proc.evaluate(37.5);
+    CHECK(out.status == VitalStatus::NO_MOTION);
+  }
+
+  // 2) Phase DSP: periodic breathing -> pending leave with flat phase -> return with flat phase stays UNUSABLE.
+  {
+    Config cfg;
+    cfg.profile = Profile::ADULT;
+    cfg.leave_delay_s = 60.0f;
+    Mr60bha2Processor proc(cfg);
+    const float f_breath = 16.0f / 60.0f;
+    for (int i = 0; i <= 120; ++i) {
+      const double t = i * 0.1;
+      if (i % 5 == 0) feed_frame(proc, distance_frame(1, 70.0f), t);
+      feed_frame(proc, phase_frame(1.0f * std::sin(kTwoPi * f_breath * static_cast<float>(t)), 0.0f, 0.0f), t);
+    }
+    auto out = proc.evaluate(12.0);
+    CHECK(out.status == VitalStatus::PERIODIC);
+
+    // Child leaves crib: no-target + flat phase for 10 s -> must be UNUSABLE (never NO_MOTION).
+    for (int i = 121; i <= 220; ++i) {
+      const double t = i * 0.1;
+      if (i % 5 == 0) feed_frame(proc, distance_frame(0, 0.0f), t);
+      feed_frame(proc, phase_frame(0.2f, 0.0f, 0.0f), t);
+      if (i % 10 == 0) {
+        out = proc.evaluate(t);
+        CHECK(out.status == VitalStatus::UNUSABLE);
+      }
+    }
+
+    // Target returns with flat phase (no breathing established yet) -> must stay UNUSABLE!
+    for (int i = 221; i <= 290; ++i) {
+      const double t = i * 0.1;
+      if (i % 5 == 0) feed_frame(proc, distance_frame(1, 70.0f), t);
+      feed_frame(proc, phase_frame(0.2f, 0.0f, 0.0f), t);
+    }
+    out = proc.evaluate(29.0);
+    CHECK(out.in_bed_valid && out.in_bed);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
+}
+
+void test_raw_fallback_requires_new_breathing_after_gross_motion() {
+  Mr60bha2Processor proc;
+  // Pre-movement breathing at 1.9 s establishes PERIODIC.
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 1.9);
+  feed_frame(proc, breath_frame(32.0f), 1.9);
+  auto out = proc.evaluate(1.9);
+  CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+  // Doppler movement at 2.0 s clears breathing evidence and cached raw rate.
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 3, 1}}), 2.0);
+  out = proc.evaluate(2.5);
+  CHECK(out.status == VitalStatus::GROSS_MOTION);
+
+  // Even a lingering raw rate arriving during the 4 s motion hold (t=3.0 s) must NOT re-arm breathing.
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 3.0);
+  feed_frame(proc, breath_frame(32.0f), 3.0);
+
+  // After the 4 s hold expires (t=7..17 s) with no post-motion breathing frames, status must stay UNUSABLE.
+  for (int s = 7; s <= 17; ++s) {
+    feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), static_cast<double>(s));
+    out = proc.evaluate(static_cast<double>(s));
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
+
+  // Fresh zero-rate frames from 18 s onward must NEVER report NO_MOTION without new post-motion breathing.
+  for (int s = 18; s <= 36; ++s) {
+    feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), static_cast<double>(s));
+    feed_frame(proc, breath_frame(0.0f), static_cast<double>(s));
+    out = proc.evaluate(static_cast<double>(s));
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
+
+  // Once a genuinely new post-motion breathing frame arrives, PERIODIC and later NO_MOTION work again.
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 38.0);
+  feed_frame(proc, breath_frame(34.0f), 38.0);
+  out = proc.evaluate(38.5);
+  CHECK(out.status == VitalStatus::PERIODIC);
+
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 40.0);
+  feed_frame(proc, breath_frame(0.0f), 40.0);
+  out = proc.evaluate(40.5);
+  CHECK(out.status == VitalStatus::NO_MOTION);
+}
+
+}  // namespace
+
+int main() {
+  test_protocol_and_checksum_resync();
+  test_infant_phase_breathing_and_heart_rate();
+  test_adult_desk_mode_and_breath_hold();
+  test_breath_phase_channel_fallback_and_heart_phase();
+  test_gross_motion_from_phase_and_doppler();
+  test_2d_bed_zone_ignores_parent_outside_crib_and_clears_frozen_hr();
+  test_vital_mode_zero_2d_targets_falls_back_to_0x0a16_distance();
+  test_1d_distance_fallback_and_raw_0x0a14_fallback();
+  test_human_exist_2byte_and_monotonic_millis_wrap();
+  test_stale_occupancy_invalidates_presence();
+  test_missing_breathing_frames_report_unusable();
+  test_pending_empty_bed_suppresses_no_motion_and_clears_breathing_evidence();
+  test_raw_fallback_requires_new_breathing_after_gross_motion();
+
+  if (g_failures == 0) {
+    std::printf("ALL MR60BHA2 DSP TESTS PASSED\n");
+    return 0;
+  }
+  std::fprintf(stderr, "%d test(s) failed\n", g_failures);
+  return 1;
+}

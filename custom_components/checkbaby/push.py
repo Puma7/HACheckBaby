@@ -28,6 +28,7 @@ def build_push(
     detail: dict[str, Any],
     camera_entity: str | None,
     dashboard_path: str,
+    include_image: bool = True,
 ) -> dict[str, Any]:
     """Return the service data for notify.mobile_app_*."""
     data: dict[str, Any] = {
@@ -44,7 +45,7 @@ def build_push(
         "ttl": 0,
         "priority": "high",
     }
-    if camera_entity:
+    if camera_entity and include_image:
         data["entity_id"] = camera_entity
         data["image"] = f"/api/camera_proxy/{camera_entity}"
     if level is AlertLevel.CRITICAL:
@@ -61,6 +62,26 @@ def build_push(
         "title": alert_title(language, child, level),
         "message": alert_message(language, child, kind, level, detail),
         "data": data,
+    }
+
+
+def build_critical_tts(
+    *,
+    language: str,
+    child: str,
+    kind: AlertKind,
+    level: AlertLevel,
+    detail: dict[str, Any],
+) -> dict[str, Any]:
+    """Return the Android Companion App TTS payload that speaks over max alarm stream."""
+    return {
+        "message": "TTS",
+        "data": {
+            "tts_text": alert_message(language, child, kind, level, detail),
+            "media_stream": "alarm_stream_max",
+            "ttl": 0,
+            "priority": "high",
+        },
     }
 
 

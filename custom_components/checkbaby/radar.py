@@ -28,6 +28,10 @@ import math
 # A rate below this is not a breathing rate: nobody asleep breathes that slowly.
 # The MR60BHA2 shows 1.0 when it sees no breathing movement, or has lost the chest.
 MIN_BREATH_RATE = 5.0
+# Plausible human heart rate bounds (covers adults and newborns up to 220 bpm);
+# rejects 0.0 (nobody in range) and sensor artefacts before they enter NightHistory.
+MIN_HEART_RATE = 30.0
+MAX_HEART_RATE = 220.0
 # A rate below MIN_BREATH_RATE that lasts no longer than this is a dip of the
 # module, not a broken sensor: it is not reported as a problem.
 LOW_RATE_GRACE_S = 60.0
@@ -62,6 +66,29 @@ def breathing_rate(rate: float | None, *, someone_in_bed: bool, low_is_no_breath
 def is_low(rate: float | None) -> bool:
     """True for a rate above 0 but too slow to be breathing (the MR60BHA2's 1.0)."""
     return rate is not None and math.isfinite(rate) and 0 < rate < MIN_BREATH_RATE
+
+
+def heart_rate(rate: float | None) -> float | None:
+    """Return the heart rate if it lies in a plausible physiological range, else None."""
+    if rate is None or not math.isfinite(rate) or not MIN_HEART_RATE <= rate <= MAX_HEART_RATE:
+        return None
+    return rate
+
+
+def parse_vital_status(state: str | None) -> tuple[bool, bool, bool]:
+    """Map an explicit radar vital-status string to (valid, breathing, moving).
+
+    Matches the CheckBaby vital-engine contract (periodic/breathing, gross_motion,
+    no_motion); anything else (bed_empty, unusable, unknown) is not usable.
+    """
+    value = state.strip().lower() if state is not None else ""
+    if value in ("periodic", "breathing"):
+        return True, True, False
+    if value == "gross_motion":
+        return True, False, True
+    if value == "no_motion":
+        return True, False, False
+    return False, False, False
 
 
 def in_window(distance_cm: float | None, low_cm: float, high_cm: float) -> bool | None:

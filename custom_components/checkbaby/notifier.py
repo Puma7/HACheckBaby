@@ -13,12 +13,14 @@ from homeassistant.core import HomeAssistant
 from .alerts import Notification
 from .const import (
     CONF_BABYSITTER_SERVICE,
+    CONF_CRITICAL_TTS_SERVICES,
     CONF_DASHBOARD_PATH,
     CONF_LOCAL_ALARM,
     CONF_NOTIFY_SERVICES,
+    CONF_PUSH_IMAGE,
     DEFAULT_DASHBOARD_PATH,
 )
-from .push import build_clear, build_push, notification_tag
+from .push import build_clear, build_critical_tts, build_push, notification_tag
 from .texts import alert_message, alert_title, delivery_report
 from .types import ON_DUTY_ALL, AlertKind, AlertLevel, Audience, Mode, Stage
 
@@ -120,8 +122,9 @@ class Notifier:
     async def _async_push(self, note: Notification) -> tuple[list[str], list[str]]:
         coordinator = self._coordinator
         place = coordinator.active_place
+        language = self._hass.config.language
         payload = build_push(
-            language=self._hass.config.language,
+            language=language,
             child=coordinator.child_name,
             entry_id=coordinator.config_entry.entry_id,
             kind=note.kind,
@@ -129,17 +132,38 @@ class Notifier:
             detail=note.detail,
             camera_entity=place.camera_entity if place else None,
             dashboard_path=self._options.get(CONF_DASHBOARD_PATH, DEFAULT_DASHBOARD_PATH),
+            include_image=bool(self._options.get(CONF_PUSH_IMAGE, True)),
         )
         services = self.services_for(note.audience)
         _LOGGER.debug(
             "Alert %s (%s, %s) goes to %s", note.kind.value, note.level.name.lower(), note.stage.value, services or "no phone"
         )
-        return await self._async_notify(services, payload)
+        sent, failed = await self._async_notify(services, payload)
+        if note.level is AlertLevel.CRITICAL:
+            tts_configured = set(as_list(self._options.get(CONF_CRITICAL_TTS_SERVICES)))
+            tts_targets = [name for name in services if name in tts_configured]
+            if tts_targets:
+                tts_payload = build_critical_tts(
+                    language=language,
+                    child=coordinator.child_name,
+                    kind=note.kind,
+                    level=note.level,
+                    detail=note.detail,
+                )
+                await self._async_notify(tts_targets, tts_payload)
+        return sent, failed
 
-    async def async_send_text(self, message: str, *, topic: str, level: AlertLevel = AlertLevel.INFO) -> None:
+    async def async_send_text(
+        self,
+        message: str,
+        *,
+        topic: str,
+        level: AlertLevel = AlertLevel.INFO,
+        audience: Audience = Audience.ON_DUTY,
+    ) -> None:
         """Show a result, e.g. a quick check or the night report.
 
-        It goes to who is on duty and into Home Assistant's own notifications,
+        It goes to the chosen audience and into Home Assistant's own notifications,
         so that pressing a button always shows something, also without a phone.
         """
         title = alert_title(self._hass.config.language, self._coordinator.child_name, level)
@@ -147,7 +171,7 @@ class Notifier:
         persistent_notification.async_create(self._hass, message, title=title, notification_id=tag)
         # The tag lets a newer result replace the older one on the phone.
         payload = {"title": title, "message": message, "data": {"tag": tag}}
-        await self._async_notify(self.services_for(Audience.ON_DUTY), payload)
+        await self._async_notify(self.services_for(audience), payload)
 
     async def _async_notify(self, services: list[str], payload: dict[str, Any]) -> tuple[list[str], list[str]]:
         """Send to each service; return which accepted the message and which did not."""

@@ -66,9 +66,10 @@ blueprint:
 
     Rules against false alarms (the same as in the CheckBaby integration):
 
-    - Silence only counts after the radar reported a rate above 0. A 0 only
-    counts right after such a rate and while it keeps being reported (a 0
-    older than 15 seconds does not count). A rate that comes back from
+    - Silence only counts after the radar reported a plausible rate (>= 5/min;
+    the MR60BHA2 outputs 1.0 when it has lost the chest). A rate below 5 only
+    counts right after a plausible rate and while it keeps being reported (a
+    reading older than 15 seconds does not count). A rate that comes back from
     "unavailable" never counts, because the radar has not seen breathing
     since.
 
@@ -89,8 +90,8 @@ blueprint:
     seconds are part of normal newborn breathing.
 
 
-    The alarm repeats until the radar reports a rate above 0 again (checked at
-    least at every repetition), the presence sensor goes
+    The alarm repeats until the radar reports a plausible rate (>= 5/min) again
+    (checked at least at every repetition), the presence sensor goes
     off, a sign of life turns on or the enable switch goes off. A radar that
     becomes unavailable during the alarm does not end it. A radar that is
     unavailable or silent before is not reported here; use the blueprint
@@ -178,7 +179,7 @@ blueprint:
         silence_time:
           name: No breathing movement until the alarm
           description: >-
-            How long the radar must report no new rate (or 0). Not below 20
+            How long the radar must report no new rate (or < 5/min). Not below 20
             seconds. Checked every 5 seconds. With a `timeout` filter in the
             ESPHome configuration, stay below its time.
           default: 20
@@ -265,7 +266,7 @@ blueprint:
 
 # Parallel because every notification is sent by a run of its own (see the
 # trigger "send"). The alarm itself cannot start twice: its trigger only fires
-# again after the rate was above 0, which ends the running alarm.
+# again after the rate was >= 5/min, which ends the running alarm.
 mode: parallel
 max: 50
 

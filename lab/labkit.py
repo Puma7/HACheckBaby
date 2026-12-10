@@ -47,22 +47,28 @@ class Broker:
             raise SystemExit("Mosquitto is not installed. On Debian/Ubuntu: apt-get install mosquitto")
         self._binary = binary
         self._config = directory / "mosquitto.conf"
+        self._log = directory / "mosquitto.log"
         directory.mkdir(parents=True, exist_ok=True)
         self._config.write_text(f"listener {port} 127.0.0.1\nallow_anonymous true\npersistence false\n")
         self._process: subprocess.Popen[bytes] | None = None
 
     def start(self) -> None:
         """Launch the broker and wait until it accepts connections."""
-        self._process = subprocess.Popen(
-            [self._binary, "-c", str(self._config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
+        with self._log.open("wb") as log_file:
+            self._process = subprocess.Popen(
+                [self._binary, "-c", str(self._config)], stdout=subprocess.DEVNULL, stderr=log_file
+            )
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
+            if self._process.poll() is not None:
+                detail = self._log.read_text(encoding="utf-8", errors="replace").strip()
+                raise RuntimeError(f"Mosquitto exited with code {self._process.returncode}: {detail}")
             with socket.socket() as probe:
                 if probe.connect_ex(("127.0.0.1", self.port)) == 0:
                     return
             time.sleep(0.1)
-        raise RuntimeError("Mosquitto did not start")
+        detail = self._log.read_text(encoding="utf-8", errors="replace").strip()
+        raise RuntimeError(f"Mosquitto did not start: {detail}" if detail else "Mosquitto did not start")
 
     def stop(self) -> None:
         """Kill the broker, as in a crash."""

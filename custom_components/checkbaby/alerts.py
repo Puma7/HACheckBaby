@@ -15,7 +15,9 @@ from typing import Any
 from .types import ONE_SHOT_KINDS, AlertKind, AlertLevel, Audience, Stage
 
 # Warnings of these kinds also trigger the local channel when nobody reacts.
-LOCAL_WARNING_KINDS = frozenset({AlertKind.CRYING, AlertKind.LEFT_BED, AlertKind.BED_EMPTY_UNSEEN})
+LOCAL_WARNING_KINDS = frozenset(
+    {AlertKind.CRYING, AlertKind.LEFT_BED, AlertKind.BED_EMPTY_UNSEEN, AlertKind.PET_IN_BED, AlertKind.AIRWAY_RISK}
+)
 
 
 @dataclass(frozen=True)

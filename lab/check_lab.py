@@ -49,6 +49,8 @@ OPTIONS = {
     "notify_services": [PARENT_A, PARENT_B],
     "local_alarm_entities": ["switch.lab_siren"],
     "babysitter_service": ["mobile_app_lab_babysitter"],
+    "push_image": True,
+    "critical_tts_services": [],
     "heartbeat_buttons": ["button.lab_dead_man_heartbeat"],
     "smoke_entities": ["binary_sensor.lab_smoke"],
     "internet_entity": "binary_sensor.lab_internet",
@@ -62,7 +64,14 @@ OPTIONS = {
 
 
 OPTION_PAGES = {
-    "notify": ["notify_services", "local_alarm_entities", "babysitter_service", "heartbeat_buttons"],
+    "notify": [
+        "notify_services",
+        "local_alarm_entities",
+        "babysitter_service",
+        "push_image",
+        "critical_tts_services",
+        "heartbeat_buttons",
+    ],
     "ai": ["ai_task_entities", "ai_consent", "ai_calls_per_hour"],
     "devices": ["smoke_entities", "internet_entity", "vox_media_player", "frigate_topic_prefix", "dashboard_path"],
 }

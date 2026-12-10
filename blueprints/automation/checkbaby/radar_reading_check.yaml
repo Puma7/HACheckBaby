@@ -60,6 +60,12 @@ blueprint:
 
     It starts in record-only mode, like every alarm of CheckBaby: it writes to
     the logbook and tells nobody until you switch that off.
+
+
+    Tip for the Seeed MR60BHA2 kit: stock firmware may floor at 1.0/min when no
+    breathing is measured (caught by the range check while lowest rate > 1). For
+    clean on-device raw-phase DSP and empty-bed detection, see
+    `esphome/mr60bha2-checkbaby.yaml` in the CheckBaby repository.
   domain: automation
   author: CheckBaby
   homeassistant:

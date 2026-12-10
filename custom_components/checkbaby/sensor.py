@@ -151,6 +151,7 @@ SENSORS: tuple[CheckBabySensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         value_fn=lambda snap, _: _rounded(snap.breathing_rate),
+        attributes_fn=lambda snap, _: {"sources": dict(snap.breathing_sources)},
     ),
     CheckBabySensorDescription(
         key="heart_rate",

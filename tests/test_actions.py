@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+import json
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -689,3 +690,192 @@ def test_the_monitor_names_the_sound_source_like_the_coordinator() -> None:
     from custom_components.checkbaby.monitor import AUDIO  # noqa: PLC0415
 
     assert AUDIO == SOURCE_AUDIO
+
+
+async def test_priority_ai_bypasses_exhausted_budget_and_includes_context(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    from custom_components.checkbaby.const import (  # noqa: PLC0415
+        CONF_FRIGATE_CAMERA,
+        CONF_TEMPERATURE_ENTITY,
+        CONF_VITAL_STATUS_ENTITY,
+    )
+
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_CAMERA_ENTITY: "camera.nursery",
+            CONF_TEMPERATURE_ENTITY: "sensor.nursery_temp",
+            CONF_VITAL_STATUS_ENTITY: "sensor.radar_status",
+        },
+        options={**AI_OPTIONS, CONF_AI_BUDGET: 1},
+    )
+    hass.states.async_set("sensor.nursery_temp", "20.5")
+    hass.states.async_set("sensor.radar_status", "periodic")
+    ai = FakeAI(hass)
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "ai_assessment_enabled")
+    await turn_on(hass, entry, "breathing_alert")
+
+    # Exhaust the hourly budget with one manual call.
+    await _call(hass, "assess_now")
+    assert len(ai.calls) == 1
+    assert "room temperature 20.5 C" in ai.calls[0]["instructions"]
+    assert "English" in ai.calls[0]["instructions"]
+
+    # A no_breathing alert must still get its priority AI check even with budget exhausted,
+    # and its result is pushed as a cross-modal follow-up to ALL parents without clearing NO_BREATHING.
+    select = entity_id(hass, entry, "select", "on_duty")
+    await hass.services.async_call("select", "select_option", {"entity_id": select, "option": PARENT_A}, blocking=True)
+    await _sound(hass, freezer, 15)
+    hass.states.async_set("sensor.radar_status", "no_motion")
+    await _sound(hass, freezer, 25)
+    assert len(ai.calls) == 2
+    assert "Priority check" in ai.calls[1]["instructions"]
+    assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
+    assert state_of(hass, entry, "sensor", "alert_level") == "critical"
+    assert notices(hass)["no_breathing_ai"].startswith("Looks fine")
+    assert any(msg["data"].get("tag", "").endswith("_no_breathing_ai") for msg in _real(pushes[PARENT_B]))
+
+    # Re-run no_breathing follow-up with a warning verdict too.
+    ai.answers["ai_task.cloud"] = {**GOOD_ANSWER, "assessment": "warning", "airway_risk": "likely", "reason": "Face covered."}
+    await entry.runtime_data.coordinator.async_assess("no_breathing", manual=True)
+    assert notices(hass)["no_breathing_ai"].startswith("Please check")
+    assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
+
+
+async def test_shadow_no_breathing_does_not_send_ai_followup_push(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    pushes: Pushes,
+) -> None:
+    from custom_components.checkbaby.const import (  # noqa: PLC0415
+        CONF_CAMERA_ENTITY,
+        CONF_FRIGATE_CAMERA,
+        CONF_VITAL_STATUS_ENTITY,
+    )
+
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: "nursery",
+            CONF_CAMERA_ENTITY: "camera.nursery",
+            CONF_VITAL_STATUS_ENTITY: "sensor.shadow_radar_status",
+        },
+        options={
+            CONF_NOTIFY_SERVICES: [PARENT_A, PARENT_B],
+            CONF_AI_ENTITIES: ["ai_task.cloud"],
+            CONF_AI_CONSENT: True,
+        },
+    )
+    hass.states.async_set("sensor.shadow_radar_status", "periodic")
+    ai = FakeAI(hass)
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "ai_assessment_enabled")
+    # breathing_alert stays OFF (default shadow / record-only mode).
+
+    await _sound(hass, freezer, 15)
+    hass.states.async_set("sensor.shadow_radar_status", "no_motion")
+    await _sound(hass, freezer, 25)
+
+    assert len(ai.calls) == 1
+    assert "no_breathing_ai" not in notices(hass)
+    assert not any(msg["data"].get("tag", "").endswith("_no_breathing_ai") for msg in _real(pushes[PARENT_A]))
+    assert not any(msg["data"].get("tag", "").endswith("_no_breathing_ai") for msg in _real(pushes[PARENT_B]))
+
+
+async def test_priority_ai_is_capped_and_deduplicated_on_flapping_vital_sensor(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    pushes: Pushes,
+) -> None:
+    from custom_components.checkbaby.ai_policy import PRIORITY_PER_HOUR  # noqa: PLC0415
+    from custom_components.checkbaby.const import CONF_ENGINE_ID, CONF_FRIGATE_CAMERA  # noqa: PLC0415
+
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_CAMERA_ENTITY: "camera.nursery",
+            CONF_ENGINE_ID: "crib",
+        },
+        options={**AI_OPTIONS, CONF_AI_BUDGET: 1},
+    )
+    ai = FakeAI(hass)
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "ai_assessment_enabled")
+    await turn_on(hass, entry, "breathing_alert")
+
+    # Exhaust routine hourly budget of 1.
+    await _call(hass, "assess_now")
+    assert len(ai.calls) == 1
+
+    async def trigger_cycle(wait_before_s: int) -> None:
+        for _ in range(max(1, wait_before_s // 2)):
+            async_fire_mqtt_message(
+                hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0})
+            )
+            await _sound(hass, freezer, 2)
+        for _ in range(12):
+            async_fire_mqtt_message(
+                hass, "checkbaby/engine/crib/state", json.dumps({"status": "no_motion", "rate": None})
+            )
+            await _sound(hass, freezer, 2)
+        async_fire_mqtt_message(
+            hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0})
+        )
+        await _sound(hass, freezer, 2)
+
+    # Rapid flapping (4 cycles within 112 s): per-reason cooldown allows only 1 post-limit call!
+    for _ in range(4):
+        await trigger_cycle(2)
+    assert len(ai.calls) == 2
+
+    # Direct priority call while still inside the 120 s cooldown is also refused by async_assess().
+    assert await entry.runtime_data.coordinator.async_assess("no_breathing", priority=True) is None
+
+    # Even spacing flaps beyond the 120 s cooldown hits the hard hourly emergency cap (PRIORITY_PER_HOUR).
+    for _ in range(PRIORITY_PER_HOUR + 2):
+        await trigger_cycle(130)
+    assert len(ai.calls) == 1 + PRIORITY_PER_HOUR
+
+
+async def test_shutdown_saves_first_and_handles_notification_timeout(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Real time (no freezer) so asyncio.timeout fires cleanly.
+    entry = make_entry(place=ENTITY_PLACE)
+    await setup(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+    coordinator.settings.armed = True
+    events: list[str] = []
+
+    async def fake_save(data: Any) -> None:
+        events.append("saved")
+
+    async def slow_send(*args: Any, **kwargs: Any) -> None:
+        events.append("notify_started")
+        await asyncio.sleep(1.0)
+
+    monkeypatch.setattr(coordinator._store, "async_save", fake_save)
+    monkeypatch.setattr(coordinator.notifier, "async_send_text", slow_send)
+    orig_timeout = asyncio.timeout
+    monkeypatch.setattr(coordinator_module.asyncio, "timeout", lambda _: orig_timeout(0.02))
+
+    await coordinator._handle_stop(None)  # type: ignore[arg-type]
+    assert events == ["saved", "notify_started"]
+
+
+async def test_disarmed_idle_ticks_do_not_reschedule_saves(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = make_entry()
+    await _start(hass, entry, freezer, armed=False)
+    coordinator = entry.runtime_data.coordinator
+    # Flush the initial save from start.
+    await coordinator._store.async_save(coordinator._data_to_save())
+    assert coordinator._save_scheduled is False
+
+    # Idle tick while disarmed with unchanged snapshot must not schedule another SD-card write.
+    await _sound(hass, freezer, 5)
+    assert coordinator._save_scheduled is False

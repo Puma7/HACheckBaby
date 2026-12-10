@@ -7,12 +7,15 @@ on:
     tags: ["v*"]
   pull_request:
     paths:
+      - ".github/workflows/lab.yml"
       - "custom_components/**"
       - "engine/**"
       - "lab/**"
 jobs:
   lab:
-    runs-on: ubuntu-latest
+    # Pin ubuntu-24.04: mosquitto 2.0.22 on ubuntu-26.04 (ubuntu-latest) fails to
+    # read temp configs outside /etc/mosquitto under its AppArmor/rootless profile.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -25,8 +28,11 @@ jobs:
             engine/requirements.txt
       - run: sudo apt-get update && sudo apt-get install -y mosquitto
       - run: sudo systemctl stop mosquitto || true
-      - run: pip install -r lab/requirements.txt
-      - run: python lab/check_lab.py
+      # Home Assistant uses `uv pip install` at runtime for integration requirements
+      # (mqtt, conversation), which requires running inside a real virtual environment.
+      - run: python -m venv .venv-lab
+      - run: .venv-lab/bin/pip install -r lab/requirements.txt
+      - run: .venv-lab/bin/python lab/check_lab.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -70,7 +70,7 @@ CheckBaby sendet nichts an das Projekt oder an Dritte, und der Code enthält kei
 
 ### Bilder in Benachrichtigungen
 
-Hat der Schlafplatz eine Kamera-Entität, enthält jede Alarm-Benachrichtigung ein aktuelles Bild. Das Handy lädt es von deinem Home Assistant; von unterwegs braucht es dafür deine externe Adresse. Das Bild kann auf dem Sperrbildschirm erscheinen. Eine Option, das Bild wegzulassen, ist geplant, aber nicht umgesetzt: Um gar keine Bilder zu senden, lass das Feld „Kamera-Entität" leer; damit entfällt auch die KI-Bewertung.
+Hat der Schlafplatz eine Kamera-Entität, enthält jede Alarm-Benachrichtigung standardmäßig ein aktuelles Bild. Das Handy lädt es von deinem Home Assistant; von unterwegs braucht es dafür deine externe Adresse. Das Bild kann auf dem Sperrbildschirm erscheinen. Wenn du Bilder aus Push-Nachrichten weglassen willst, die Kamera-Entität aber für Live-Ansicht und KI-Bewertung behalten möchtest, schalte **Kamerabild in Benachrichtigungen anhängen** unter **Konfigurieren → Wer benachrichtigt wird** aus.
 
 Push-Nachrichten laufen normalerweise über die Server von Apple oder Google.
 

@@ -12,26 +12,28 @@ The alert is switched off when you install CheckBaby. In that state the rule run
 
 A sleep place can have one of each. Both can be used together.
 
-### A radar sensor (breathing rate entity)
+### A radar sensor (vital status or breathing rate entity)
 
-Enter a sensor under **Breathing rate sensor (radar)** in the sleep place. CheckBaby reads its state every two seconds and interprets it like this:
+In the sleep place you can configure a **Vital status sensor (radar)** (recommended with CheckBaby's custom ESPHome firmware, see below) and/or a **Breathing rate sensor (radar)**. This also supports **radar-only** monitoring without a camera or microphone (in that case `vital_sensor` is watched as a core source).
+
+When a **Vital status sensor (radar)** is configured, it takes precedence over the raw breathing rate and uses the same contract as the vital engine (`periodic` / `breathing`, `gross_motion`, `no_motion`, `bed_empty`, `unusable`). During `gross_motion`, "Breathing movement" displays as **unknown** (not "off"), and when no camera or separate motion sensor is configured, `gross_motion` also drives motion detection.
+
+Without a vital status sensor, CheckBaby reads **Breathing rate sensor (radar)** every two seconds and interprets it like this:
 
 | State of the entity | Meaning for CheckBaby |
 |---|---|
-| A number other than zero | Usable, breathing movement seen. The number is shown as "Breathing rate (estimate)". |
+| A number of 5 per minute or higher | Usable, breathing movement seen. Shown as "Breathing rate (estimate)" (with per-source rates in its `sources` attribute). |
 | Zero, while the presence sensor for the bed (and the distance window, if set) says "in bed" right now | Usable, no breathing movement seen. |
 | Zero without that confirmation | Not usable: this is how the MR60BHA2 reports that it sees nobody (see below). The watchdog reports `vital_sensor`, unless a bed sensor says the bed is empty. |
 | Above zero but below 5 per minute | Not usable. Nobody asleep breathes that slowly; the MR60BHA2 shows 1.0 when it sees no breathing movement or has lost the chest. Short dips are not a problem: `vital_sensor` comes only when the value stays like that for 60 seconds. With the switch **Radar rate below 5 means no breathing** it counts like a confirmed zero instead (see below). |
 | `unavailable`, `unknown`, not a number, or the entity is missing | Not usable. The watchdog reports `vital_sensor`, unless a bed sensor says the bed is empty. |
 | Any value that the sensor has not reported again for 120 seconds | Not usable, as above. A sensor that died while showing a rate would otherwise look like one that still measures it. |
 
-Only the distinction "zero or not" enters the rule. The rate itself is displayed and not judged, because nobody knows yet whether a module built for adults reports plausible rates for a newborn.
+Only the distinction "movement seen or not" enters the rule. The rate itself is displayed and not judged, because nobody knows yet whether a module built for adults reports plausible rates for a newborn.
 
 The 120 seconds count from the last time the sensor reported, also if it reported the same value again. A sensor that only reports when its value changes, and holds a constant rate for two minutes, therefore shows up as the problem `vital_sensor`; the same goes for a filter in the sensor's own configuration that suppresses repeated values. "Breathing movement" is unknown during that time.
 
-Any entity with a numeric breathing rate fits here, whatever its manufacturer. A radar source never reports body movement to CheckBaby; movement comes from the camera.
-
-The field **Heart rate sensor (radar)** is displayed as "Heart rate (estimate)" and never raises an alert. A baby's heart movement is far smaller than its breathing movement, and the value has not been checked against a reference device.
+The field **Heart rate sensor (radar)** is displayed as "Heart rate (estimate)" and never raises an alert. Readings outside 30–220 bpm (such as `0` or `1.0`) and readings while the bed is empty are rejected and shown as "unknown". A baby's heart movement is far smaller than its breathing movement, and the value has not been checked against a reference device.
 
 ### The vital engine
 
@@ -68,7 +70,7 @@ The plan describes this contract with German names; the names above are the ones
 3. The camera reports no movement, and neither crying nor screaming is heard. Any of these is a sign of life and rules the alert out.
 4. At least one vital source is usable right now.
 5. That source **has seen breathing movement before**. A source that has never seen the child breathe cannot say that something stopped.
-6. **That source has seen breathing movement at least 10 seconds after the last large movement.** A large movement is: the camera reports movement (Frigate's motion or your motion sensor; the moment it ends counts too), or a vital source reports body movement (the engine's `gross_motion`).
+6. **That source has seen breathing movement at least 10 seconds after the last large movement.** A large movement is: the camera reports movement (Frigate's motion or your motion sensor; the moment it ends counts too), or a vital source reports body movement (`gross_motion` from the engine or radar).
 7. Since it last saw breathing movement, and for as long as its signal has been usable without a break, the source has seen neither breathing movement nor body movement for the configured time (number "No breathing movement before an alert", 20 to 60 seconds, default 20).
 
 The alert is critical. It ends as soon as a source sees movement again or one of the conditions no longer holds.
@@ -112,7 +114,7 @@ The switch **Breathing-movement alert** is off by default.
 
 If you switch the alert on while a recorded alert is active, it notifies at once. If you switch it off while it is sounding, the notification is removed.
 
-The switch also decides how much a lost source matters. While it is off, a radar sensor without a reading (`vital_sensor`) or a vital engine that is offline (`engine`) is shown in the list of monitoring problems and as a hint, but sends no notification. While it is on, an alert depends on these sources: losing one raises the warning "Monitoring failure", which becomes critical after five minutes.
+The switch also decides how much a lost source matters. While it is off, a radar sensor without a reading (`vital_sensor`) or a vital engine that is offline (`engine`) is shown in the list of monitoring problems and as a hint, but sends no notification. While it is on, an alert depends on these sources: losing one raises the warning "Monitoring failure", which becomes critical after five minutes. In radar-only mode without a sound source, the radar is always a core source.
 
 A sensible way to use shadow mode: let it run for at least 14 nights, download the diagnostics each morning or record the sensor "Alert level" with its attributes, and count how often the rule held although everything was fine. The night report helps (button "Send night report" or the action `checkbaby.night_report`): for each vital source it gives the share of the sleep with a usable reading, how often the source dropped out and for how long at most, and how often the rule held, and how many of those were only recorded. A source that drops out often at night is not fit for the alert, however rarely it raises a false one. Whether a recorded rule was a false alarm can only be judged by someone who looked; CheckBaby does not count that for you.
 
@@ -125,9 +127,9 @@ Newborns breathe irregularly. Pauses of up to about ten seconds are part of norm
 - **Swaddling, sleeping bags and thick blankets** hide the movement from a camera.
 - **Lying on the side with the back to the camera**, a flat camera angle and infrared noise at night weaken the video signal.
 - **A fan or a mobile in the region** the engine looks at produces a periodic movement of its own.
-- **Radar modules are designed for adults** at up to 1.5 m. A newborn has a much smaller chest, breathes 30 to 60 times a minute and has a pulse of 100 to 160. Whether a module's firmware reports plausible values for that, or cuts the range off, is not documented anywhere and has to be measured.
+- **Radar modules are designed for adults** at up to 1.5 m. A newborn has a much smaller chest, breathes 30 to 60 times a minute and has a pulse of 100 to 160. CheckBaby's custom MR60BHA2 ESPHome firmware analyses raw `0x0A13` phase frames directly in the infant band (20–90/min, 90–200 bpm), but it remains unvalidated on real infants.
 - **A stop of breathing movement directly after a large movement is not detected** until the source has seen breathing movement again. See [above](#silence-after-a-large-movement-is-not-counted).
-- **An empty bed looks like a child that does not move.** A radar that reports zero and an engine that reports `no_motion` say the same for both. Lifting the child out normally does not raise the alert, because it is a large movement and because the sources forget what they saw while someone is with the child. This protection has gaps: it needs the movement to be seen (a sleep place with only a radar, without camera motion and without a door contact, has no such signal), and breathing movement only counts as seen again when a source reports it at least 10 seconds after the last large movement, because a radar can keep showing its last rate for a few seconds after the child is gone. A radar that holds a stale rate for longer than that can still make the rule hold. A presence sensor for the bed remains the reliable way to tell CheckBaby that the bed is empty. What the radar modules actually report for an empty bed, and how fast, has not been measured.
+- **An empty bed looks like a child that does not move.** A radar that reports zero and an engine that reports `no_motion` say the same for both. Lifting the child out normally does not raise the alert, because it is a large movement and because the sources forget what they saw while someone is with the child. A presence sensor for the bed (or the 2D crib zone of our custom MR60BHA2 firmware) remains the reliable way to tell CheckBaby that the bed is empty.
 - **A pan-tilt camera that was moved** no longer shows the region the engine was set up for.
 - **A moving pet, a curtain or a parent's arm** can count as a sign of life.
 - **Every source can be late.** The rule adds its 20 seconds or more on top of whatever delay the source has. The vital engine judges a window of up to 25 seconds, so it reports `no_motion` only some time after breathing movement has stopped: 18 to 21 seconds in its tests with artificial signals. Over the camera path the hint is therefore roughly 40 seconds or more behind the event.
@@ -137,12 +139,15 @@ Newborns breathe irregularly. Pauses of up to about ten seconds are part of norm
 
 ### Seeed MR60BHA2
 
-A 60 GHz radar module sold as a kit with a XIAO ESP32-C6. With ESPHome it reports breathing rate, heart rate, distance and the number of targets locally, without a cloud. An example configuration is in [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml); it is untested.
+A 60 GHz radar module sold as a kit with a XIAO ESP32-C6.
 
-- Enter its breathing rate entity under "Breathing rate sensor (radar)" and its heart rate entity under "Heart rate sensor (radar)".
-- Its presence entity ("Person Information") covers the whole room and is no "Presence sensor for the bed". Use the distance instead (see "Finding the bed by distance").
-- The plan is to use only the robust statement "target present and breathing movement seen: yes or no" at first, not the exact rate. That is how the integration treats it.
-- Before use with a child: test it on an adult against a smartwatch or pulse oximeter, hold your breath for 20 seconds and note what the sensor reports, and note what it reports for an empty bed.
+**Recommended: CheckBaby's custom ESPHome firmware ([`esphome/README.md`](../../esphome/README.md)).** It replaces Seeed's stock component on the XIAO ESP32-C6 with [`checkbaby_mr60bha2`](../../esphome/mr60bha2-checkbaby.yaml): it parses raw `0x0A13` phase frames in live-switchable Infant and Adult bands, filters presence with a 2D crib zone (`0x0A04`), detects gross motion via Doppler and phase velocity, publishes every 2 s without deduplication, clears frozen rates to `unknown` when empty, and turns off the RGB LED on boot.
+
+If you start with Seeed's stock firmware first: a simple example configuration is in [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml); the known limitations of the stock firmware are listed below.
+
+- With CheckBaby's custom firmware: wire "Vital Status", "Breathing Rate", "Heart Rate", "In Bed" and (optionally) "Motion" directly into the sleep place.
+- With stock firmware: enter "Real-time respiratory rate" under "Breathing rate sensor (radar)", "Real-time heart rate" under "Heart rate sensor (radar)", and "Distance to detection object" under "Distance sensor (radar)" ("Person Information" covers the whole room).
+- Before use with a child: test it on an adult (in "Adult (Desk Test)" profile) against a smartwatch or pulse oximeter, hold your breath for 20 seconds to verify `no_motion`, and leave the room to verify `bed_empty` and `unknown` heart rate.
 
 #### First steps with the kit
 
@@ -155,7 +160,7 @@ These steps come from [Seeed's guide](https://wiki.seeedstudio.com/ha_with_mr60b
 5. Do the test on an adult (last item of the list above) before you enter anything in CheckBaby.
 6. Then enter "Real-time respiratory rate" under "Breathing rate sensor (radar)" and "Real-time heart rate" under "Heart rate sensor (radar)" in the sleep place. Leave the switch "Breathing-movement alert" off.
 
-You need the example configuration [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) only once you want to manage the firmware yourself, for example to leave the LED out altogether.
+For nursery use we recommend switching to [`esphome/mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) (instructions in [`esphome/README.md`](../../esphome/README.md)).
 
 #### What Seeed states about the module's behaviour
 
@@ -174,9 +179,9 @@ According to the [source code of the ESPHome component](https://api-docs.esphome
 
 - **A breathing or heart rate of 0 is never published.** If the module itself reports 0, the component drops the value. If breathing movement in front of the sensor stops, Home Assistant therefore keeps the last value and it is not reported again. CheckBaby sees that only after 120 seconds, as the problem `vital_sensor`, not as "no breathing movement".
 - **A 0 only comes when the module sees nobody.** The component then sets breathing rate, heart rate and distance to 0 and "Person Information" to off. CheckBaby therefore takes a 0 as "no breathing movement" only if another bed sensor says "in bed" at the same moment; otherwise the source counts as unusable. Without this rule an empty room after lifting the child out would have looked like a pause in breathing.
-- The kit uses Seeed's own copy of the component ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)). That it behaves the same is not verified. Check it with the pre-test: hold your breath in front of the sensor (does the value stay, drop to 0, or jump to 1.0?) and leave the room (does a 0 arrive?).
+- The kit uses Seeed's own copy of the component ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)), which has the same 0-suppression and deduplication. CheckBaby's custom component [`checkbaby_mr60bha2`](../../esphome/README.md) replaces it with raw-phase DSP and an explicit `vital_status` sensor.
 
-Measured on the kit with Seeed's firmware (December 2026, one adult): holding the breath, the value did not stay and did not drop to 0. After about 20 to 30 seconds it jumped to **1.0 and stayed there** as long as no breathing came. During normal breathing it also dips to 1.0 for some seconds now and then. So a 1.0 means "no breathing movement" when it lasts long enough.
+If you stay on Seeed's stock firmware: measured on the kit (December 2026, one adult), holding the breath did not keep the old rate and did not drop to 0 — after about 20 to 30 seconds it jumped to **1.0 and stayed there** as long as no breathing came. During normal breathing it also dips to 1.0 for some seconds now and then. So a 1.0 means "no breathing movement" when it lasts long enough.
 
 That is what the switch **Radar rate below 5 means no breathing** is for (off by default). When it is on, a rate above 0 and below 5 counts like a confirmed zero: as "no breathing movement", but only while a bed sensor says "in bed" at the same moment. It raises the alert only once it has lasted for **No breathing movement until the alert** without a break; the time counts from the last real rate. Set that time to **30 seconds** or more, so that the short dips raise nothing. Together with the module's delay, a real pause then takes about a minute to raise the alert.
 
@@ -189,7 +194,7 @@ Leave the **Breathing-movement alert** off at first: then every "no breathing mo
 - If the distance stays inside the window for 10 seconds without a break, the bed counts as occupied. Right after start the first value inside the window counts at once.
 - If it stays outside for 60 seconds without a break, or the module reports 0 (nobody in range), the bed counts as empty. The long time is on purpose: a bed wrongly taken as empty pauses the alerts about the child.
 - If the module reports no distance for two minutes, the bed is **unknown, never empty**. A silent radar says nothing about the bed.
-- If a presence sensor for the bed is set as well, both must say "in bed"; if one says "empty", the bed counts as empty.
+- If a presence sensor for the bed is set as well, both must say "in bed"; if they disagree (one says "in bed", the other says "empty"), the bed safely stays **unknown** instead of "empty".
 - While the bed counts as empty, a silent radar is not a problem. Breathing movement stays "unknown" during that time.
 
 How to find the window: lie in the bed (or put a doll with a hot-water bottle there) and read the distance, then stand next to the bed and read it again. The window belongs between the two, with some room. Whether the module detects a newborn under a sleeping bag as a target at all has not been measured. After setting it up, check for a few days that "In bed" is right before you rely on it.

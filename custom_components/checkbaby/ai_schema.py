@@ -141,7 +141,8 @@ def parse_assessment(data: Any, now: float) -> Assessment | None:
         # An unreadable airway value must not read as "none".
         airway_risk=_choice(data["airway_risk"], AIRWAY, "possible"),
         state=_choice(data["state"], CHILD, "unknown"),
-        view_ok=True if view_ok is None else view_ok,
+        # An unreadable view_ok must never read as "view is fine".
+        view_ok=False if view_ok is None else view_ok,
         verdict=_choice(data["assessment"], VERDICT, "attention"),
         confidence=min(1.0, max(0.0, confidence)),
         reason=str(data["reason"]).strip()[:300],

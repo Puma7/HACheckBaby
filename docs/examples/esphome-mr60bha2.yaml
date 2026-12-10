@@ -1,10 +1,17 @@
 # ESPHome configuration for the Seeed MR60BHA2 radar kit (XIAO ESP32-C6)
+# — STOCK `seeed_mr60bha2` component (legacy / baseline example)
 #
-# UNTESTED: written from knowledge of the ESPHome component "seeed_mr60bha2"
-# and of the kit's wiring. It has never been compiled or flashed, and it has
-# never been pointed at a person. It has been checked for valid YAML only.
-# Compare it with https://esphome.io/components/seeed_mr60bha2/ for your
-# ESPHome version before you flash it.
+# RECOMMENDED ALTERNATIVE: Use `esphome/mr60bha2-checkbaby.yaml` (see
+# `esphome/README.md` / `esphome/README.de.md`) instead! It uses CheckBaby's
+# compiled custom ESPHome component `checkbaby_mr60bha2`, which fixes known
+# MR60BHA2 firmware quirks (frozen heart rate when empty, breath rate floor at
+# 1.0/min, stuck 0x0A08 room presence) with on-device raw-phase Goertzel DSP,
+# 2D crib zone filtering, and a direct `vital_status` text sensor.
+#
+# UNTESTED: written from knowledge of the stock ESPHome component
+# "seeed_mr60bha2" and of the kit's wiring. Compare it with
+# https://esphome.io/components/seeed_mr60bha2/ for your ESPHome version before
+# you flash it.
 #
 # NOT VALIDATED ON INFANTS: the module is designed for adults at up to 1.5 m.
 # Whether it reports plausible values for a baby is unknown. What CheckBaby

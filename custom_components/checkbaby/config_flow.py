@@ -45,6 +45,7 @@ from .const import (
     CONF_CAMERA_ENTITY,
     CONF_CAREGIVER_STATES,
     CONF_CHILD_NAME,
+    CONF_CRITICAL_TTS_SERVICES,
     CONF_CRY_ENTITY,
     CONF_DASHBOARD_PATH,
     CONF_DISTANCE_ENTITY,
@@ -64,9 +65,12 @@ from .const import (
     CONF_PERSON_IS_CAREGIVER,
     CONF_PLACE_NAME,
     CONF_PRESENCE_ENTITY,
+    CONF_PUSH_IMAGE,
     CONF_SMOKE_ENTITIES,
     CONF_TEMPERATURE_ENTITY,
     CONF_TOPIC_PREFIX,
+    CONF_VITAL_HEARTBEAT_ENTITY,
+    CONF_VITAL_STATUS_ENTITY,
     CONF_VOX_PLAYER,
     DEFAULT_AI_BUDGET,
     DEFAULT_BED_DISTANCE_MAX,
@@ -117,6 +121,8 @@ PLACE_SCHEMA = vol.Schema(
         vol.Optional(CONF_HUMIDITY_ENTITY): _entity("sensor", device_class="humidity"),
         vol.Optional(CONF_BREATH_RATE_ENTITY): _entity("sensor"),
         vol.Optional(CONF_HEART_RATE_ENTITY): _entity("sensor"),
+        vol.Optional(CONF_VITAL_STATUS_ENTITY): _entity("sensor"),
+        vol.Optional(CONF_VITAL_HEARTBEAT_ENTITY): _entity("sensor"),
         vol.Optional(CONF_DISTANCE_ENTITY): _entity("sensor"),
         vol.Optional(CONF_BED_DISTANCE_MIN, default=DEFAULT_BED_DISTANCE_MIN): _centimetres(),
         vol.Optional(CONF_BED_DISTANCE_MAX, default=DEFAULT_BED_DISTANCE_MAX): _centimetres(),
@@ -185,6 +191,10 @@ def _section_fields(hass: HomeAssistant, section: str, options: dict[str, Any]) 
             vol.Optional(CONF_BABYSITTER_SERVICE, default=[]): _targets(
                 hass, as_list(options.get(CONF_BABYSITTER_SERVICE))
             ),
+            vol.Optional(CONF_PUSH_IMAGE, default=True): BooleanSelector(),
+            vol.Optional(CONF_CRITICAL_TTS_SERVICES, default=[]): _targets(
+                hass, as_list(options.get(CONF_CRITICAL_TTS_SERVICES))
+            ),
             vol.Optional(CONF_HEARTBEAT_BUTTONS, default=[]): _entity(["button", "input_button"], multiple=True),
         }
     if section == "ai":
@@ -205,7 +215,14 @@ def _section_fields(hass: HomeAssistant, section: str, options: dict[str, Any]) 
 
 # The keys each options page owns; saving a page replaces exactly these.
 SECTION_KEYS: dict[str, tuple[str, ...]] = {
-    "notify": (CONF_NOTIFY_SERVICES, CONF_LOCAL_ALARM, CONF_BABYSITTER_SERVICE, CONF_HEARTBEAT_BUTTONS),
+    "notify": (
+        CONF_NOTIFY_SERVICES,
+        CONF_LOCAL_ALARM,
+        CONF_BABYSITTER_SERVICE,
+        CONF_PUSH_IMAGE,
+        CONF_CRITICAL_TTS_SERVICES,
+        CONF_HEARTBEAT_BUTTONS,
+    ),
     "ai": (CONF_AI_ENTITIES, CONF_AI_CONSENT, CONF_AI_BUDGET),
     "devices": (CONF_SMOKE_ENTITIES, CONF_INTERNET_ENTITY, CONF_VOX_PLAYER, CONF_TOPIC_PREFIX, CONF_DASHBOARD_PATH),
 }
@@ -227,8 +244,18 @@ def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str
     errors: dict[str, str] = {}
     if not str(data.get(CONF_PLACE_NAME, "")).strip():
         errors[CONF_PLACE_NAME] = "name_required"
-    if not data.get(CONF_FRIGATE_CAMERA) and not data.get(CONF_CRY_ENTITY):
-        # Without a sound source the monitor could never hear the child.
+    has_source = any(
+        data.get(key)
+        for key in (
+            CONF_FRIGATE_CAMERA,
+            CONF_CRY_ENTITY,
+            CONF_BREATH_RATE_ENTITY,
+            CONF_VITAL_STATUS_ENTITY,
+            CONF_ENGINE_ID,
+        )
+    )
+    if not has_source:
+        # At least one sound or vital source is needed so the monitor watches something.
         errors["base"] = "no_sound_source"
     elif data.get(CONF_DISTANCE_ENTITY) and float(data.get(CONF_BED_DISTANCE_MIN, DEFAULT_BED_DISTANCE_MIN)) >= float(
         data.get(CONF_BED_DISTANCE_MAX, DEFAULT_BED_DISTANCE_MAX)
