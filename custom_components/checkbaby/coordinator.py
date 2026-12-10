@@ -77,7 +77,7 @@ from .report import morning_report_text, night_report, night_report_text, quick_
 from .settings import Settings
 from .texts import assessment_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
-from .types import AlertLevel, ChildState, Stage
+from .types import AlertKind, AlertLevel, Audience, ChildState, Stage
 from .vox import VoxAction
 
 _LOGGER = logging.getLogger(__name__)
@@ -391,13 +391,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
             return _handle
 
+        audio_faults: dict[str, bool] = {}
+
         def level(payload: str, now: float) -> None:
             try:
                 value = float(payload)
             except ValueError:
                 return
             signals.set_level(value, self.settings.noise_margin_db, now)
-            watchdog.seen(SOURCE_AUDIO, now)
+            if not any(audio_faults.values()):
+                watchdog.set_healthy(SOURCE_AUDIO, True, now)
 
         def engine_state(payload: str, now: float) -> None:
             try:
@@ -439,6 +442,23 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             topics[f"{camera}/audio/scream"] = flag(scream("scream"))
             topics[f"{camera}/audio/cough"] = flag(monitor.set_cough)
             topics[f"{camera}/audio/dBFS"] = level
+
+            def audio_status(key: str) -> Callable[[str, float], None]:
+                # Frigate 0.17+ reports audio role health ("online"/"offline"/"disabled") and
+                # audio/state ("ON"/"OFF"). Faults mark audio unhealthy right away; clearing a
+                # fault still requires live dBFS before audio counts as healthy again.
+                def _handle(payload: str, now: float) -> None:
+                    state = payload.strip().lower()
+                    if state in ("offline", "disabled", "off"):
+                        audio_faults[key] = True
+                        watchdog.set_healthy(SOURCE_AUDIO, False, now)
+                    elif state in ("online", "on"):
+                        audio_faults[key] = False
+
+                return _handle
+
+            topics[f"{camera}/status/audio"] = audio_status("status")
+            topics[f"{camera}/audio/state"] = audio_status("state")
             topics[f"{camera}/motion"] = flag(monitor.set_motion)
             if place.person_is_caregiver:
                 topics[f"{camera}/person"] = count(signals.person.set)
@@ -987,6 +1007,13 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 assessment = parse_assessment(data, self._now())
                 if assessment is not None:
                     self.monitor.apply_assessment(assessment, self._now(), profile, reason)
+                    if reason == "no_breathing" and AlertKind.NO_BREATHING in self.monitor.alerts.active:
+                        await self.notifier.async_send_text(
+                            assessment_text(self.language, assessment.verdict, assessment.confidence, assessment.reason),
+                            topic="no_breathing_ai",
+                            level=AlertLevel.WARNING if assessment.verdict in ("warning", "critical") else AlertLevel.INFO,
+                            audience=Audience.ALL,
+                        )
                     return assessment
                 error = f"{entity_id}: unusable answer"
             self.ai_error = error

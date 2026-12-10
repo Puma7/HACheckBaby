@@ -29,8 +29,10 @@ Alle Beispiele sind an echter Hardware ungetestet. Jede Datei sagt das am Anfang
 | [`dashboard.de.yaml`](../examples/dashboard.de.yaml) | Dashboard-Ansicht aus Standardkarten für ein Home Assistant mit deutscher Spracheinstellung |
 | [`dashboard.yaml`](../examples/dashboard.yaml) | Dieselbe Ansicht für ein Home Assistant mit englischer Spracheinstellung, im Labor mit simulierten Geräten geladen (die Entitäts-IDs unterscheiden sich, siehe [Entitäten und Aktionen](entities-and-actions.md#entitäts-ids-hängen-von-der-sprache-ab)) |
 | [`frigate-camera.yaml`](../examples/frigate-camera.yaml) | Frigate-Kameraabschnitt mit Audio-Erkennung für Weinen |
-| [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) | ESPHome-Konfiguration für das Radar-Kit Seeed MR60BHA2 |
+| [`mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) | Eigene ESPHome-DSP-Firmware für das Radar-Kit Seeed MR60BHA2 (empfohlen statt Standard-`seeed_mr60bha2`; siehe [`esphome/README.de.md`](../../esphome/README.de.md)) |
+| [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) | Ältere ESPHome-Konfiguration mit der Standard-Komponente `seeed_mr60bha2` |
 | [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml) | Ausfall-Summer („Dead-Man-Summer"): ein ESP32 mit Summer, der ertönt, wenn Home Assistant sein Lebenszeichen nicht mehr sendet |
+| [`benchmark_ai.py`](../../scripts/benchmark_ai.py) | CLI zum Vergleichen von `ai_task`-Modellen gegen markierte Puppen-/Leerbett-Fotos mit CheckBabys exaktem Prompt und Leitplanken |
 | [`quiet_house.yaml`](../../blueprints/automation/checkbaby/quiet_house.yaml) | Automations-Vorlage: Aktionen ausführen, solange das Kind schläft und wenn es aufwacht |
 | [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml) | Automations-Vorlage: Eine Lampe zeigt Warnungen und kritische Alarme farbig an |
 | [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Automations-Vorlage ohne die Integration: Atembewegungs-Hinweis direkt vom Radar (MR60BHA2: keine neue Atemrate bei belegtem Bett), startet im Aufzeichnungsmodus |

@@ -130,12 +130,16 @@
           "notify_services": "Handys",
           "local_alarm_entities": "Lokaler Alarm (Sirene, Licht, Schalter)",
           "babysitter_service": "Handys der Babysitter",
+          "push_image": "Kamerabild in Push-Nachrichten anzeigen",
+          "critical_tts_services": "Android-Sprachalarm bei kritischen Alarmen (optional)",
           "heartbeat_buttons": "Lebenszeichen für einen Ausfall-Summer (optional)"
         },
         "data_description": {
           "notify_services": "Jedes Handy mit der Home-Assistant-App steht hier mit seinem Namen. Fehlt ein Handy? Öffne auf ihm die Home-Assistant-App und melde dich an; danach erscheint es hier. Andere Benachrichtigungsdienste, zum Beispiel eine Gruppe, stehen als notify.… in der Liste. Kritische Alarme gehen an alle, die hier angekreuzt sind.",
           "local_alarm_entities": "Wird eingeschaltet, wenn ein Alarm eine Minute unbeantwortet bleibt, oder sofort, wenn das Internet ausgefallen ist. Gehört ins Elternschlafzimmer, nie ins Kinderzimmer. Das Gerät muss in Home Assistant erreichbar sein: Eine Lampe, die am Wandschalter aus ist, bleibt dunkel.",
           "babysitter_service": "Zum Beispiel Großeltern oder ein Babysitter. Sie bekommen Alarme nur, solange der Modus auf „Babysitter“ steht, zusätzlich zu den Handys oben.",
+          "push_image": "Ausschalten, damit kein Kamerabild auf dem Sperrbildschirm erscheint (der Knopf „Live“ öffnet weiterhin Home Assistant).",
+          "critical_tts_services": "Nur Android-Handys ankreuzen. Bei kritischen Alarmen sendet CheckBaby zusätzlich eine Companion-App-TTS-Ansage über alarm_stream_max, damit der Alarm auch dann laut vorgelesen wird, wenn „Nicht stören“ oder der Stumm-Modus den normalen Alarm-Kanal stummschaltet. Keine iPhones ankreuzen.",
           "heartbeat_buttons": "Lass das leer, wenn du keinen Ausfall-Summer („Dead-Man-Summer“) gebaut hast: ein kleines eigenes Gerät, das piept, sobald Home Assistant verstummt, zum Beispiel nach einem Absturz oder wenn Strom oder WLAN ausfallen. CheckBaby drückt die hier gewählte Taste alle 30 Sekunden als Lebenszeichen, solange die Überwachung an ist und funktioniert; bleibt das Drücken aus, schlägt der Summer Alarm. Ein Baubeispiel steht in der Dokumentation."
         }
       },

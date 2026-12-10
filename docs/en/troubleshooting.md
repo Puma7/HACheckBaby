@@ -90,7 +90,7 @@ The path to the phone is fine then, and the reason is in the rules.
 6. **Did someone count as being with the child?** While the door contact is open, or the camera sees a person and you turned that option on, the state is "Attended" and child-related alerts pause. If the state is "Attended" without anyone in the room, Frigate probably detects the child as a person: turn the option off.
 7. **Did the same warning just end?** A warning that was on the phones and comes back within two minutes is not sent again.
 
-If the notification arrives without a picture: the sleep place needs a camera entity, and the phone must be able to reach your Home Assistant, away from home through the external address.
+If the notification arrives without a picture: check that **Attach camera picture to notifications** is enabled under **Configure → Who is told**, the sleep place has a camera entity, and the phone can reach your Home Assistant (away from home through the external address).
 
 If "Seen" on the notification does nothing: the button needs a connection from the phone back to Home Assistant. Use the button "Seen" on the dashboard instead.
 
@@ -107,6 +107,7 @@ A critical alert is meant to sound although the phone is silent or on Do Not Dis
 
 - CheckBaby sends critical alerts on the channel `alarm_stream`, which plays over the alarm volume. Check that the **alarm volume** is not at zero.
 - Allow the Home Assistant app to **override Do Not Disturb** (the phone's settings for Do Not Disturb access), and exclude the app from **battery optimisation**.
+- If Do Not Disturb on your phone (e.g. Pixel or Samsung One UI) still keeps `alarm_stream` silent, tick that Android phone under **Configure → Who is told → Android phones: also read critical alerts aloud (TTS)**. CheckBaby then sends an additional Home Assistant Companion App `TTS` command over `alarm_stream_max` (maximum alarm volume). Tick **only Android phones** here — an iPhone does not understand `TTS` and would display a literal "TTS" push.
 - Warnings use a separate channel named "CheckBaby". Its sound and importance can be changed in the app's notification settings; make sure it is not muted.
 
 Then repeat the test: phone silent, Do Not Disturb on, press "Test alert".

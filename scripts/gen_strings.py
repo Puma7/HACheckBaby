@@ -19,11 +19,12 @@ def build(t):
         "bed_distance_max_cm", "engine_id", "audio_stream_url", "cry_entity"]}
     notify_data = {k: t[f"opt.{k}"] for k in ["notify_services", "local_alarm_entities"]}
     notify_desc = {k: t[f"opt_desc.{k}"] for k in ["notify_services", "local_alarm_entities"]}
-    opt_keys = ["notify_services", "local_alarm_entities", "babysitter_service", "heartbeat_buttons", "smoke_entities",
-        "internet_entity", "vox_media_player", "ai_task_entities", "ai_consent", "ai_calls_per_hour",
-        "frigate_topic_prefix", "dashboard_path"]
+    opt_keys = ["notify_services", "local_alarm_entities", "babysitter_service", "push_image", "critical_tts_services",
+        "heartbeat_buttons", "smoke_entities", "internet_entity", "vox_media_player", "ai_task_entities", "ai_consent",
+        "ai_calls_per_hour", "frigate_topic_prefix", "dashboard_path"]
     sections = {
-        "notify": ["notify_services", "local_alarm_entities", "babysitter_service", "heartbeat_buttons"],
+        "notify": ["notify_services", "local_alarm_entities", "babysitter_service", "push_image", "critical_tts_services",
+                   "heartbeat_buttons"],
         "ai": ["ai_task_entities", "ai_consent", "ai_calls_per_hour"],
         "devices": ["smoke_entities", "internet_entity", "vox_media_player", "frigate_topic_prefix", "dashboard_path"],
     }
@@ -154,12 +155,15 @@ EN = {
  "ai.title": "AI assessment (optional)", "ai.desc": "An AI model can look at a camera picture and say whether the child lies on its back, whether the face is free and whether loose things are in the bed. Leave this page empty to skip it; everything else works without it.\n\nThe model itself is added once in Home Assistant, not here: Settings > Devices & services > Add integration > Google Gemini or OpenRouter (you enter the API key there). After that the AI task appears in the list below. A local model through Ollama works the same way.",
  "created": "Done. Two things before the first night: switch on \"Monitoring\" on the device page when the child sleeps, and press \"Test alert\" once to check that the alert arrives on every phone, also when it is muted.",
  "opt.notify_services": "Phones", "opt.local_alarm_entities": "Local alarm (siren, light, switch)", "opt.babysitter_service": "Babysitters' phones",
+ "opt.push_image": "Show camera snapshot in push notifications", "opt.critical_tts_services": "Android alarm speech on critical alerts (optional)",
  "opt.heartbeat_buttons": "Sign of life for an outage buzzer (optional)", "opt.smoke_entities": "Smoke and CO detectors", "opt.internet_entity": "Internet connectivity sensor",
  "opt.vox_media_player": "Speaker for the audio relay", "opt.ai_task_entities": "AI model (an \"AI task\" of Home Assistant)", "opt.ai_consent": "Images of the child may be sent to these AI tasks",
  "opt.ai_calls_per_hour": "AI calls per hour at most", "opt.frigate_topic_prefix": "Frigate MQTT topic prefix", "opt.dashboard_path": "Dashboard opened from a notification",
  "opt_desc.notify_services": "Every phone with the Home Assistant app is listed by its name. A phone is missing? Open the Home Assistant app on it and sign in; it then appears here. Other notify services, for example a group, are listed as notify.… Critical alerts go to everyone ticked here.",
  "opt_desc.local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark.",
  "opt_desc.babysitter_service": "For example grandparents or a babysitter. They receive alerts only while the mode is “Babysitter”, in addition to the phones above.",
+ "opt_desc.push_image": "Switch off to keep camera snapshots off the lock screen (alerts still include the Live button to open Home Assistant).",
+ "opt_desc.critical_tts_services": "Tick Android phones only. On critical alerts, CheckBaby sends an additional Companion App TTS message over alarm_stream_max so the alert is spoken loudly even if Android Do Not Disturb or silent mode mutes the regular alarm channel. Do not tick iPhones here.",
  "opt_desc.heartbeat_buttons": "Leave this empty unless you have built an outage buzzer (\"dead-man buzzer\"): a small device of its own that beeps when Home Assistant falls silent, for example after a crash or a power or Wi-Fi failure. CheckBaby presses the button chosen here every 30 seconds as a sign of life while monitoring is on and working; when the presses stop, the buzzer sounds. The documentation has a build example.",
  "opt_desc.smoke_entities": "Passed through as critical alerts, even while monitoring is off.",
  "opt_desc.internet_entity": "While it is off, the local alarm fires at once.",
@@ -258,12 +262,15 @@ DE = {
  "ai.title": "KI-Bewertung (optional)", "ai.desc": "Ein KI-Modell kann ein Kamerabild ansehen und sagen, ob das Kind auf dem Rücken liegt, ob das Gesicht frei ist und ob lose Dinge im Bett liegen. Lass die Seite leer, um das zu überspringen; alles andere funktioniert auch ohne.\n\nDas Modell selbst wird einmal in Home Assistant hinzugefügt, nicht hier: Einstellungen > Geräte & Dienste > Integration hinzufügen > Google Gemini oder OpenRouter (dort trägst du den API-Schlüssel ein). Danach erscheint die KI-Aufgabe in der Liste unten. Ein lokales Modell über Ollama funktioniert genauso.",
  "created": "Fertig. Zwei Dinge vor der ersten Nacht: Schalte auf der Geräteseite „Überwachung“ ein, wenn das Kind schläft, und drücke einmal „Testalarm“, um zu prüfen, dass der Alarm auf jedem Handy ankommt, auch stumm geschaltet.",
  "opt.notify_services": "Handys", "opt.local_alarm_entities": "Lokaler Alarm (Sirene, Licht, Schalter)", "opt.babysitter_service": "Handys der Babysitter",
+ "opt.push_image": "Kamerabild in Push-Nachrichten anzeigen", "opt.critical_tts_services": "Android-Sprachalarm bei kritischen Alarmen (optional)",
  "opt.heartbeat_buttons": "Lebenszeichen für einen Ausfall-Summer (optional)", "opt.smoke_entities": "Rauch- und CO-Melder", "opt.internet_entity": "Sensor für die Internetverbindung",
  "opt.vox_media_player": "Lautsprecher für die Ton-Weiterleitung", "opt.ai_task_entities": "KI-Modell (eine „KI-Aufgabe“ von Home Assistant)", "opt.ai_consent": "Bilder des Kindes dürfen an diese KI-Aufgaben gesendet werden",
  "opt.ai_calls_per_hour": "KI-Aufrufe pro Stunde höchstens", "opt.frigate_topic_prefix": "MQTT-Präfix von Frigate", "opt.dashboard_path": "Dashboard, das eine Benachrichtigung öffnet",
  "opt_desc.notify_services": "Jedes Handy mit der Home-Assistant-App steht hier mit seinem Namen. Fehlt ein Handy? Öffne auf ihm die Home-Assistant-App und melde dich an; danach erscheint es hier. Andere Benachrichtigungsdienste, zum Beispiel eine Gruppe, stehen als notify.… in der Liste. Kritische Alarme gehen an alle, die hier angekreuzt sind.",
  "opt_desc.local_alarm_entities": "Wird eingeschaltet, wenn ein Alarm eine Minute unbeantwortet bleibt, oder sofort, wenn das Internet ausgefallen ist. Gehört ins Elternschlafzimmer, nie ins Kinderzimmer. Das Gerät muss in Home Assistant erreichbar sein: Eine Lampe, die am Wandschalter aus ist, bleibt dunkel.",
  "opt_desc.babysitter_service": "Zum Beispiel Großeltern oder ein Babysitter. Sie bekommen Alarme nur, solange der Modus auf „Babysitter“ steht, zusätzlich zu den Handys oben.",
+ "opt_desc.push_image": "Ausschalten, damit kein Kamerabild auf dem Sperrbildschirm erscheint (der Knopf „Live“ öffnet weiterhin Home Assistant).",
+ "opt_desc.critical_tts_services": "Nur Android-Handys ankreuzen. Bei kritischen Alarmen sendet CheckBaby zusätzlich eine Companion-App-TTS-Ansage über alarm_stream_max, damit der Alarm auch dann laut vorgelesen wird, wenn „Nicht stören“ oder der Stumm-Modus den normalen Alarm-Kanal stummschaltet. Keine iPhones ankreuzen.",
  "opt_desc.heartbeat_buttons": "Lass das leer, wenn du keinen Ausfall-Summer („Dead-Man-Summer“) gebaut hast: ein kleines eigenes Gerät, das piept, sobald Home Assistant verstummt, zum Beispiel nach einem Absturz oder wenn Strom oder WLAN ausfallen. CheckBaby drückt die hier gewählte Taste alle 30 Sekunden als Lebenszeichen, solange die Überwachung an ist und funktioniert; bleibt das Drücken aus, schlägt der Summer Alarm. Ein Baubeispiel steht in der Dokumentation.",
  "opt_desc.smoke_entities": "Werden als kritische Alarme durchgereicht, auch wenn die Überwachung aus ist.",
  "opt_desc.internet_entity": "Solange er aus ist, löst der lokale Alarm sofort aus.",

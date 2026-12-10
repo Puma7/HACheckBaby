@@ -90,7 +90,7 @@ Dann ist der Weg zum Handy in Ordnung, und der Grund liegt in den Regeln.
 6. **Galt jemand als beim Kind?** Solange der Türkontakt offen ist oder die Kamera eine Person sieht und du diese Option eingeschaltet hast, ist der Zustand „Betreut", und kindbezogene Alarme pausieren. Steht der Zustand auf „Betreut", obwohl niemand im Raum ist, erkennt Frigate vermutlich das Kind als Person: Schalte die Option aus.
 7. **Ist dieselbe Warnung gerade erst zu Ende gegangen?** Eine Warnung, die auf den Handys war und innerhalb von zwei Minuten wiederkommt, wird nicht erneut gesendet.
 
-Kommt die Benachrichtigung ohne Bild an: Der Schlafplatz braucht eine Kamera-Entität, und das Handy muss dein Home Assistant erreichen können, von unterwegs über die externe Adresse.
+Kommt die Benachrichtigung ohne Bild an: Prüfe, ob **Kamerabild in Benachrichtigungen anhängen** unter **Konfigurieren → Wer benachrichtigt wird** eingeschaltet ist, der Schlafplatz eine Kamera-Entität hat und das Handy dein Home Assistant erreichen kann (von unterwegs über die externe Adresse).
 
 Tut „Gesehen" in der Benachrichtigung nichts: Der Knopf braucht eine Verbindung vom Handy zurück zu Home Assistant. Nimm stattdessen die Taste „Gesehen" im Dashboard.
 
@@ -107,6 +107,7 @@ Ein kritischer Alarm soll ertönen, obwohl das Handy stumm ist oder „Nicht st�
 
 - CheckBaby sendet kritische Alarme über den Kanal `alarm_stream`, der mit der Wecker-Lautstärke abgespielt wird. Prüfe, dass die **Wecker-Lautstärke** nicht auf null steht.
 - Erlaube der Home-Assistant-App, **„Nicht stören" zu umgehen** (in den Einstellungen des Handys der Zugriff auf „Nicht stören"), und nimm die App von der **Akku-Optimierung** aus.
+- Bleibt `alarm_stream` unter „Nicht stören" (z. B. bei Pixel oder Samsung One UI) trotzdem stumm, hake das Android-Handy unter **Konfigurieren → Wer benachrichtigt wird → Android-Handys: kritische Alarme zusätzlich vorlesen (TTS)** an. CheckBaby sendet dann zusätzlich einen `TTS`-Befehl der Companion-App über `alarm_stream_max` (volle Wecker-Lautstärke). Hake hier **nur Android-Handys** an – ein iPhone versteht `TTS` nicht und zeigt sonst wörtlich „TTS" als Nachricht an.
 - Warnungen nutzen einen eigenen Kanal namens „CheckBaby". Ton und Wichtigkeit lassen sich in den Benachrichtigungseinstellungen der App ändern; sorge dafür, dass er nicht stummgeschaltet ist.
 
 Wiederhole dann den Test: Handy stumm, „Nicht stören" an, „Testalarm" drücken.

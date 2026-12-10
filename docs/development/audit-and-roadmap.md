@@ -8,11 +8,12 @@
 
 | Arbeitspaket | Status | Verifikation |
 |---|---|---|
-| **Paket 1 – Code-Härtung (`custom_components/checkbaby/` & Blueprint)** | **Umgesetzt** | `pytest` (Python 3.13 / HA 2026.2 & Python 3.14 / HA 2026.10, **100 % Coverage**), `mypy` strict & `pyright` strict (**0 Fehler**) |
-| **Paket 2 – Custom ESPHome-Firmware (`esphome/components/checkbaby_mr60bha2/`)** | **Umgesetzt** | C++17-Unit-Tests (`g++ -Wall -Wextra -Werror`) + **echter ESP32-C6 ESP-IDF 5.5.6 Firmware-Build mit ESPHome 2026.11.2 (0 Fehler, 0 Warnungen)** |
-| **Phase C – Echte Hardware- & 14-Tage-Dauerlauf-Validierung** | Offen | Schreibtisch-Test an Erwachsenem (`Adult (Desk Test)`), echte Handy-Pushs (iOS/Android DND), Puppen-Nachtbilder, Dead-Man-Summer |
+| **Paket 1 – Code-Härtung (`custom_components/checkbaby/` & Blueprint)** | **Umgesetzt** | `pytest` (Python 3.13 / HA 2026.2 & Python 3.14 / HA 2026.10, **580 Tests, 100 % Coverage**), `mypy` strict & `pyright` strict (**0 Fehler**) |
+| **Paket 2 – Custom ESPHome-Firmware (`esphome/components/checkbaby_mr60bha2/`)** | **Umgesetzt** | C++17-Unit-Tests (`g++ -Wall -Wextra -Werror`, in CI integriert) + **echter ESP32-C6 ESP-IDF 5.5.6 Firmware-Build mit ESPHome 2026.11.2 (0 Fehler, 0 Warnungen)** |
+| **Paket 3 – Benachrichtigungen, Frigate 0.17, KI-Benchmark, Beispiele & CI/Labor** | **Umgesetzt** | `push_image`-Toggle, Android-TTS-Fallback (`alarm_stream_max`), Cross-Modal-`no_breathing_ai`-Kontext, Frigate `status/audio` + `audio/state`, `scripts/benchmark_ai.py`, Dashboards/Beispiele, Labor-Fix (`ubuntu-24.04` + Mosquitto-Stderr), lokal gegen reales HA 2026.12.1 + Mosquitto verifiziert |
+| **Phase C – Echte Hardware- & 14-Tage-Dauerlauf-Validierung** | Offen | Schreibtisch-Test an Erwachsenem (`Adult (Desk Test)`), echte Handy-Pushs (iOS/Android DND & TTS), Puppen-Nachtbilder (`scripts/benchmark_ai.py`), Dead-Man-Summer |
 | **Phase D – Schattenbetrieb am Neugeborenen (≥ 14 Nächte)** | Offen | Auswertung von `usable_percent`, Aussetzern und `breathing_hints_shadow` vor Freigabe des Live-Alarms |
-| **Phase E – v1.0 & Community-Standard** | Offen | ESP-Web-Tools Browser-Flasher, Lovelace-Babyphone-Karte, 2×2-KI-Kontaktbogen, HACS-Standardliste |
+| **Phase E – v1.0 & Community-Standard** | Offen | ESP-Web-Tools Browser-Flasher, Lovelace-Babyphone-Karte, 2×2-KI-Kontaktbogen, HACS-Standardliste, rechtliche MDR-Prüfung |
 
 ---
 
@@ -22,7 +23,7 @@ CheckBaby trennt den Home-Assistant-freien Core ([`custom_components/checkbaby/m
 
 - **Core:** rein deterministisch, ohne eigene Uhr (`now` als Parameter), mit 100 %-Coverage-Ratsche (`.coveragerc`) und Replay-Tests ganzer Nächte (`tests/core/`).
 - **Sicherheits-Invarianten:** KI kann deterministische Warnungen/kritische Alarme nie unterdrücken; Privatmodus blockiert alle KI-Bilder; kritische Alarme ignorieren Sperrzeiten; fehlende/unbrauchbare Quellen werden nie als „alles gut“ gemeldet; lokale Sirene folgt strikt `AlertManager.local_wanted()`.
-- **Echt-Hardware-Lücke (Grund für diesen Audit):** Automatisierte Tests decken den Core und Mock-Entitäten ab, nicht jedoch das reale Verhalten von Frigate, dem Seeed MR60BHA2 oder ESPHome 2026 auf echtem ESP32-C6-Silizium. Genau diese Lücken wurden durch Quellcode-Prüfung gegen Frigate, `esphome/components/seeed_mr60bha2` und echte ESP-IDF-Kompilierung aufgedeckt und behoben.
+- **Echt-Hardware-Lücke (Grund für diesen Audit):** Automatisierte Tests decken den Core und Mock-Entitäten ab, nicht jedoch das reale Verhalten von Frigate, dem Seeed MR60BHA2 oder ESPHome 2026 auf echtem ESP32-C6-Silizium. Genau diese Lücken wurden durch Quellcode-Prüfung gegen Frigate, `esphome/components/seeed_mr60bha2`, reale ESP-IDF-Kompilierung und das reale HA-2026.12-Labor aufgedeckt und behoben.
 
 ---
 
@@ -62,7 +63,7 @@ Ohne gefährliches Patchen des proprietären Radar-Chips (ADT6101P) läuft auf d
 
 | # | Befund | Umsetzung |
 |---|---|---|
-| **P0-1** | Frigate publiziert Schrei-Audio unter `audio/yell`, nicht `audio/scream`. | `coordinator.py` abonniert `audio/yell` **und** `audio/scream`; `docs/examples/frigate-camera.yaml` + Doku (DE/EN) korrigiert. |
+| **P0-1** | Frigate publiziert Schrei-Audio unter `audio/yell`, nicht `audio/scream`. | `coordinator.py` abonniert `audio/yell` **und** `audio/scream`; `docs/examples/frigate-camera.yaml`, `lab/frigate_sim.py` + Doku (DE/EN) korrigiert. |
 | **P0-2** | „Klebriger“ Türkontakt / Bewegungssensor bei `unavailable` schaltete Alarme dauerhaft stumm; offen gelassene Tür hielt `ATTENDED` ewig. | Watchdog für `door_entity` & `smoke_entities`, Fail-Safe-Reset bei `unavailable`, `DOOR_ATTENDED_MAX_S = 1800 s` in `signals.py`. |
 | **P0-3** | Tick-0-Restart-Bug löschte wiederhergestellte Regel-Alarme beim ersten `tick()` vor dem ersten MQTT-Paket. | `RESTORE_HOLD_S = 15 s` + `_restored_rules` in `monitor.py` schützt aktive Alarme über den Neustart bis zur Quellen-Rückmeldung oder Quittierung. |
 | **P0-4** | MR60BHA2-Atemstillstand (`1.0` / unterdrückte `0.0`) konnte `NO_BREATHING` nie auslösen. | Neues `vital_status_entity` (`periodic`/`gross_motion`/`no_motion`/`bed_empty`/`unusable`) in Integration + eigene ESPHome-Firmware (`checkbaby_mr60bha2`). |
@@ -80,16 +81,16 @@ Ohne gefährliches Patchen des proprietären Radar-Chips (ADT6101P) läuft auf d
 | **P1-6** | SD-Karten-Verschleiß durch unbedingtes Speichern alle 15 s. | `_saved_key` in `coordinator.py` drosselt auf Zustandsänderungen + 60 s Heartbeat nur bei scharfer Überwachung (`_SAVE_ALIVE_SECONDS`). |
 | **P1-7** | Blueprint `radar_no_breathing.yaml` akzeptierte MR60BHA2-Artefakt `1.0` als gültige Atmung. | Schwelle auf `>= 5` korrigiert + Doku-Hinweis auf `checkbaby_mr60bha2` ergänzt. |
 
-### P2 – Mittlere Priorität (in Paket 1 umgesetzt vs. offen)
+### P2 – Mittlere Priorität (vollständig umgesetzt außer echter Kamera-Messung)
 
-- **Umgesetzt in Paket 1:** `_handle_stop` speichert vor dem 5-s-timeout-begrenzten Push (`P2-1`); `heart_rate`-Plausibilitätsfilter `30–220 bpm` + Leer-Bett-Löschung (`P2-2`); `climate_level()` Range-/Finite-Guard (`P2-3`); `breathing_movement` bleibt bei `gross_motion` auf `unknown` statt `OFF` + `sources`-Attribut an `sensor.breathing_rate` (`P2-4`); KI-Kontext mit Auslösegrund, Temperatur und vollem Sprachnamen (`P2-6`).
-- **Offen für nächste Phasen:** Optionale Android-TTS-Eskalation & Sperrbildschirm-Bild-Toggle (`P2-5`), Vital-Engine-Kamera-/GOP-Referenz-ROI-Validierung (`P2-7`), Frigate `status/audio`-Topic (`P2-8`).
+- **Umgesetzt in Paket 1 & 3:** `_handle_stop` speichert vor dem 5-s-timeout-begrenzten Push (`P2-1`); `heart_rate`-Plausibilitätsfilter `30–220 bpm` + Leer-Bett-Löschung (`P2-2`); `climate_level()` Range-/Finite-Guard (`P2-3`); `breathing_movement` bleibt bei `gross_motion` auf `unknown` statt `OFF` + `sources`-Attribut an `sensor.breathing_rate` (`P2-4`); Sperrbildschirm-Bild-Toggle `push_image` & opt-in Android-TTS-Eskalation über `alarm_stream_max` (`P2-5`); KI-Kontext mit Auslösegrund, Temperatur, vollem Sprachnamen sowie Cross-Modal-`no_breathing_ai`-Kontext-Push an alle Eltern (`P2-6`); Frigate-0.17+-Topics `status/audio` & `audio/state` mit strenger `dBFS`-Wiederherstellung (`P2-8`); Safe-Sleep-KI-Benchmark-CLI (`scripts/benchmark_ai.py`) + aktualisierte Dashboards, ESPHome-Beispiele und CI/Lab-Workflows.
+- **Bewusst vertagt bis echte Kamera-/Baby-Hardware vorliegt:** Vital-Engine-Kamera-/GOP-Referenz-ROI-Kalibrierung (`P2-7`), Hardware-Dauerlauf (Phase C), 14-Nächte-Schattenbetrieb (Phase D) sowie v1.0-Community-Themen (Phase E).
 
 ---
 
 ## 4. Falsifizierungs-Audit (Was die echte Verifikation zusätzlich aufgedeckt & behoben hat)
 
-Vor dem Push wurden alle Änderungen systematisch gegen **echtes ESPHome 2026.11.2 / ESP-IDF 5.5.6 (RISC-V32)**, den offiziellen `seeed_mr60bha2`-Treiber und Grenzfälle im CheckBaby-Core falsifiziert. Dabei wurden **9 echte Fehler** gefunden und direkt behoben:
+Vor dem Push wurden alle Änderungen systematisch gegen **echtes ESPHome 2026.11.2 / ESP-IDF 5.5.6 (RISC-V32)**, den offiziellen `seeed_mr60bha2`-Treiber, den echten Home-Assistant-2026.12-Quellcode (`ai_task`, `slugify`, Config-Flow-API) und das reale Labor (`lab/check_lab.py`) falsifiziert. Dabei wurden **11 echte Fehler** gefunden und direkt behoben:
 
 1. **C++-Namensraum-Kollision (`checkbaby_mr60bha2`):** `mr60bha2_dsp.h` und `checkbaby_mr60bha2.h` nutzten denselben Namespace-Namen, was in ESPHomes `main.cpp` (`using namespace esphome;`) zu `error: reference to 'checkbaby_mr60bha2' is ambiguous` führte → gelöst über eigenen DSP-Namespace `checkbaby_mr60bha2_dsp`.
 2. **ESPHome 2026 `StringRef::rfind` Compile-Fehler:** `select` `on_value` übergibt in ESPHome 2026 `esphome::StringRef` (kein `.rfind()`) → ersetzt durch versionsübergreifendes `i == 0`.
@@ -102,6 +103,8 @@ Vor dem Push wurden alle Änderungen systematisch gegen **echtes ESPHome 2026.11
 9. **Zwei Integration-Grenzfälle in CheckBaby:**
    - Ein ausgefallenes/`unusable` `vital_status_entity` wurde bei `signals.presence is False` fälschlich als gesund verborgen → gefixt (`valid or raw_status == "bed_empty"`).
    - Der geführte Funktionstest (`function_test.py`) verlangte im **Nur-Radar-Modus** weiterhin den Schritt `crying` und konnte nie bestehen → `crying_expected` ergänzt, sodass Nur-Radar-Plätze den Funktionstest sauber bestehen.
+10. **Frigate-0.17-`status/audio`-Wiederherstellung:** Ein einfaches `watchdog.set_healthy(SOURCE_AUDIO, False, now)` hätte `SOURCE_AUDIO` nach einem kurzen Audio-Ausfall dauerhaft ungesund gehalten, weil `watchdog.seen()` das `healthy`-Flag nicht zurücksetzt; gleichzeitig darf `status/audio = online` ohne echte `dBFS`-Werte keinen gesunden Zustand vortäuschen → gelöst über `audio_faults` je Topic + `set_healthy(SOURCE_AUDIO, True, now)` nur bei echtem `dBFS` ohne aktive Störung.
+11. **GitHub-Actions-`Lab`-Ausfall auf `ubuntu-latest` (Ubuntu 26.04 / Mosquitto 2.0.22):** `lab/labkit.py` leitete Mosquittos `stderr` nach `DEVNULL` um und verdeckte den Startfehler von Mosquitto 2.0.22 auf Ubuntu 26.04 → `lab.yml` auf `ubuntu-24.04` gepinnt und `mosquitto.log` mit Fail-Fast-Fehlerausgabe in `lab/labkit.py` ergänzt.
 
 ---
 

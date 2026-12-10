@@ -130,12 +130,16 @@
           "notify_services": "Phones",
           "local_alarm_entities": "Local alarm (siren, light, switch)",
           "babysitter_service": "Babysitters' phones",
+          "push_image": "Show camera snapshot in push notifications",
+          "critical_tts_services": "Android alarm speech on critical alerts (optional)",
           "heartbeat_buttons": "Sign of life for an outage buzzer (optional)"
         },
         "data_description": {
           "notify_services": "Every phone with the Home Assistant app is listed by its name. A phone is missing? Open the Home Assistant app on it and sign in; it then appears here. Other notify services, for example a group, are listed as notify.… Critical alerts go to everyone ticked here.",
           "local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark.",
           "babysitter_service": "For example grandparents or a babysitter. They receive alerts only while the mode is “Babysitter”, in addition to the phones above.",
+          "push_image": "Switch off to keep camera snapshots off the lock screen (alerts still include the Live button to open Home Assistant).",
+          "critical_tts_services": "Tick Android phones only. On critical alerts, CheckBaby sends an additional Companion App TTS message over alarm_stream_max so the alert is spoken loudly even if Android Do Not Disturb or silent mode mutes the regular alarm channel. Do not tick iPhones here.",
           "heartbeat_buttons": "Leave this empty unless you have built an outage buzzer (\"dead-man buzzer\"): a small device of its own that beeps when Home Assistant falls silent, for example after a crash or a power or Wi-Fi failure. CheckBaby presses the button chosen here every 30 seconds as a sign of life while monitoring is on and working; when the presses stop, the buzzer sounds. The documentation has a build example."
         }
       },

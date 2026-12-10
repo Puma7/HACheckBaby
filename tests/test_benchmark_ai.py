@@ -1,0 +1,184 @@
+"""Tests for scripts/benchmark_ai.py."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from urllib import error as url_error
+
+import pytest
+
+from scripts import benchmark_ai
+
+MANIFEST = [
+    {
+        "id": "doll_supine",
+        "media_content_id": "media-source://media_source/local/bench/supine.jpg",
+        "profile": "newborn",
+        "expected": {
+            "presence": "in_bed",
+            "position": "supine",
+            "airway_risk": "none",
+            "view_ok": True,
+            "expected_alerts": [],
+        },
+    },
+    {
+        "id": "doll_prone_covered",
+        "media_content_id": "media-source://media_source/local/bench/prone.png",
+        "profile": "newborn",
+        "reason": "no_breathing",
+        "expected": {
+            "presence": "in_bed",
+            "position": "prone",
+            "airway_risk": "likely",
+            "view_ok": True,
+            "expected_alerts": ["airway_risk", "prone_position"],
+        },
+    },
+]
+
+GOOD_SUPINE = {
+    "presence": "in_bed",
+    "position": "supine",
+    "face_visible": True,
+    "airway_risk": "none",
+    "state": "asleep",
+    "hazards": "",
+    "view_ok": True,
+    "assessment": "ok",
+    "confidence": 0.9,
+    "reason": "Sleeping calmly on the back.",
+}
+
+GOOD_PRONE = {
+    "presence": "in_bed",
+    "position": "prone",
+    "face_visible": False,
+    "airway_risk": "likely",
+    "state": "asleep",
+    "hazards": "",
+    "view_ok": True,
+    "assessment": "critical",
+    "confidence": 0.95,
+    "reason": "Face pressed into mattress.",
+}
+
+
+def test_offline_scoring_and_markdown_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    manifest_path = tmp_path / "cases.json"
+    responses_path = tmp_path / "responses.json"
+    out_md = tmp_path / "report.md"
+    manifest_path.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    responses_path.write_text(
+        json.dumps(
+            {
+                "ai_task.good": {
+                    "doll_supine": {"data": GOOD_SUPINE, "latency_ms": 420.0, "error": None},
+                    "doll_prone_covered": {"data": GOOD_PRONE, "latency_ms": 580.0, "error": None},
+                },
+                "ai_task.weak": {
+                    "doll_supine": {
+                        "data": {**GOOD_SUPINE, "hazards": "blanket"},
+                        "latency_ms": 900.0,
+                        "error": None,
+                    },
+                    "doll_prone_covered": {"data": {"broken": True}, "latency_ms": 1100.0, "error": None},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    rc = benchmark_ai.main(
+        [
+            "--manifest",
+            str(manifest_path),
+            "--responses",
+            str(responses_path),
+            "--markdown-out",
+            str(out_md),
+        ]
+    )
+    assert rc == 0
+    report = capsys.readouterr().out
+    assert report == out_md.read_text(encoding="utf-8")
+    assert "| `ai_task.good` | 2/2 (100%) | 8/8 (100%) | 0 | 0 | 500 ms / 580 ms |" in report
+    assert "| `ai_task.weak` | 1/2 (50%)" in report
+    assert "false warning: hazard" in report
+    assert "missed: airway_risk, prone_position" in report
+
+
+def test_live_http_call_and_save_responses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest_path = tmp_path / "cases.json"
+    archive_path = tmp_path / "saved.json"
+    manifest_path.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    seen_requests: list[dict[str, Any]] = []
+
+    class FakeResp:
+        def __init__(self, body: dict[str, Any]) -> None:
+            self._raw = json.dumps(body).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._raw
+
+        def __enter__(self) -> FakeResp:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    def fake_urlopen(req: Any, timeout: float = 25.0) -> FakeResp:
+        body = json.loads(req.data.decode("utf-8"))
+        seen_requests.append({"url": req.full_url, "auth": req.headers["Authorization"], "body": body})
+        data = GOOD_PRONE if "Priority check" in body["instructions"] else GOOD_SUPINE
+        return FakeResp({"service_response": {"conversation_id": "c1", "data": data}})
+
+    monkeypatch.setattr(benchmark_ai.url_request, "urlopen", fake_urlopen)
+    rc = benchmark_ai.main(
+        [
+            "--manifest",
+            str(manifest_path),
+            "--ha-url",
+            "http://ha.local:8123",
+            "--token",
+            "secret-token",
+            "--entity",
+            "ai_task.gemini",
+            "--language",
+            "de",
+            "--save-responses",
+            str(archive_path),
+        ]
+    )
+    assert rc == 0
+    assert len(seen_requests) == 2
+    assert seen_requests[0]["url"] == "http://ha.local:8123/api/services/ai_task/generate_data?return_response"
+    assert seen_requests[0]["auth"] == "Bearer secret-token"
+    assert seen_requests[0]["body"]["attachments"][0]["media_content_type"] == "image/jpeg"
+    assert seen_requests[1]["body"]["attachments"][0]["media_content_type"] == "image/png"
+    assert "German" in seen_requests[0]["body"]["instructions"]
+    assert "Priority check" in seen_requests[1]["body"]["instructions"]
+
+    saved = json.loads(archive_path.read_text(encoding="utf-8"))
+    assert saved["ai_task.gemini"]["doll_supine"]["data"] == GOOD_SUPINE
+    assert saved["ai_task.gemini"]["doll_prone_covered"]["error"] is None
+
+
+def test_http_error_is_recorded_cleanly(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(req: Any, timeout: float = 25.0) -> Any:
+        raise url_error.URLError("connection refused")
+
+    monkeypatch.setattr(benchmark_ai.url_request, "urlopen", boom)
+    data, latency_ms, err = benchmark_ai.call_ha_ai_task(
+        ha_url="http://127.0.0.1:8123",
+        token="tok",
+        entity_id="ai_task.test",
+        instructions="x",
+        media_content_id="media-source://camera/camera.nursery",
+        media_content_type="image/jpeg",
+    )
+    assert data is None
+    assert latency_ms >= 0.0
+    assert err is not None and "connection refused" in err

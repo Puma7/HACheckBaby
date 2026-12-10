@@ -17,6 +17,7 @@ The MQTT topics below are the ones in the code. They follow the Frigate document
 | `<prefix>/<camera>/audio/yell` *(and `…/scream`)* | `ON` / `OFF` | Screaming is being heard. Frigate's default audio label map calls screaming `yell`; `scream` is still subscribed for custom maps. Counts like crying, with a shorter confirmation time. |
 | `<prefix>/<camera>/audio/cough` | `ON` / `OFF` | Coughing. Each change to `ON` counts as one coughing bout for the sensor "Coughing tonight" and the night report. Never raises an alert. |
 | `<prefix>/<camera>/audio/dBFS` | a number | Sound level. Feeds the level sensor, the learned noise floor and "loud". Exact `0.0` dBFS (Frigate's value for digital silence / a muted microphone) does not count as loud, and triggers `microphone` after ten minutes. Also the watchdog's proof that sound is arriving. |
+| `<prefix>/<camera>/status/audio`, `<prefix>/<camera>/audio/state` | `online` / `offline` / `disabled`, `ON` / `OFF` | Optional (Frigate 0.17+): marks `audio_level` unhealthy right away when the audio pipeline drops offline or is switched off. Clearing the fault still requires live `dBFS` values. |
 | `<prefix>/<camera>/motion` | `ON` / `OFF` | Movement in the picture. |
 | `<prefix>/<camera>/person` | a count | Only if "A person seen by the camera counts as a caregiver" is on: a count above zero means someone is with the child. |
 | `<prefix>/<zone>/cat`, `<prefix>/<zone>/dog` | a count | Only if a bed zone is set: a count above zero raises the warning "Pet in bed". |
@@ -51,7 +52,7 @@ While a sleep place uses a Frigate camera, these sources are watched. Each one t
 |---|---|
 | `mqtt` | The MQTT integration is not loaded or not connected to the broker. |
 | `frigate` | `<prefix>/available` does not say `online`, or nothing was received on it within two minutes after the start. |
-| `audio_level` | No sound level arrived on `<camera>/audio/dBFS` for more than 60 seconds. |
+| `audio_level` | No sound level arrived on `<camera>/audio/dBFS` for more than 60 seconds, or Frigate reported `status/audio` `offline`/`disabled` or `audio/state` `OFF`. |
 | `microphone` | Levels arrive from Frigate, but the value has not changed at all for ten minutes. That points to a dead microphone or a muted stream. |
 
 `mqtt`, `frigate` and `audio_level` are core sources. While one of them is a problem, CheckBaby does not know how the child is, and the state shows "Unknown" instead of "Asleep".

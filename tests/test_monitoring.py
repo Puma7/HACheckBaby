@@ -1439,3 +1439,82 @@ async def test_radar_only_vital_status_entity_end_to_end(
     assert prob_state is not None
     assert "vital_sensor" in prob_state.attributes["problems"]
 
+
+async def test_push_image_disabled_and_android_critical_tts(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    pushes: Pushes,
+    local_alarm: Pushes,
+) -> None:
+    from custom_components.checkbaby.const import CONF_CRITICAL_TTS_SERVICES, CONF_PUSH_IMAGE  # noqa: PLC0415
+
+    entry = make_entry(
+        options={
+            CONF_NOTIFY_SERVICES: [PARENT_A, PARENT_B],
+            CONF_LOCAL_ALARM: [SIREN],
+            CONF_PUSH_IMAGE: False,
+            CONF_CRITICAL_TTS_SERVICES: [PARENT_A],
+        }
+    )
+    await _start(hass, entry, freezer)
+
+    # Warning: camera image omitted, and no TTS yet (only on CRITICAL).
+    async_fire_mqtt_message(hass, f"{BASE}/audio/crying", "ON")
+    await _sound(hass, freezer, 16)
+    warn_a = _real(pushes[PARENT_A])
+    assert len(warn_a) == 1
+    assert "image" not in warn_a[0]["data"]
+    assert "entity_id" not in warn_a[0]["data"]
+    assert not any(msg["message"] == "TTS" for msg in warn_a)
+
+    # Escalate to CRITICAL: PARENT_A receives normal push + TTS over alarm_stream_max; PARENT_B receives push only.
+    await _sound(hass, freezer, 182)
+    assert state_of(hass, entry, "sensor", "alert_level") == "critical"
+    tts_a = [msg for msg in _real(pushes[PARENT_A]) if msg["message"] == "TTS"]
+    tts_b = [msg for msg in _real(pushes[PARENT_B]) if msg["message"] == "TTS"]
+    assert len(tts_a) == 1
+    assert tts_a[0]["data"]["media_stream"] == "alarm_stream_max"
+    assert "Testkind" in tts_a[0]["data"]["tts_text"]
+    assert tts_b == []
+    assert all("image" not in msg["data"] for msg in _real(pushes[PARENT_B]))
+
+
+async def test_frigate_audio_status_and_state_topics(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    pushes: Pushes,
+) -> None:
+    await _start(hass, config_entry, freezer)
+    assert state_of(hass, config_entry, "binary_sensor", "monitoring_problem") == "off"
+
+    # Frigate 0.17+ status/audio offline flags audio_level immediately, even if a stray dBFS arrives.
+    async_fire_mqtt_message(hass, f"{BASE}/status/audio", "offline")
+    async_fire_mqtt_message(hass, f"{BASE}/audio/dBFS", "-50.0")
+    await advance(hass, freezer, 4)
+    assert state_of(hass, config_entry, "sensor", "state") == "unknown"
+    assert "audio_level" in config_entry.runtime_data.coordinator.monitor.problems
+
+    # status/audio returning online alone does not clear the problem until real dBFS arrives.
+    async_fire_mqtt_message(hass, f"{BASE}/status/audio", "online")
+    await advance(hass, freezer, 4)
+    assert "audio_level" in config_entry.runtime_data.coordinator.monitor.problems
+
+    await _sound(hass, freezer, 4)
+    assert state_of(hass, config_entry, "binary_sensor", "monitoring_problem") == "off"
+    assert state_of(hass, config_entry, "sensor", "state") == "asleep"
+
+    # Frigate audio/state OFF also flags immediately; unknown status values are ignored safely.
+    async_fire_mqtt_message(hass, f"{BASE}/audio/state", "OFF")
+    await advance(hass, freezer, 4)
+    assert "audio_level" in config_entry.runtime_data.coordinator.monitor.problems
+    async_fire_mqtt_message(hass, f"{BASE}/status/audio", "starting")
+    await advance(hass, freezer, 2)
+    assert "audio_level" in config_entry.runtime_data.coordinator.monitor.problems
+    async_fire_mqtt_message(hass, f"{BASE}/audio/state", "ON")
+    await _sound(hass, freezer, 4)
+    assert state_of(hass, config_entry, "binary_sensor", "monitoring_problem") == "off"
+
+

@@ -45,6 +45,7 @@ from .const import (
     CONF_CAMERA_ENTITY,
     CONF_CAREGIVER_STATES,
     CONF_CHILD_NAME,
+    CONF_CRITICAL_TTS_SERVICES,
     CONF_CRY_ENTITY,
     CONF_DASHBOARD_PATH,
     CONF_DISTANCE_ENTITY,
@@ -64,6 +65,7 @@ from .const import (
     CONF_PERSON_IS_CAREGIVER,
     CONF_PLACE_NAME,
     CONF_PRESENCE_ENTITY,
+    CONF_PUSH_IMAGE,
     CONF_SMOKE_ENTITIES,
     CONF_TEMPERATURE_ENTITY,
     CONF_TOPIC_PREFIX,
@@ -187,6 +189,10 @@ def _section_fields(hass: HomeAssistant, section: str, options: dict[str, Any]) 
             vol.Optional(CONF_BABYSITTER_SERVICE, default=[]): _targets(
                 hass, as_list(options.get(CONF_BABYSITTER_SERVICE))
             ),
+            vol.Optional(CONF_PUSH_IMAGE, default=True): BooleanSelector(),
+            vol.Optional(CONF_CRITICAL_TTS_SERVICES, default=[]): _targets(
+                hass, as_list(options.get(CONF_CRITICAL_TTS_SERVICES))
+            ),
             vol.Optional(CONF_HEARTBEAT_BUTTONS, default=[]): _entity(["button", "input_button"], multiple=True),
         }
     if section == "ai":
@@ -207,7 +213,14 @@ def _section_fields(hass: HomeAssistant, section: str, options: dict[str, Any]) 
 
 # The keys each options page owns; saving a page replaces exactly these.
 SECTION_KEYS: dict[str, tuple[str, ...]] = {
-    "notify": (CONF_NOTIFY_SERVICES, CONF_LOCAL_ALARM, CONF_BABYSITTER_SERVICE, CONF_HEARTBEAT_BUTTONS),
+    "notify": (
+        CONF_NOTIFY_SERVICES,
+        CONF_LOCAL_ALARM,
+        CONF_BABYSITTER_SERVICE,
+        CONF_PUSH_IMAGE,
+        CONF_CRITICAL_TTS_SERVICES,
+        CONF_HEARTBEAT_BUTTONS,
+    ),
     "ai": (CONF_AI_ENTITIES, CONF_AI_CONSENT, CONF_AI_BUDGET),
     "devices": (CONF_SMOKE_ENTITIES, CONF_INTERNET_ENTITY, CONF_VOX_PLAYER, CONF_TOPIC_PREFIX, CONF_DASHBOARD_PATH),
 }

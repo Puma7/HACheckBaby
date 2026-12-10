@@ -74,6 +74,9 @@ esphome:
 
 esp32:
   board: esp32dev
+  # For a Seeed XIAO ESP32-C6 instead of an ESP32 DevKit, replace the two lines
+  # above with `board: esp32-c6-devkitc-1` and `variant: esp32c6`, and move the
+  # buzzer pin to e.g. GPIO2 and boot_button to GPIO9.
   framework:
     type: esp-idf
 
@@ -94,6 +97,10 @@ wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
   reboot_timeout: 0s
+  ap:
+    ssid: "CheckBaby Buzzer Fallback"
+
+captive_portal:
 
 output:
   - platform: gpio
@@ -133,6 +140,12 @@ button:
             switch.is_on: armed
           then:
             - script.execute: countdown
+  - platform: restart
+    name: Restart
+    entity_category: diagnostic
+  - platform: safe_mode
+    name: Safe Mode
+    entity_category: diagnostic
 
 binary_sensor:
   # Shows in Home Assistant whether the buzzer is sounding.

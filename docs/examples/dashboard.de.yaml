@@ -129,19 +129,25 @@ views:
           - entity: button.baby_schnell_check
           - entity: button.baby_nachtbericht_senden
           - entity: button.baby_testalarm
+          - entity: button.baby_funktionstest_starten
+          - entity: sensor.baby_letzter_bestandener_funktionstest
 
       - type: entities
         title: Schlaf
         entities:
           - entity: sensor.baby_schlaft_seit
+          - entity: sensor.baby_meist_mude_ab
           - entity: sensor.baby_letzter_schlaf
           - entity: sensor.baby_schlaf_heute
           - entity: sensor.baby_aufgewacht_heute_nacht
           - entity: sensor.baby_weinen_heute
+          - entity: sensor.baby_husten_heute_nacht
           - entity: sensor.baby_letzte_bewegung
           - entity: sensor.baby_schlafsack_empfehlung
 
       # Optionale Teile. Entferne, was du nicht nutzt.
+      # Für den reinen Radar-Betrieb (ohne Kamera/Mikrofon) entferne oben
+      # das Live-Bild und den Geräuschpegel und behalte diese Karte.
       # „Atembewegung" ist ein Hinweis aus einer nicht validierten Quelle, keine
       # Messung. „Unbekannt" heißt: keine Quelle ist brauchbar, nicht „alles gut".
       - type: entities
@@ -149,6 +155,10 @@ views:
         entities:
           - entity: binary_sensor.baby_atembewegung
           - entity: sensor.baby_atemrate_schatzung
+          - type: attribute
+            entity: sensor.baby_atemrate_schatzung
+            attribute: sources
+            name: Vitalquellen
           - entity: sensor.baby_herzrate_schatzung
           - entity: binary_sensor.baby_im_bett
           - entity: switch.baby_atembewegungs_alarm
@@ -174,12 +184,19 @@ views:
           - entity: select.baby_empfindlichkeit
           - entity: number.baby_weinen_bis_zur_warnung
           - entity: number.baby_unbeantwortetes_weinen_bis_kritisch
+          - entity: number.baby_eskalation_an_alle_nach
           - entity: number.baby_lautstarke_uber_dem_grundpegel
           - entity: sensor.baby_gelernter_grundpegel
           - entity: number.baby_keine_atembewegung_bis_zum_alarm
           - entity: number.baby_abstand_der_ki_routineprufung
           - entity: number.baby_niedrigste_raumtemperatur
           - entity: number.baby_hochste_raumtemperatur
+          - entity: number.baby_niedrigste_luftfeuchte
+          - entity: number.baby_hochste_luftfeuchte
+          - entity: number.baby_uhrzeit_des_morgenberichts
+          - entity: number.baby_erinnerung_an_den_funktionstest
+          - entity: switch.baby_hinweis_wach_aber_ruhig
+          - entity: switch.baby_hinweis_wachfenster_beginnt
           - entity: switch.baby_ton_weiterleitung
           - entity: binary_sensor.baby_ton_weiterleitung_lauft
           - entity: sensor.baby_altersprofil

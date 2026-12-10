@@ -104,6 +104,8 @@ Eine Bewertung zählt als ein Aufruf im Budget, egal wie viele KI-Aufgaben dafü
 
 Die KI kann nur fünf eigene Alarme anlegen, ändern und löschen: **Risiko für die Atemwege**, **Bauchlage**, **Steht im Bett**, **Lose Gegenstände im Bett** und **Kamerablick verdeckt**. Einen Alarm aus einer anderen Quelle kann sie nicht anfassen. Eine KI-Antwort „alles in Ordnung“ während des Weinens, einer Störung der Überwachung oder „keine Atembewegung“ ändert an diesen Alarmen nichts.
 
+Wenn ein deterministischer Alarm **„Keine Atembewegung“** automatisch eine priorisierte KI-Prüfung auslöst, sendet CheckBaby den kurzen Ergebnissatz der KI sofort als zusätzlichen Kontext an alle Eltern – ohne den kritischen Alarm zu löschen, abzuschwächen oder zu verzögern.
+
 „Sicher“ heißt unten: Konfidenz von mindestens 0,5. „Bestätigt“ heißt: Die Bewertung davor, höchstens 180 Sekunden früher, hat dasselbe gesagt.
 
 | Was die KI meldet | Ergebnis |
@@ -122,6 +124,10 @@ Allein, mit einem einzigen Bild, erreicht die KI also höchstens eine Warnung. K
 Ein KI-Alarm endet, wenn eine spätere Bewertung seine Ursache nicht mehr meldet, und er sinkt auf eine niedrigere Stufe, wenn eine spätere Bewertung die Ursache als weniger ernst meldet. Ein sicheres „possible" nach einem „likely" zum Beispiel stuft eine Atemwegs-Warnung zum Hinweis herab, und die Benachrichtigung wird dann von den Handys entfernt. Eine Ausnahme schützt vor einem unsicheren Blick: Eine Bewertung, die nicht sicher ist, beendet einen KI-Alarm auf Stufe Warnung oder höher nicht und stuft ihn auch nicht herab. Die KI-Alarme werden außerdem gelöscht, wenn die Überwachung ausgeschaltet, der Privatmodus eingeschaltet wird oder jemand beim Kind ist.
 
 Einmal ausgelöst, verhält sich ein KI-Alarm wie jeder andere Alarm seiner Stufe: Ein kritischer geht an alle Handys, wiederholt sich alle 30 Sekunden und schaltet nach einer Minute den lokalen Alarm ein, bis jemand auf „Gesehen" tippt (siehe [So funktioniert es](how-it-works.md#die-drei-alarmstufen)). Die nächste Routinebewertung kann bis zum eingestellten Abstand entfernt sein; quittiere also selbst, nachdem du nachgesehen hast.
+
+## KI-Modelle vergleichen
+
+Bevor du dich auf ein Cloud- oder Lokalmodell verlässt (z. B. Gemini gegenüber einem lokalen Ollama-Vision-Modell), kannst du [`scripts/benchmark_ai.py`](../../scripts/benchmark_ai.py) gegen eigene Testfotos **einer Puppe oder eines leeren Bettes** (nie echte Kinder) im `/media`-Ordner von Home Assistant laufen lassen. Das Skript sendet genau CheckBabys Prompt und Schema an eine oder mehrere `ai_task`-Entitäten, prüft jede Antwort mit `parse_assessment` und `evaluate_assessment` und gibt eine Markdown-Tabelle mit JSON-Quote, Feldgenauigkeit, verpassten Alarmen, Fehlwarnungen und Latenz aus.
 
 ## Datenschutz und Einwilligung
 

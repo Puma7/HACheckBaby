@@ -22,7 +22,6 @@ Ziel: Kommt Ton an, erkennt Frigate Weinen, wie schnell, und wie sehen die MQTT-
      enabled: true
      listen:
        - crying
-       - scream
        - yell
    cameras:
      babyzimmer:
@@ -38,7 +37,7 @@ Ziel: Kommt Ton an, erkennt Frigate Weinen, wie schnell, und wie sehen die MQTT-
 2. MQTT mitschneiden:
 
    ```bash
-   mosquitto_sub -h BROKER -u BENUTZER -P PASSWORT -v -t 'frigate/babyzimmer/audio/#' -t 'frigate/events' -t 'frigate/reviews'
+   mosquitto_sub -h BROKER -u BENUTZER -P PASSWORT -v -t 'frigate/babyzimmer/audio/#' -t 'frigate/babyzimmer/status/#' -t 'frigate/events' -t 'frigate/reviews'
    ```
 
 3. Eine Aufnahme von Babyweinen vom Handy in realistischer Lautstärke neben der Kamera abspielen.
@@ -90,7 +89,7 @@ data:
 response_variable: result
 ```
 
-Mit einer Puppe durchspielen: Rückenlage, Bauchlage, Tuch über dem Gesicht, Kuscheltier im Bett, leeres Bett. Jeweils bei Tageslicht und im Infrarot-Nachtbild.
+Mit einer Puppe durchspielen: Rückenlage, Bauchlage, Tuch über dem Gesicht, Kuscheltier im Bett, leeres Bett. Jeweils bei Tageslicht und im Infrarot-Nachtbild. Für einen systematischen Vergleich mehrerer Modelle gegen CheckBabys exakten Prompt und die Leitplanken lässt sich anschließend `scripts/benchmark_ai.py` gegen die Puppenfotos im `/media`-Ordner von Home Assistant ausführen.
 
 Notieren:
 
@@ -114,9 +113,9 @@ Ziel: Welche Kamera taugt, und lässt sich der Ton auf einen Lautsprecher legen?
 
 Ziel: Was liefern MR60BHA2 und FP2 wirklich?
 
-- [ ] MR60BHA2 in Home Assistant aufnehmen (ESPHome), 0,5 bis 1 m über einer liegenden Person. Atemrate und Puls mit Smartwatch oder Pulsoximeter vergleichen.
-- [ ] Wie schnell reagiert der Wert, wenn man 20 s die Luft anhält? Was meldet der Sensor dann?
-- [ ] Wie verhält er sich bei leerem Bett und bei Bewegung?
+- [ ] MR60BHA2 mit [`esphome/mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) flashen (Profil `Adult (Desk Test)` wählen), 0,5 bis 1 m über einer liegenden Person. Atemrate, Puls und `vital_status` (`periodic` / `gross_motion` / `no_motion` / `bed_empty`) mit Smartwatch oder Pulsoximeter vergleichen.
+- [ ] Wie schnell reagiert `vital_status` auf `no_motion`, wenn man 20–25 s die Luft anhält?
+- [ ] Wechselt `vital_status` beim Aufstehen sauber auf `bed_empty` (und Atem-/Herzrate auf `unknown`) und ignoriert die 2D-Zone eine Person neben dem Bett?
 - [ ] FP2: Präsenz-Zone „Bett" lokal über HomeKit einbinden. Vitaldaten über das SleepRadar-Add-on: Verzögerung, Verhalten ohne Internet.
 - [ ] Beide Sensoren gleichzeitig am selben Bett: ändern sich die Werte?
 
@@ -125,13 +124,13 @@ Ziel: Was liefern MR60BHA2 und FP2 wirklich?
 Ziel: Stimmt, was bisher nur in automatischen Tests lief? Am besten mit einer Puppe und einer Weinaufnahme, lange vor der Geburt.
 
 1. In HACS `https://github.com/Puma7/HACheckBaby` als benutzerdefiniertes Repository (Typ „Integration") hinzufügen, CheckBaby installieren, Home Assistant neu starten.
-2. Integration hinzufügen: Name, errechneter Termin, Schlafplatz mit dem Namen der Frigate-Kamera und der Kamera-Entität, deine Handys.
-3. In der Companion-App kritische Mitteilungen erlauben (iOS: beim ersten kritischen Alarm fragt das System; Android: Kanal „alarm_stream" darf „Nicht stören" umgehen).
+2. Integration hinzufügen: Name, errechneter Termin, Schlafplatz mit dem Namen der Frigate-Kamera und der Kamera-Entität (oder im reinen Radar-Betrieb), deine Handys.
+3. In der Companion-App kritische Mitteilungen erlauben (iOS: beim ersten kritischen Alarm fragt das System; Android: Kanal „alarm_stream" darf „Nicht stören" umgehen – falls Android trotzdem stumm bleibt, unter **Konfigurieren → Wer benachrichtigt wird** die optionale TTS-Sprachausgabe für das Android-Handy anhaken).
 4. Schalter „Überwachung" einschalten.
 
 Prüfen und notieren:
 
-- [ ] **Testalarm** (Knopf „Testalarm"): Kommt er auf allen Handys an, auch stumm geschaltet und mit „Nicht stören"? Enthält er ein Kamerabild? Funktionieren „Gesehen" und „5 min Ruhe"?
+- [ ] **Testalarm** (Knopf „Testalarm"): Kommt er auf allen Handys an, auch stumm geschaltet und mit „Nicht stören"? Enthält er ein Kamerabild (und lässt sich dieses über die Option ausblenden)? Funktionieren „Gesehen" und „5 min Ruhe"?
 - [ ] **Lokaler Alarm:** Testalarm eine Minute nicht quittieren. Geht Sirene oder Licht an und nach „Gesehen" wieder aus?
 - [ ] **Weinen:** Aufnahme abspielen. Zeit bis zur Warnung (Soll: eingestellte 15 s plus Frigate-Verzögerung)? Wird nach drei Minuten ohne Reaktion kritisch?
 - [ ] **Zustand:** Zeigt der Sensor „Zustand" bei Ruhe „Schläft", bei Bewegung „Unruhig"? Wie oft springt er in einer ruhigen Stunde fälschlich um?

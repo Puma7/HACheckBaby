@@ -21,6 +21,7 @@ from custom_components.checkbaby.const import (
     CONF_BED_DISTANCE_MIN,
     CONF_BIRTH_DATE,
     CONF_CHILD_NAME,
+    CONF_CRITICAL_TTS_SERVICES,
     CONF_CRY_ENTITY,
     CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
@@ -32,6 +33,7 @@ from custom_components.checkbaby.const import (
     CONF_NOTIFY_SERVICES,
     CONF_PLACE_NAME,
     CONF_PRESENCE_ENTITY,
+    CONF_PUSH_IMAGE,
     CONF_SMOKE_ENTITIES,
     CONF_VOX_PLAYER,
     DOMAIN,
@@ -225,20 +227,28 @@ async def _options_page(hass: HomeAssistant, entry: MockConfigEntry, page: str) 
 
 
 async def test_options_page_saves_its_own_settings_and_reloads(
-    hass: HomeAssistant, config_entry: MockConfigEntry
+    hass: HomeAssistant, config_entry: MockConfigEntry, pushes: Pushes
 ) -> None:
     await setup(hass, config_entry)
     first = config_entry.runtime_data.coordinator
 
     result = await _options_page(hass, config_entry, "notify")
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_SERVICES: [PARENT_A], CONF_LOCAL_ALARM: []}
+        result["flow_id"],
+        {
+            CONF_NOTIFY_SERVICES: [PARENT_A],
+            CONF_LOCAL_ALARM: [],
+            CONF_PUSH_IMAGE: False,
+            CONF_CRITICAL_TTS_SERVICES: [PARENT_A],
+        },
     )
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert config_entry.options[CONF_NOTIFY_SERVICES] == [PARENT_A]
     assert config_entry.options[CONF_LOCAL_ALARM] == []
+    assert config_entry.options[CONF_PUSH_IMAGE] is False
+    assert config_entry.options[CONF_CRITICAL_TTS_SERVICES] == [PARENT_A]
     assert config_entry.runtime_data.coordinator is not first
 
 

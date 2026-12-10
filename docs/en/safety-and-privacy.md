@@ -70,7 +70,7 @@ CheckBaby sends nothing to the project or to third parties, and the code contain
 
 ### Pictures in notifications
 
-If the sleep place has a camera entity, each alert notification carries a current picture. The phone loads it from your Home Assistant; away from home this needs your external address. The picture can appear on the lock screen. An option to leave the picture out is planned but not implemented: to send no pictures at all, leave the field "Camera entity" empty, which also turns off the AI assessment.
+If the sleep place has a camera entity, each alert notification carries a current picture by default. The phone loads it from your Home Assistant; away from home this needs your external address. The picture can appear on the lock screen. To leave pictures out of push notifications while keeping the camera entity for live view and AI assessment, turn off **Attach camera picture to notifications** under **Configure → Who is told**.
 
 Push notifications normally travel through Apple's or Google's servers.
 

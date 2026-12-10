@@ -77,7 +77,7 @@ Es wird nichts gesendet. Der Alarm erscheint in den beiden Sensoren und im Ereig
 
 ### Warnung
 
-1. **Sofort:** eine Benachrichtigung an das Handy, das Dienst hat (an alle Handys, wenn „Hat Dienst" auf „Alle" steht, und im Babysitter-Modus immer an alle). Sie enthält das Kamerabild und drei Knöpfe: **Gesehen**, **5 min Ruhe** und **Live**, der dein Dashboard öffnet. Unter iOS wird sie als zeitkritisch („time-sensitive") gesendet.
+1. **Sofort:** eine Benachrichtigung an das Handy, das Dienst hat (an alle Handys, wenn „Hat Dienst" auf „Alle" steht, und im Babysitter-Modus immer an alle). Sie enthält das Kamerabild (außer du hast „Kamerabild in Benachrichtigungen anhängen" unter **Konfigurieren → Wer benachrichtigt wird** ausgeschaltet) und drei Knöpfe: **Gesehen**, **5 min Ruhe** und **Live**, der dein Dashboard öffnet. Unter iOS wird sie als zeitkritisch („time-sensitive") gesendet.
 2. **Nach 60 Sekunden ohne Reaktion**, nur bei Weinen, „Bett verlassen" und „Bett leer, niemand gesehen": Der lokale Alarm wird eingeschaltet. Solange der Sensor für die Internetverbindung aus ist, geschieht das sofort.
 3. **Nach 180 Sekunden ohne Reaktion** (die Zahl „Eskalation an alle nach“, 60 bis 600 Sekunden): Die Benachrichtigung wird noch einmal gesendet, jetzt an alle Handys.
 
@@ -85,7 +85,7 @@ Endet dieselbe Warnung und kommt innerhalb von 120 Sekunden wieder, wird sie ohn
 
 ### Kritisch
 
-1. **Sofort:** eine Benachrichtigung an alle Handys, egal wer Dienst hat. Unter iOS wird sie als kritischer Hinweis in voller Lautstärke gesendet, unter Android über den Kanal `alarm_stream`, damit sie trotz Stummschaltung und „Nicht stören" ertönt. Dafür braucht es eine Berechtigung auf dem Handy, siehe [Fehlersuche](troubleshooting.md#ein-kritischer-alarm-ertönt-nicht).
+1. **Sofort:** eine Benachrichtigung an alle Handys, egal wer Dienst hat. Unter iOS wird sie als kritischer Hinweis in voller Lautstärke gesendet, unter Android über den Kanal `alarm_stream`, damit sie trotz Stummschaltung und „Nicht stören" ertönt. Für Android-Handys, auf denen „Nicht stören" `alarm_stream` trotzdem stumm lässt, kannst du sie zusätzlich unter **Konfigurieren → Wer benachrichtigt wird → Android-Handys: kritische Alarme zusätzlich vorlesen (TTS)** anhaken (`alarm_stream_max`). Beides braucht eine Berechtigung auf dem Handy, siehe [Fehlersuche](troubleshooting.md#ein-kritischer-alarm-ertönt-nicht).
 2. **Alle 30 Sekunden:** Die Benachrichtigung wird wiederholt, bis jemand quittiert oder die Ursache endet.
 3. **Lokaler Alarm:** Er wird eingeschaltet, sobald eine Benachrichtigung dieses Alarms 60 Sekunden unbeantwortet ist (sofort, solange das Internet ausgefallen ist). Die Minute zählt ab der ersten unbeantworteten Benachrichtigung, auch wenn das noch eine Warnung war. Ein Alarm, der kritisch wird, nachdem seine Warnung eine Minute oder länger unbeachtet blieb, schaltet den lokalen Alarm deshalb zusammen mit dem Schritt zu kritisch ein.
 

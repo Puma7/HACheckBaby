@@ -104,6 +104,8 @@ One assessment counts as one call towards the budget, however many AI tasks had 
 
 The AI can only create, change and clear five alerts of its own: **Airway risk**, **Prone position**, **Standing in bed**, **Loose objects in bed** and **Camera view blocked**. It has no way to touch an alert from another source. An AI answer of "all fine" during crying, a monitoring failure or "no breathing movement" changes nothing about those alerts.
 
+When a deterministic **"No breathing movement"** alert triggers an automatic priority AI check, CheckBaby sends the AI's one-sentence result straight to all parents as an additional context message — without clearing, lowering or delaying the critical alert.
+
 "Confident" below means a confidence of at least 0.5. "Confirmed" means that the assessment before this one, at most 180 seconds earlier, said the same.
 
 | What the AI reports | Result |
@@ -122,6 +124,10 @@ So on its own, with a single image, the AI reaches a warning at most. Critical n
 An AI alert ends when a later assessment no longer reports its cause, and it drops to a lower level when a later assessment reports the cause as less serious. For example, a confident "possible" after a "likely" lowers an airway warning to a hint, and the notification is then removed from the phones. One exception protects against an unsure look: an assessment that is not confident neither ends nor lowers an AI alert that is at warning or above. The AI alerts are also cleared when Monitoring is switched off, privacy mode is switched on or someone is with the child.
 
 Once raised, an AI alert behaves like any other alert of its level: a critical one goes to all phones, repeats every 30 seconds and switches on the local alarm after a minute until someone taps "Seen" (see [How it works](how-it-works.md#the-three-alert-levels)). The next routine assessment may be up to the routine interval away, so acknowledge it yourself after you have checked.
+
+## Comparing AI models
+
+Before trusting a cloud or local model (for example Gemini vs. an Ollama vision model), you can run [`scripts/benchmark_ai.py`](../../scripts/benchmark_ai.py) against a set of test photos of **a doll or an empty crib** (never real children) copied into Home Assistant's `/media` folder. It sends CheckBaby's exact prompt and schema to one or more `ai_task` entities, scores every answer through `parse_assessment` and `evaluate_assessment`, and prints a Markdown table of valid-JSON rate, field accuracy, missed alerts, false warnings and latency.
 
 ## Privacy and consent
 

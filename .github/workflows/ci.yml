@@ -37,6 +37,16 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest
       - run: python -m mypy
+  esphome-dsp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: >-
+          g++ -std=c++17 -Wall -Wextra -Werror -O2
+          -I esphome/components/checkbaby_mr60bha2
+          esphome/tests/test_mr60bha2_dsp.cpp
+          -o /tmp/test_mr60bha2_dsp
+          && /tmp/test_mr60bha2_dsp
   hassfest:
     runs-on: ubuntu-latest
     steps:

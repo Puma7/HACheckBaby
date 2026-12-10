@@ -17,6 +17,7 @@ Die MQTT-Themen unten sind die aus dem Code. Sie folgen der Frigate-Dokumentatio
 | `<präfix>/<kamera>/audio/yell` *(und `…/scream`)* | `ON` / `OFF` | Schreien ist zu hören. Frigates Standard-Audiokarte nennt Schreien `yell`; `scream` wird für eigene Karten weiter mitgehört. Es zählt wie Weinen, mit kürzerer Bestätigungszeit. |
 | `<präfix>/<kamera>/audio/cough` | `ON` / `OFF` | Husten. Jeder Wechsel auf `ON` zählt als ein Hustenanfall für den Sensor „Husten heute Nacht“ und den Nachtbericht. Löst nie einen Alarm aus. |
 | `<präfix>/<kamera>/audio/dBFS` | eine Zahl | Geräuschpegel. Speist den Pegelsensor, den gelernten Grundpegel und „laut“. Exakt `0.0` dBFS (Frigates Wert bei digitaler Stille / stummem Mikrofon) zählt nicht als laut, löst aber nach zehn Minuten `microphone` aus. Zugleich der Beleg für die Ausfallüberwachung, dass Ton ankommt. |
+| `<präfix>/<kamera>/status/audio`, `<präfix>/<kamera>/audio/state` | `online` / `offline` / `disabled`, `ON` / `OFF` | Optional (ab Frigate 0.17): meldet `audio_level` sofort als gestört, sobald die Audio-Pipeline offline geht oder abgeschaltet wird. Für die Entwarnung braucht es weiterhin echte `dBFS`-Werte. |
 | `<präfix>/<kamera>/motion` | `ON` / `OFF` | Bewegung im Bild. |
 | `<präfix>/<kamera>/person` | eine Anzahl | Nur wenn „Eine von der Kamera erkannte Person zählt als Betreuung" an ist: Eine Anzahl über null heißt, jemand ist beim Kind. |
 | `<präfix>/<zone>/cat`, `<präfix>/<zone>/dog` | eine Anzahl | Nur wenn eine Bett-Zone gesetzt ist: Eine Anzahl über null löst die Warnung „Haustier im Bett" aus. |
@@ -51,7 +52,7 @@ Solange ein Schlafplatz eine Frigate-Kamera nutzt, werden diese Quellen überwac
 |---|---|
 | `mqtt` | Die MQTT-Integration ist nicht geladen oder nicht mit dem Broker verbunden. |
 | `frigate` | `<präfix>/available` meldet nicht `online`, oder dort kam in den zwei Minuten nach dem Start nichts an. |
-| `audio_level` | Auf `<kamera>/audio/dBFS` kam länger als 60 Sekunden kein Geräuschpegel an. |
+| `audio_level` | Auf `<kamera>/audio/dBFS` kam länger als 60 Sekunden kein Geräuschpegel an, oder Frigate meldete `status/audio` `offline`/`disabled` bzw. `audio/state` `OFF`. |
 | `microphone` | Pegel kommen aus Frigate an, aber der Wert hat sich zehn Minuten lang überhaupt nicht verändert. Das deutet auf ein totes Mikrofon oder einen stummgeschalteten Stream hin. |
 
 `mqtt`, `frigate` und `audio_level` sind Kernquellen. Solange eine davon gestört ist, weiß CheckBaby nicht, wie es dem Kind geht, und der Zustand zeigt „Unbekannt" statt „Schläft".

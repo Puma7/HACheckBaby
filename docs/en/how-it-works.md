@@ -77,7 +77,7 @@ Nothing is sent. The alert shows in the two sensors and in the event log of the 
 
 ### Warning
 
-1. **At once:** a notification to the phone that is on duty (to all phones if "On duty" is "Everyone", and always to all in babysitter mode). It carries the camera picture and three buttons: **Seen**, **Quiet for 5 min** and **Live**, which opens your dashboard. On iOS it is sent as time-sensitive.
+1. **At once:** a notification to the phone that is on duty (to all phones if "On duty" is "Everyone", and always to all in babysitter mode). It carries the camera picture (unless you turned off "Attach camera picture to notifications" under **Configure → Who is told**) and three buttons: **Seen**, **Quiet for 5 min** and **Live**, which opens your dashboard. On iOS it is sent as time-sensitive.
 2. **After 60 seconds without a reaction**, for crying, "left the bed" and "bed empty, nobody seen" only: the local alarm is switched on. While the internet connectivity sensor is off, this happens at once.
 3. **After 180 seconds without a reaction** (the number "Escalate to everyone after", 60 to 600 seconds): the notification is sent once more, now to all phones.
 
@@ -85,7 +85,7 @@ If the same warning ends and comes back within 120 seconds, it becomes active ag
 
 ### Critical
 
-1. **At once:** a notification to all phones, whoever is on duty. On iOS it is sent as a critical alert at full volume, on Android on the channel `alarm_stream`, so that it sounds through silent mode and Do Not Disturb. This needs a permission on the phone, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
+1. **At once:** a notification to all phones, whoever is on duty. On iOS it is sent as a critical alert at full volume, on Android on the channel `alarm_stream`, so that it sounds through silent mode and Do Not Disturb. For Android phones whose Do Not Disturb still mutes `alarm_stream`, you can additionally tick them under **Configure → Who is told → Android phones: also read critical alerts aloud (TTS)** (`alarm_stream_max`). Both need permissions on the phone, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
 2. **Every 30 seconds:** the notification is repeated until someone acknowledges it or the cause ends.
 3. **Local alarm:** switched on once a notification of this alert has gone unanswered for 60 seconds (at once while the internet is down). The minute counts from the first unanswered notification, also if that one was still a warning. An alert that turns critical after its warning was ignored for a minute or more therefore switches the local alarm on together with the step to critical.
 

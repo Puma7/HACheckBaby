@@ -722,12 +722,26 @@ async def test_priority_ai_bypasses_exhausted_budget_and_includes_context(
     assert "room temperature 20.5 C" in ai.calls[0]["instructions"]
     assert "English" in ai.calls[0]["instructions"]
 
-    # A no_breathing alert must still get its priority AI check even with budget exhausted.
+    # A no_breathing alert must still get its priority AI check even with budget exhausted,
+    # and its result is pushed as a cross-modal follow-up to ALL parents without clearing NO_BREATHING.
+    select = entity_id(hass, entry, "select", "on_duty")
+    await hass.services.async_call("select", "select_option", {"entity_id": select, "option": PARENT_A}, blocking=True)
     await _sound(hass, freezer, 15)
     hass.states.async_set("sensor.radar_status", "no_motion")
     await _sound(hass, freezer, 25)
     assert len(ai.calls) == 2
     assert "Priority check" in ai.calls[1]["instructions"]
+    assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
+    assert state_of(hass, entry, "sensor", "alert_level") == "critical"
+    assert notices(hass)["no_breathing_ai"].startswith("Looks fine")
+    assert any(msg["data"].get("tag", "").endswith("_no_breathing_ai") for msg in _real(pushes[PARENT_B]))
+
+    # Re-run no_breathing follow-up with a warning verdict too.
+    ai.answers["ai_task.cloud"] = {**GOOD_ANSWER, "assessment": "warning", "airway_risk": "likely", "reason": "Face covered."}
+    await entry.runtime_data.coordinator.async_assess("no_breathing", manual=True)
+    assert notices(hass)["no_breathing_ai"].startswith("Please check")
+    assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
+
 
 
 async def test_shutdown_saves_first_and_handles_notification_timeout(

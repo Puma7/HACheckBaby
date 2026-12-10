@@ -85,9 +85,9 @@ class FrigateSim:
         self._client.publish(self._topic("audio/crying"), "ON" if on else "OFF")
 
     def scream(self, on: bool) -> None:
-        """Frigate hears (or stops hearing) a scream."""
+        """Frigate hears (or stops hearing) a scream (Frigate's default audio label is yell)."""
         self.level = -10.0 if on else -50.0
-        self._client.publish(self._topic("audio/scream"), "ON" if on else "OFF")
+        self._client.publish(self._topic("audio/yell"), "ON" if on else "OFF")
 
     def motion(self, on: bool) -> None:
         """Frigate sees (or stops seeing) motion."""
