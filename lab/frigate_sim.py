@@ -61,7 +61,8 @@ class FrigateSim:
     def stop(self) -> None:
         """Say goodbye like a clean Frigate shutdown."""
         self._stop.set()
-        self._client.publish(f"{self.prefix}/available", "offline", retain=True).wait_for_publish(2)
+        if self._client.is_connected():
+            self._client.publish(f"{self.prefix}/available", "offline", retain=True).wait_for_publish(2)
         self._client.loop_stop()
         self._client.disconnect()
 
