@@ -23,6 +23,7 @@ counting it as no breathing is a choice the user switches on.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 # A rate below this is not a breathing rate: nobody asleep breathes that slowly.
 # The MR60BHA2 shows 1.0 when it sees no breathing movement, or has lost the chest.
@@ -49,7 +50,7 @@ def breathing_rate(rate: float | None, *, someone_in_bed: bool, low_is_no_breath
     `low_is_no_breathing` is set: then it counts like 0 ("no breathing movement"),
     under the same condition. The time until the alarm debounces the dips.
     """
-    if rate is None or rate < 0:
+    if rate is None or not math.isfinite(rate) or rate < 0:
         return None
     if rate == 0 or (low_is_no_breathing and rate < MIN_BREATH_RATE):
         return 0.0 if someone_in_bed else None
@@ -60,12 +61,12 @@ def breathing_rate(rate: float | None, *, someone_in_bed: bool, low_is_no_breath
 
 def is_low(rate: float | None) -> bool:
     """True for a rate above 0 but too slow to be breathing (the MR60BHA2's 1.0)."""
-    return rate is not None and 0 < rate < MIN_BREATH_RATE
+    return rate is not None and math.isfinite(rate) and 0 < rate < MIN_BREATH_RATE
 
 
 def in_window(distance_cm: float | None, low_cm: float, high_cm: float) -> bool | None:
     """True if the distance lies inside the bed window, None without a reading."""
-    if distance_cm is None:
+    if distance_cm is None or not math.isfinite(distance_cm):
         return None
     # 0 is what the module reports when it sees nobody.
     return distance_cm > 0 and low_cm <= distance_cm <= high_cm

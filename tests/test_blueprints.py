@@ -521,6 +521,16 @@ async def test_no_breathing_silence_from_before_monitoring_does_not_count(
     inputs = {**NO_BREATHING, "low_rate_counts": True, "silence_time": 30, "enable_entity": "input_boolean.baby_monitor"}
     await use(hass, "radar_no_breathing.yaml", inputs)
     await breathe(hass, freezer, 30, rate="20")
+    await breathe(hass, freezer, 4, rate="1.0")
+    hass.states.async_set("input_boolean.baby_monitor", "on")
+    # Even if 1.0 reports briefly after enabling and then goes silent (stale path), it must not alarm.
+    await breathe(hass, freezer, 2, rate="1.0")
+    await advance(hass, freezer, 40)
+    assert alarms(calls["push"]) == []
+
+    # Same on the live low-rate path: enabling during 1.0 must not alarm.
+    hass.states.async_set("input_boolean.baby_monitor", "off")
+    await breathe(hass, freezer, 20, rate="20")
     await breathe(hass, freezer, 10, rate="1.0")
     hass.states.async_set("input_boolean.baby_monitor", "on")
     await breathe(hass, freezer, 40, rate="1.0")
@@ -535,7 +545,7 @@ async def test_no_breathing_silence_from_before_monitoring_does_not_count(
 async def test_no_breathing_low_rate_ignored_when_switched_off(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
 ) -> None:
-    """Off (the default), a 1.0 that keeps being reported counts as a rate, as before."""
+    """Off (the default), 1.0 raises no alarm by itself, yet never counts as breathing or ends an alarm."""
     hass.states.async_set(PRESENCE, "on")
     hass.states.async_set(MOTION, "off")
     hass.states.async_set(RATE, "20")
@@ -543,6 +553,15 @@ async def test_no_breathing_low_rate_ignored_when_switched_off(
     await breathe(hass, freezer, 30, rate="20")
     await breathe(hass, freezer, 60, rate="1.0")
     assert alarms(calls["push"]) == []
+
+    # Real breathing followed by 0 triggers the alarm; a 1.0 artefact must not clear it.
+    await breathe(hass, freezer, 20, rate="20")
+    await breathe(hass, freezer, 24, rate="0")
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 6, rate="1.0")
+    assert clears(calls["push"]) == []
+    await breathe(hass, freezer, 4, rate="22")
+    assert len(clears(calls["push"])) == 1
 
 
 async def test_no_breathing_ignores_a_zero_that_is_not_reported_again(
