@@ -472,6 +472,9 @@
       "breathing_alert": {
         "name": "Breathing-movement alert"
       },
+      "radar_low_rate": {
+        "name": "Radar rate below 5 means no breathing"
+      },
       "audio_relay_enabled": {
         "name": "Audio relay"
       },

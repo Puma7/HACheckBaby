@@ -25,7 +25,7 @@ Ohne Vitalstatus-Sensor liest CheckBaby den **Atemraten-Sensor (Radar)** alle zw
 | Eine Zahl ab 5 pro Minute | Brauchbar, Atembewegung gesehen. Die Zahl wird als „Atemrate (Schätzung)“ angezeigt (und im Attribut `sources` je Quelle aufgeschlüsselt). |
 | Null, während der Präsenzsensor für das Bett (und, falls eingetragen, das Abstandsfenster) gerade „im Bett“ sagt | Brauchbar, keine Atembewegung gesehen. |
 | Null ohne diese Bestätigung | Nicht brauchbar: So meldet der MR60BHA2, dass er niemanden sieht (siehe unten). Die Ausfallüberwachung meldet `vital_sensor`, außer ein Bett-Sensor sagt, dass das Bett leer ist. |
-| Über null, aber unter 5 pro Minute | Nicht brauchbar, wie oben. So langsam atmet niemand im Schlaf; der MR60BHA2 zeigt minutenlang 1,0, wenn er den Brustkorb verloren hat. |
+| Über null, aber unter 5 pro Minute | Nicht brauchbar. So langsam atmet niemand im Schlaf; der MR60BHA2 zeigt 1,0, wenn er keine Atembewegung sieht oder den Brustkorb verloren hat. Kurze Einbrüche sind keine Störung: `vital_sensor` kommt erst, wenn der Wert 60 Sekunden lang so bleibt. Mit dem Schalter **Radar-Rate unter 5 heißt keine Atembewegung** zählt er dagegen wie eine bestätigte Null (siehe unten). |
 | `unavailable`, `unknown`, keine Zahl, oder die Entität fehlt | Nicht brauchbar. Die Ausfallüberwachung meldet `vital_sensor`, außer ein Bett-Sensor sagt, dass das Bett leer ist. |
 | Jeder Wert, den der Sensor seit 120 Sekunden nicht erneut gemeldet hat | Nicht brauchbar, wie oben. Ein Sensor, der ausgefallen ist, während er eine Rate anzeigte, sähe sonst aus wie einer, der sie noch misst. |
 
@@ -179,7 +179,13 @@ Laut [Quellcode der ESPHome-Komponente](https://api-docs.esphome.io/seeed__mr60b
 
 - **Eine Atem- oder Herzrate von 0 wird nie veröffentlicht.** Meldet das Modul selbst 0, verwirft die Komponente den Wert. Hört die Atembewegung vor dem Sensor auf, bleibt in Home Assistant deshalb der letzte Wert stehen und wird nicht neu gemeldet. CheckBaby sieht das erst nach 120 Sekunden als Störung `vital_sensor`, nicht als „keine Atembewegung“.
 - **Eine 0 kommt nur, wenn das Modul niemanden sieht.** Dann setzt die Komponente Atemrate, Herzrate und Abstand auf 0 und „Person Information“ auf aus. CheckBaby wertet eine 0 deshalb nur dann als „keine Atembewegung“, wenn ein anderer Bett-Sensor im selben Moment „im Bett“ sagt; sonst gilt die Quelle als unbrauchbar. Ohne diese Regel hätte ein leerer Raum nach dem Herausheben des Kindes wie ein Atemaussetzer ausgesehen.
-- Das Kit nutzt eine eigene Fassung der Komponente von Seeed ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)), die dieselbe 0-Unterdrückung und Deduplizierung enthält. CheckBabys eigene Komponente [`checkbaby_mr60bha2`](../../esphome/README.de.md) behebt beides.
+- Das Kit nutzt eine eigene Fassung der Komponente von Seeed ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)), die dieselbe 0-Unterdrückung und Deduplizierung enthält. CheckBabys eigene Komponente [`checkbaby_mr60bha2`](../../esphome/README.de.md) ersetzt sie durch Rohphasen-DSP und einen expliziten `vital_status`-Sensor.
+
+Wenn du zunächst auf Seeeds Standard-Firmware bleibst: Gemessen am Kit (Dezember 2026, ein Erwachsener) blieb der Wert beim Luftanhalten nicht stehen und fiel nicht auf 0 – nach etwa 20 bis 30 Sekunden sprang er auf **1,0 und blieb dort**, solange keine Atmung kam. Bei normaler Atmung fällt er aber auch zwischendurch für einige Sekunden auf 1,0. Eine 1,0 heißt also „keine Atembewegung“, wenn sie lange genug anhält.
+
+Dafür gibt es den Schalter **Radar-Rate unter 5 heißt keine Atembewegung** (Standard aus). Ist er an, zählt eine Rate über 0 und unter 5 wie eine bestätigte Null: als „keine Atembewegung“, aber nur, solange ein Bett-Sensor im selben Moment „im Bett“ sagt. Den Alarm löst sie erst aus, wenn sie die Zeit **Keine Atembewegung bis zum Alarm** lang ohne Unterbrechung anhält; die Zeit zählt ab der letzten echten Rate. Stell diese Zeit auf **30 Sekunden** oder mehr, damit die kurzen Einbrüche keinen Alarm auslösen. Zusammen mit der Verzögerung des Moduls vergeht damit bei einem echten Aussetzer etwa eine Minute bis zum Alarm.
+
+Lass den **Atembewegungs-Alarm** dabei zunächst aus: Dann wird jede „keine Atembewegung“ nur aufgezeichnet. Prüfe ein paar Nächte lang am echten Bett, wie oft das vorkommt, während alles in Ordnung ist. Das ist kein Medizinprodukt; das Modul ist für Erwachsene gebaut und am Säugling nicht geprüft.
 
 #### Das Bett über den Abstand erkennen
 
@@ -199,7 +205,7 @@ Ein Kit, ein Erwachsener, ein Tag und eine Nacht im Dezember 2026. Das sind Beob
 
 - Die Entitäts-IDs folgen dem Gerätenamen, zum Beispiel `sensor.seeed_studio_mr60bha2_kit_<id>_real_time_respiratory_rate`, `…_real_time_heart_rate` und `binary_sensor.seeed_studio_mr60bha2_kit_<id>_person_information`. Das Kit nutzt keinen API-Schlüssel zur Verschlüsselung.
 - **Die Herzrate** war der überzeugendste Wert. Sie bleibt manchmal eine Weile auf einem Wert stehen.
-- **Die Atemrate** ist nur mittelmäßig. Schaut die Person nicht zum Sensor, zeigt sie oft **minutenlang 1,0** und springt dann wieder hoch. CheckBaby wertet deshalb eine Rate über 0 und unter 5 pro Minute als „kein Messwert" (die Quelle gilt als unbrauchbar), nicht als Atmung.
+- **Die Atemrate** ist nur mittelmäßig. Schaut die Person nicht zum Sensor, zeigt sie oft **minutenlang 1,0** und springt dann wieder hoch. Beim Luftanhalten springt sie nach 20 bis 30 Sekunden auf 1,0 und bleibt dort. CheckBaby wertet eine Rate über 0 und unter 5 pro Minute deshalb als „kein Messwert“, mit dem Schalter **Radar-Rate unter 5 heißt keine Atembewegung** als „keine Atembewegung“ (siehe oben).
 - **Das Modul verstummt, wenn niemand in Reichweite ist.** An einem Tag wurde die Vitalquelle 23-mal als Problem gemeldet, von wenigen Sekunden bis zu einer ganzen Nacht (10 Stunden), jedes Mal, weil die Atemrate zwei Minuten lang nicht gemeldet wurde. Das passt zur Angabe von Seeed, dass die Werte außerhalb der Reichweite nicht mehr aktualisiert werden. Solange niemand am Sensor ist, ist das zu erwarten; am Bett mit einem Kind in Reichweite darf es nicht passieren.
 - **„Person Information" meldete den ganzen Tag „erkannt"**, auch wenn niemand vor dem Gerät saß. Die Präsenz reicht etwa 4 m weit und erfasst den ganzen Raum. Nutze sie nicht als „Präsenzsensor für das Bett", bis eine bessere Quelle gefunden ist, sonst hält CheckBaby das Kind für im Bett.
 - Abstand und Helligkeit wirkten plausibel; „Target Number" stimmte nicht immer (Seeed nennt sie experimentell).
@@ -211,7 +217,7 @@ Drei Vorlagen in [`blueprints/automation/checkbaby/`](../../blueprints/automatio
 
 | Vorlage | Was sie tut |
 |---|---|
-| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Alarm, wenn das Radar nach einer gemeldeten Atemrate für die eingestellte Zeit (mindestens 20 Sekunden) keine neue meldet, während „Person Information" an ist. Wiederholt die Benachrichtigung, bis wieder eine Rate gemeldet wird, das Bett leer ist oder ein Lebenszeichen kommt, und nimmt sie dann vom Handy. |
+| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Alarm, wenn das Radar nach einer gemeldeten Atemrate für die eingestellte Zeit (mindestens 20 Sekunden) keine neue meldet, während „Person Information" an ist. Mit der Option **Rate unter 5 heißt keine Atmung** zählt auch eine 1,0, die so lange anhält. Wiederholt die Benachrichtigung, bis wieder eine Rate gemeldet wird, das Bett leer ist oder ein Lebenszeichen kommt, und nimmt sie dann vom Handy. |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Hinweis, wenn das Radar für die eingestellte Zeit keinen brauchbaren Wert liefert, und wenn die geschätzte Rate ohne Unterbrechung außerhalb eines von dir gewählten Bereichs liegt. |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Benachrichtigung oder eigene Aktionen, wenn „Person Information" für die eingestellte Zeit an oder aus ist. |
 

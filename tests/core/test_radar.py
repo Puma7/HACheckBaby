@@ -11,6 +11,7 @@ from custom_components.checkbaby.radar import (
     breathing_rate,
     heart_rate,
     in_window,
+    is_low,
     parse_vital_status,
 )
 
@@ -19,6 +20,8 @@ from custom_components.checkbaby.radar import (
     ("rate", "someone_in_bed", "expected"),
     [
         (None, True, None),
+        (float("nan"), True, None),
+        (float("inf"), True, None),
         (-1.0, True, None),
         # The module publishes 0 only when it sees nobody: no reading, unless another source sees the child in bed.
         (0.0, False, None),
@@ -35,8 +38,42 @@ def test_breathing_rate(rate: float | None, someone_in_bed: bool, expected: floa
 
 
 @pytest.mark.parametrize(
+    ("rate", "someone_in_bed", "expected"),
+    [
+        (None, True, None),
+        # Switched on, the 1.0 of a radar that sees no breathing counts like 0.
+        (1.0, True, 0.0),
+        (4.9, True, 0.0),
+        (1.0, False, None),
+        (0.0, True, 0.0),
+        (5.0, True, 5.0),
+    ],
+)
+def test_low_rate_as_no_breathing(rate: float | None, someone_in_bed: bool, expected: float | None) -> None:
+    assert breathing_rate(rate, someone_in_bed=someone_in_bed, low_is_no_breathing=True) == expected
+
+
+@pytest.mark.parametrize(
     ("rate", "expected"),
-    [(None, None), (0.0, None), (1.0, None), (29.9, None), (30.0, 30.0), (128.0, 128.0), (220.0, 220.0), (220.1, None)],
+    [(None, False), (float("nan"), False), (0.0, False), (1.0, True), (4.9, True), (5.0, False)],
+)
+def test_is_low(rate: float | None, expected: bool) -> None:
+    assert is_low(rate) is expected
+
+
+@pytest.mark.parametrize(
+    ("rate", "expected"),
+    [
+        (None, None),
+        (float("nan"), None),
+        (0.0, None),
+        (1.0, None),
+        (29.9, None),
+        (30.0, 30.0),
+        (128.0, 128.0),
+        (220.0, 220.0),
+        (220.1, None),
+    ],
 )
 def test_heart_rate(rate: float | None, expected: float | None) -> None:
     assert heart_rate(rate) == expected
@@ -60,7 +97,17 @@ def test_parse_vital_status(raw: str | None, expected: tuple[bool, bool, bool]) 
 
 @pytest.mark.parametrize(
     ("distance", "expected"),
-    [(None, None), (0.0, False), (19.0, False), (20.0, True), (75.0, True), (120.0, True), (121.0, False)],
+    [
+        (None, None),
+        (float("nan"), None),
+        (float("inf"), None),
+        (0.0, False),
+        (19.0, False),
+        (20.0, True),
+        (75.0, True),
+        (120.0, True),
+        (121.0, False),
+    ],
 )
 def test_in_window(distance: float | None, expected: bool | None) -> None:
     assert in_window(distance, 20.0, 120.0) is expected
