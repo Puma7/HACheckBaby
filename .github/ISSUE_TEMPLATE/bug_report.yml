@@ -27,7 +27,7 @@ body:
     attributes:
       label: Versions
       description: Home Assistant version, CheckBaby version, Frigate / ESPHome version (if applicable)
-      placeholder: "HA 2026.12.1, CheckBaby 0.0.3, Frigate 0.17, ESPHome 2026.11"
+      placeholder: "HA 2026.12.1, CheckBaby 0.0.6, Frigate 0.17, ESPHome 2026.11"
     validations:
       required: true
   - type: textarea
