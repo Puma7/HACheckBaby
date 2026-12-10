@@ -427,7 +427,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 rate = float(rate) if rate is not None else None
             except (ValueError, TypeError, KeyError):
                 return
-            usable = status in _ENGINE_VALID
+            usable = engine_online and status in _ENGINE_VALID
             signals.set_vital(
                 VITAL_VIDEO,
                 valid=usable,
@@ -436,13 +436,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 rate=rate,
                 now=now,
             )
-            watchdog.set_healthy(SOURCE_ENGINE, engine_online and usable, now)
+            watchdog.set_healthy(SOURCE_ENGINE, usable, now)
+            self._sync_vital_motion(place, now)
 
         def engine_availability(payload: str, now: float) -> None:
             nonlocal engine_online
             engine_online = payload.strip().lower() == "online"
             if not engine_online:
+                signals.set_vital(VITAL_VIDEO, valid=False, breathing=False, moving=False, rate=None, now=now)
                 watchdog.set_healthy(SOURCE_ENGINE, False, now)
+                self._sync_vital_motion(place, now)
 
         if place.frigate_camera:
             prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip("/")
@@ -644,8 +647,6 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 else None
             )
             signals.set_vital(VITAL_RADAR, valid=valid, breathing=breathing, moving=moving, rate=rate, now=now)
-            if not place.frigate_camera and not place.motion_entity:
-                monitor.set_motion(moving, now)
             self._health(SOURCE_VITAL_SENSOR, valid or raw_status == "bed_empty", now)
         elif place.breath_rate_entity:
             raw = self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
@@ -666,6 +667,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # A radar that sees nobody is expected while another source says the bed is empty.
             # The reading stays unknown all the same; only the problem is not raised.
             self._health(SOURCE_VITAL_SENSOR, rate is not None or dip or signals.presence is False, now)
+        self._sync_vital_motion(place, now)
         # A radar keeps showing its last heart rate once the person is out of range.
         self.heart_rate = (
             None
@@ -675,6 +677,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if place.camera_entity:
             camera = self.hass.states.get(place.camera_entity)
             self._health(SOURCE_CAMERA, camera is not None and camera.state != STATE_UNAVAILABLE, now)
+
+    def _sync_vital_motion(self, place: SleepPlace, now: float) -> None:
+        """Drive the child-state motion flag from fresh vital readings when no dedicated motion source exists."""
+        if not place.frigate_camera and not place.motion_entity and (place.vital_status_entity or place.engine_id):
+            moving = any(reading.usable(now) and reading.moving for reading in self.monitor.signals.vitals.values())
+            self.monitor.set_motion(moving, now)
 
     def _bed_presence(self, place: SleepPlace, now: float) -> tuple[bool | None, bool]:
         """Whether the child is in bed, and whether every bed source says so right now.
@@ -819,12 +827,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             )
         if not self._assessing and self._ai_ready():
             pending = self.monitor.peek_ai_request()
-            priority = pending in _PRIORITY_AI_REASONS
-            if pending is not None and (priority or self.budget.allow(now)):
-                self.monitor.take_ai_request(now)
-                self.config_entry.async_create_background_task(
-                    self.hass, self.async_assess(pending, manual=priority), f"{DOMAIN} assessment"
-                )
+            if pending is not None:
+                priority = pending in _PRIORITY_AI_REASONS
+                allowed = self.budget.allow_priority(now, pending) if priority else self.budget.allow(now)
+                if allowed:
+                    self.monitor.take_ai_request(now)
+                    self.config_entry.async_create_background_task(
+                        self.hass, self.async_assess(pending, priority=priority), f"{DOMAIN} assessment"
+                    )
+                elif priority:
+                    self.monitor.discard_ai_request()
         if now - self._last_heartbeat >= HEARTBEAT_SECONDS:
             self._last_heartbeat = now
             self._heartbeat()
@@ -998,16 +1010,20 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         await self.notifier.async_send_text(message, topic="ai_check")
         return assessment
 
-    async def async_assess(self, reason: str, *, manual: bool = False) -> Assessment | None:
+    async def async_assess(
+        self, reason: str, *, manual: bool = False, priority: bool = False
+    ) -> Assessment | None:
         """Ask the configured AI tasks, in order, for an assessment of a fresh image."""
         place = self.active_place
         if not self._ai_ready() or place is None or self._assessing:
             return None
         now = self._now()
-        if not manual and not self.budget.allow(now):
-            return None
+        if not manual:
+            allowed = self.budget.allow_priority(now, reason) if priority else self.budget.allow(now)
+            if not allowed:
+                return None
         self._assessing = True
-        self.budget.record(now)
+        self.budget.record(now, priority_reason=reason if priority else None)
         profile = self.profile
         lang = _LANGUAGE_NAMES.get(self.language.split("-")[0].lower(), self.language)
         context = [

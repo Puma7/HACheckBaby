@@ -271,10 +271,7 @@ class Mr60bha2Processor {
       presence_valid_ = false;
       presence_in_bed_ = false;
       cand_valid_ = false;
-      saw_valid_raw_breath_ = false;
-      saw_valid_phase_breath_ = false;
-      phase_count_ = 0;
-      phase_head_ = 0;
+      clear_breathing_evidence_();
       out.status = VitalStatus::UNUSABLE;
       out.in_bed_valid = false;
       out.in_bed = false;
@@ -334,6 +331,9 @@ class Mr60bha2Processor {
     }
 
     if (!presence_in_bed_) {
+      if (!(cand_valid_ && cand_in_bed_)) {
+        clear_breathing_evidence_();
+      }
       out.status = VitalStatus::BED_EMPTY;
       out.motion = false;
       out.breath_rate = NAN;
@@ -523,6 +523,8 @@ class Mr60bha2Processor {
     last_gross_motion_s_ = now_s;
     saw_valid_raw_breath_ = false;
     saw_valid_phase_breath_ = false;
+    has_raw_breath_ = false;
+    has_raw_heart_ = false;
   }
 
   void push_phase_(float total, float breath, float heart, double now_s) {
@@ -559,6 +561,8 @@ class Mr60bha2Processor {
     phase_head_ = 0;
     saw_valid_raw_breath_ = false;
     saw_valid_phase_breath_ = false;
+    has_raw_breath_ = false;
+    has_raw_heart_ = false;
   }
 
   void update_presence_(bool raw_valid, bool raw_in_bed, double now_s) {
@@ -907,8 +911,10 @@ class Mr60bha2Processor {
 
     if (h_peak.amp >= cfg_.min_heart_amp_rad && h_peak.snr >= cfg_.min_heart_snr) {
       out.heart_rate = h_peak.freq_hz * 60.0f;
-    } else if (has_raw_heart_ && (now_s - last_raw_heart_s_) <= 10.0 &&
-               raw_heart_rate_ >= h_min * 60.0f && raw_heart_rate_ <= h_max * 60.0f) {
+    } else if (has_raw_heart_ &&
+               (!has_gross_motion_ || last_raw_heart_s_ > last_gross_motion_s_ + cfg_.gross_motion_hold_s) &&
+               (now_s - last_raw_heart_s_) <= 10.0 && raw_heart_rate_ >= h_min * 60.0f &&
+               raw_heart_rate_ <= h_max * 60.0f) {
       out.heart_rate = raw_heart_rate_;
     } else {
       out.heart_rate = NAN;
@@ -916,12 +922,15 @@ class Mr60bha2Processor {
   }
 
   void evaluate_raw_fallback_(double now_s, Output &out) {
-    if (has_raw_breath_ && (now_s - last_raw_breath_s_) <= 15.0) {
+    const double motion_clear_s = last_gross_motion_s_ + static_cast<double>(cfg_.gross_motion_hold_s);
+    const bool post_motion_breath = !has_gross_motion_ || last_raw_breath_s_ > motion_clear_s;
+    if (has_raw_breath_ && post_motion_breath && (now_s - last_raw_breath_s_) <= 15.0) {
       if (raw_breath_rate_ >= 5.0f && raw_breath_rate_ <= 95.0f) {
         saw_valid_raw_breath_ = true;
         out.status = VitalStatus::PERIODIC;
         out.breath_rate = raw_breath_rate_;
-        if (has_raw_heart_ && (now_s - last_raw_heart_s_) <= 15.0 &&
+        const bool post_motion_heart = !has_gross_motion_ || last_raw_heart_s_ > motion_clear_s;
+        if (has_raw_heart_ && post_motion_heart && (now_s - last_raw_heart_s_) <= 15.0 &&
             raw_heart_rate_ >= 30.0f && raw_heart_rate_ <= 220.0f) {
           out.heart_rate = raw_heart_rate_;
         }

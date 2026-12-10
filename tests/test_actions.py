@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+import json
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -783,6 +784,60 @@ async def test_shadow_no_breathing_does_not_send_ai_followup_push(
     assert not any(msg["data"].get("tag", "").endswith("_no_breathing_ai") for msg in _real(pushes[PARENT_B]))
 
 
+async def test_priority_ai_is_capped_and_deduplicated_on_flapping_vital_sensor(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    pushes: Pushes,
+) -> None:
+    from custom_components.checkbaby.ai_policy import PRIORITY_PER_HOUR  # noqa: PLC0415
+    from custom_components.checkbaby.const import CONF_ENGINE_ID, CONF_FRIGATE_CAMERA  # noqa: PLC0415
+
+    entry = make_entry(
+        place={
+            CONF_FRIGATE_CAMERA: CAMERA,
+            CONF_CAMERA_ENTITY: "camera.nursery",
+            CONF_ENGINE_ID: "crib",
+        },
+        options={**AI_OPTIONS, CONF_AI_BUDGET: 1},
+    )
+    ai = FakeAI(hass)
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "ai_assessment_enabled")
+    await turn_on(hass, entry, "breathing_alert")
+
+    # Exhaust routine hourly budget of 1.
+    await _call(hass, "assess_now")
+    assert len(ai.calls) == 1
+
+    async def trigger_cycle(wait_before_s: int) -> None:
+        for _ in range(max(1, wait_before_s // 2)):
+            async_fire_mqtt_message(
+                hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0})
+            )
+            await _sound(hass, freezer, 2)
+        for _ in range(12):
+            async_fire_mqtt_message(
+                hass, "checkbaby/engine/crib/state", json.dumps({"status": "no_motion", "rate": None})
+            )
+            await _sound(hass, freezer, 2)
+        async_fire_mqtt_message(
+            hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0})
+        )
+        await _sound(hass, freezer, 2)
+
+    # Rapid flapping (4 cycles within 112 s): per-reason cooldown allows only 1 post-limit call!
+    for _ in range(4):
+        await trigger_cycle(2)
+    assert len(ai.calls) == 2
+
+    # Direct priority call while still inside the 120 s cooldown is also refused by async_assess().
+    assert await entry.runtime_data.coordinator.async_assess("no_breathing", priority=True) is None
+
+    # Even spacing flaps beyond the 120 s cooldown hits the hard hourly emergency cap (PRIORITY_PER_HOUR).
+    for _ in range(PRIORITY_PER_HOUR + 2):
+        await trigger_cycle(130)
+    assert len(ai.calls) == 1 + PRIORITY_PER_HOUR
 
 
 async def test_shutdown_saves_first_and_handles_notification_timeout(

@@ -1748,3 +1748,28 @@ async def test_engine_only_unusable_reports_monitoring_failure_not_asleep(
     await advance(hass, freezer, 5)
     assert state_of(hass, entry, "sensor", "state") == "unknown"
     assert "engine" in entry.runtime_data.coordinator.monitor.problems
+
+
+async def test_engine_only_gross_motion_transitions_state_from_asleep_to_awake(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_ENGINE_ID: "crib"})
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "online")
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0}))
+    await advance(hass, freezer, 5)
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+
+    # Sustained engine gross_motion every 2 s for 4 minutes must transition asleep -> restless -> awake.
+    for _ in range(120):
+        async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "gross_motion", "rate": None}))
+        await advance(hass, freezer, 2)
+    assert state_of(hass, entry, "sensor", "state") == "awake"
+    assert entry.runtime_data.coordinator.monitor.signals.motion.active is True
+
+    # Returning to periodic clears motion.
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0}))
+    await advance(hass, freezer, 2)
+    assert entry.runtime_data.coordinator.monitor.signals.motion.active is False

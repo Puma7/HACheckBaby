@@ -529,6 +529,50 @@ void test_pending_empty_bed_suppresses_no_motion_and_clears_breathing_evidence()
   }
 }
 
+void test_raw_fallback_requires_new_breathing_after_gross_motion() {
+  Mr60bha2Processor proc;
+  // Pre-movement breathing at 1.9 s establishes PERIODIC.
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 1.9);
+  feed_frame(proc, breath_frame(32.0f), 1.9);
+  auto out = proc.evaluate(1.9);
+  CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+  // Doppler movement at 2.0 s clears breathing evidence and cached raw rate.
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 3, 1}}), 2.0);
+  out = proc.evaluate(2.5);
+  CHECK(out.status == VitalStatus::GROSS_MOTION);
+
+  // Even a lingering raw rate arriving during the 4 s motion hold (t=3.0 s) must NOT re-arm breathing.
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 3.0);
+  feed_frame(proc, breath_frame(32.0f), 3.0);
+
+  // After the 4 s hold expires (t=7..17 s) with no post-motion breathing frames, status must stay UNUSABLE.
+  for (int s = 7; s <= 17; ++s) {
+    feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), static_cast<double>(s));
+    out = proc.evaluate(static_cast<double>(s));
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
+
+  // Fresh zero-rate frames from 18 s onward must NEVER report NO_MOTION without new post-motion breathing.
+  for (int s = 18; s <= 36; ++s) {
+    feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), static_cast<double>(s));
+    feed_frame(proc, breath_frame(0.0f), static_cast<double>(s));
+    out = proc.evaluate(static_cast<double>(s));
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
+
+  // Once a genuinely new post-motion breathing frame arrives, PERIODIC and later NO_MOTION work again.
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 38.0);
+  feed_frame(proc, breath_frame(34.0f), 38.0);
+  out = proc.evaluate(38.5);
+  CHECK(out.status == VitalStatus::PERIODIC);
+
+  feed_frame(proc, targets_frame({{0.0f, 0.60f, 0, 1}}), 40.0);
+  feed_frame(proc, breath_frame(0.0f), 40.0);
+  out = proc.evaluate(40.5);
+  CHECK(out.status == VitalStatus::NO_MOTION);
+}
+
 }  // namespace
 
 int main() {
@@ -544,6 +588,7 @@ int main() {
   test_stale_occupancy_invalidates_presence();
   test_missing_breathing_frames_report_unusable();
   test_pending_empty_bed_suppresses_no_motion_and_clears_breathing_evidence();
+  test_raw_fallback_requires_new_breathing_after_gross_motion();
 
   if (g_failures == 0) {
     std::printf("ALL MR60BHA2 DSP TESTS PASSED\n");

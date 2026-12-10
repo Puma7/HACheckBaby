@@ -364,6 +364,10 @@ class Monitor:
             self._last_ai = now
         return reason
 
+    def discard_ai_request(self) -> None:
+        """Drop a pending assessment request without resetting the routine interval."""
+        self._ai_request = None
+
     def apply_assessment(self, assessment: Assessment, now: float, profile: AgeProfile, reason: str) -> None:
         """Take in a validated AI answer. It can only touch the AI alert kinds."""
         previous = self.assessment

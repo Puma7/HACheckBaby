@@ -85,26 +85,55 @@ def needs_recheck(desired: list[Desired]) -> bool:
     )
 
 
+# Hard emergency ceiling for automatic priority checks (no_breathing / recheck),
+# independent of the routine hourly budget, plus per-reason cooldown against flapping inputs.
+PRIORITY_PER_HOUR = 4
+PRIORITY_GAP_S = 120.0
+
+
 class Budget:
     """Caps the number of AI calls per hour."""
 
-    def __init__(self, per_hour: int = 30) -> None:
-        """Allow up to `per_hour` calls in any sliding hour."""
+    def __init__(
+        self,
+        per_hour: int = 30,
+        *,
+        priority_per_hour: int = PRIORITY_PER_HOUR,
+        priority_gap_s: float = PRIORITY_GAP_S,
+    ) -> None:
+        """Allow up to `per_hour` regular calls and `priority_per_hour` priority calls per sliding hour."""
         self.per_hour = per_hour
+        self.priority_per_hour = priority_per_hour
+        self.priority_gap_s = priority_gap_s
         self._calls: deque[float] = deque()
+        self._priority_calls: deque[float] = deque()
+        self._last_priority: dict[str, float] = {}
 
     def _trim(self, now: float) -> None:
         while self._calls and now - self._calls[0] >= 3600.0:
             self._calls.popleft()
+        while self._priority_calls and now - self._priority_calls[0] >= 3600.0:
+            self._priority_calls.popleft()
 
     def allow(self, now: float) -> bool:
         """True if another call fits into the budget."""
         self._trim(now)
         return len(self._calls) < self.per_hour
 
-    def record(self, now: float) -> None:
-        """Count a call."""
+    def allow_priority(self, now: float, reason: str) -> bool:
+        """True if a priority check fits within its hard hourly cap and per-reason cooldown."""
+        self._trim(now)
+        if len(self._priority_calls) >= self.priority_per_hour:
+            return False
+        last = self._last_priority.get(reason)
+        return last is None or now - last >= self.priority_gap_s
+
+    def record(self, now: float, *, priority_reason: str | None = None) -> None:
+        """Count a call, and record priority usage when `priority_reason` is given."""
         self._calls.append(now)
+        if priority_reason is not None:
+            self._priority_calls.append(now)
+            self._last_priority[priority_reason] = now
 
     def used(self, now: float) -> int:
         """Calls in the last hour."""

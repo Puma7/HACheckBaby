@@ -224,6 +224,29 @@ def test_budget_is_a_sliding_hour() -> None:
     assert budget.used(3611.0) == 0
 
 
+def test_budget_caps_and_deduplicates_priority_calls() -> None:
+    budget = Budget(per_hour=1, priority_per_hour=2, priority_gap_s=120.0)
+    budget.record(0.0)
+    assert not budget.allow(10.0)
+
+    # First priority no_breathing call is allowed despite exhausted routine budget.
+    assert budget.allow_priority(10.0, "no_breathing")
+    budget.record(10.0, priority_reason="no_breathing")
+
+    # Flapping no_breathing within priority_gap_s is deduplicated, while a confirming recheck is still allowed.
+    assert not budget.allow_priority(30.0, "no_breathing")
+    assert budget.allow_priority(25.0, "recheck")
+    budget.record(25.0, priority_reason="recheck")
+
+    # Once priority_per_hour is reached, all priority calls are hard-capped for the sliding hour.
+    assert not budget.allow_priority(200.0, "no_breathing")
+    assert not budget.allow_priority(200.0, "recheck")
+
+    # After 3600 s the oldest priority call expires and priority capacity re-opens.
+    assert budget.allow_priority(3610.0, "no_breathing")
+    assert budget.used(3610.0) == 1
+
+
 # -- signals ---------------------------------------------------------------
 
 
