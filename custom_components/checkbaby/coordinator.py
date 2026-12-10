@@ -69,7 +69,7 @@ from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
 from .notifier import Notifier
 from .profiles import AgeProfile, age_in_days, profile_for
-from .radar import LEAVE_S, BedWindow, breathing_rate, in_window
+from .radar import LEAVE_S, LOW_RATE_GRACE_S, BedWindow, breathing_rate, in_window, is_low
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
 from .settings import Settings
@@ -132,6 +132,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         # The end of the sleep whose wake window was already noted.
         self._subscribe_generation = 0
         self._in_bed_since: datetime | None = None
+        # Since when the radar shows a rate too slow to be breathing (its 1.0).
+        self._low_rate_since: float | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
         self._source_unsubs: list[CALLBACK_TYPE] = []
@@ -314,6 +316,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._bed_window = (
             BedWindow(place.bed_distance_min_cm, place.bed_distance_max_cm) if place.distance_entity else None
         )
+        # A low rate of the radar of another place says nothing about this one.
+        self._low_rate_since = None
         if not place.frigate_camera:
             if place.level_entity:
                 watchdog.expect(SOURCE_AUDIO, core=True)
@@ -527,16 +531,24 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         # A radar keeps showing its last heart rate once the person is out of range.
         self.heart_rate = self._number(place.heart_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
         if place.breath_rate_entity:
+            raw = self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE)
             rate = breathing_rate(
-                self._number(place.breath_rate_entity, max_age_s=_VITAL_SENSOR_MAX_AGE),
+                raw,
                 someone_in_bed=someone_in_bed and self._reported_since(place.breath_rate_entity, self._in_bed_since),
+                low_is_no_breathing=self.settings.radar_low_rate,
             )
             signals.set_vital(
                 VITAL_RADAR, valid=rate is not None, breathing=bool(rate), moving=False, rate=rate, now=now
             )
+            if not is_low(raw):
+                self._low_rate_since = None
+            elif self._low_rate_since is None:
+                self._low_rate_since = now
+            # The MR60BHA2 dips to 1.0 for some seconds while someone breathes: no reading, but no fault either.
+            dip = self._low_rate_since is not None and now - self._low_rate_since < LOW_RATE_GRACE_S
             # A radar that sees nobody is expected while another source says the bed is empty.
             # The reading stays unknown all the same; only the problem is not raised.
-            self._health(SOURCE_VITAL_SENSOR, rate is not None or signals.presence is False, now)
+            self._health(SOURCE_VITAL_SENSOR, rate is not None or dip or signals.presence is False, now)
         if place.camera_entity:
             camera = self.hass.states.get(place.camera_entity)
             self._health(SOURCE_CAMERA, camera is not None and camera.state != STATE_UNAVAILABLE, now)

@@ -443,6 +443,127 @@ async def test_no_breathing_survives_bad_target_and_failing_action(
     assert len(clears(calls["push"])) == 1
 
 
+async def test_no_breathing_low_rate_counts_when_switched_on(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Switched on, the kit's 1.0 for the set time is no breathing; a shorter dip is not, and 1.0 ends nothing."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "20")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "low_rate_counts": True, "silence_time": 30})
+    await breathe(hass, freezer, 30, rate="20")
+
+    # A dip of some seconds while breathing.
+    await breathe(hass, freezer, 14, rate="1.0")
+    await breathe(hass, freezer, 10, rate="21")
+    assert alarms(calls["push"]) == []
+
+    await breathe(hass, freezer, 28, rate="1.0")
+    assert alarms(calls["push"]) == []
+    await breathe(hass, freezer, 4, rate="1.0")
+    assert len(alarms(calls["push"])) == 1
+
+    # The 1.0 that keeps coming is no breathing: the alarm goes on.
+    await breathe(hass, freezer, 30, rate="1.0")
+    assert len(alarms(calls["push"])) == 2
+    assert clears(calls["push"]) == []
+
+    await breathe(hass, freezer, 2, rate="22")
+    assert len(clears(calls["push"])) == 1
+    assert "wieder eine Atemrate" in calls["push"][-1].data["message"]
+
+
+async def test_no_breathing_low_rate_before_zero_is_not_breathing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Switched on, a 0 after 1.0 is not silence after breathing, and does not start a second alarm."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "unknown")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "low_rate_counts": True, "silence_time": 30})
+    await breathe(hass, freezer, 10, rate="1.0")
+    await breathe(hass, freezer, 40, rate="0")
+    assert alarms(calls["push"]) == []
+
+    await breathe(hass, freezer, 20, rate="20")
+    await breathe(hass, freezer, 32, rate="1.0")
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 34, rate="0")
+    # The repetition of the one alarm, not a second alarm.
+    assert len(alarms(calls["push"])) == 2
+    await breathe(hass, freezer, 2, rate="22")
+    assert len(clears(calls["push"])) == 1
+
+
+@pytest.mark.parametrize("reported_s", [2, 20])
+async def test_no_breathing_low_rate_that_falls_silent_alarms_once(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]], reported_s: int
+) -> None:
+    """A 1.0 that stops being reported still raises exactly one alarm, early or late in the time."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "20")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "low_rate_counts": True, "silence_time": 30})
+    await breathe(hass, freezer, 30, rate="20")
+    await breathe(hass, freezer, reported_s, rate="1.0")
+    await advance(hass, freezer, 60)
+    assert len(calls["siren"]) == 1
+
+
+async def test_no_breathing_silence_from_before_monitoring_does_not_count(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Silence that began while monitoring was off raises nothing once it is switched on."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set("input_boolean.baby_monitor", "off")
+    hass.states.async_set(RATE, "20")
+    inputs = {**NO_BREATHING, "low_rate_counts": True, "silence_time": 30, "enable_entity": "input_boolean.baby_monitor"}
+    await use(hass, "radar_no_breathing.yaml", inputs)
+    await breathe(hass, freezer, 30, rate="20")
+    await breathe(hass, freezer, 4, rate="1.0")
+    hass.states.async_set("input_boolean.baby_monitor", "on")
+    # Even if 1.0 reports briefly after enabling and then goes silent (stale path), it must not alarm.
+    await breathe(hass, freezer, 2, rate="1.0")
+    await advance(hass, freezer, 40)
+    assert alarms(calls["push"]) == []
+
+    # Same on the live low-rate path: enabling during 1.0 must not alarm.
+    hass.states.async_set("input_boolean.baby_monitor", "off")
+    await breathe(hass, freezer, 20, rate="20")
+    await breathe(hass, freezer, 10, rate="1.0")
+    hass.states.async_set("input_boolean.baby_monitor", "on")
+    await breathe(hass, freezer, 40, rate="1.0")
+    assert alarms(calls["push"]) == []
+
+    # Breathing seen while on, then silence: that counts.
+    await breathe(hass, freezer, 20, rate="20")
+    await breathe(hass, freezer, 32, rate="1.0")
+    assert len(alarms(calls["push"])) == 1
+
+
+async def test_no_breathing_low_rate_ignored_when_switched_off(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
+) -> None:
+    """Off (the default), 1.0 raises no alarm by itself, yet never counts as breathing or ends an alarm."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "20")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30, rate="20")
+    await breathe(hass, freezer, 60, rate="1.0")
+    assert alarms(calls["push"]) == []
+
+    # Real breathing followed by 0 triggers the alarm; a 1.0 artefact must not clear it.
+    await breathe(hass, freezer, 20, rate="20")
+    await breathe(hass, freezer, 24, rate="0")
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 6, rate="1.0")
+    assert clears(calls["push"]) == []
+    await breathe(hass, freezer, 4, rate="22")
+    assert len(clears(calls["push"])) == 1
+
+
 async def test_no_breathing_ignores_a_zero_that_is_not_reported_again(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, calls: dict[str, list[ServiceCall]]
 ) -> None:

@@ -19,6 +19,7 @@ SWITCHES: tuple[tuple[str, str, EntityCategory | None], ...] = (
     ("privacy_mode", "privacy", None),
     ("ai_assessment_enabled", "ai_enabled", EntityCategory.CONFIG),
     ("breathing_alert", "breathing_alert", EntityCategory.CONFIG),
+    ("radar_low_rate", "radar_low_rate", EntityCategory.CONFIG),
     ("audio_relay_enabled", "vox_enabled", EntityCategory.CONFIG),
     ("awake_note", "awake_note", EntityCategory.CONFIG),
     ("tired_note", "tired_note", EntityCategory.CONFIG),
