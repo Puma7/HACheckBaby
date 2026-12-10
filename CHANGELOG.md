@@ -1,6 +1,20 @@
 # Changelog
 
-## 0.0.3 (unreleased)
+## 0.0.6
+
+- **Default branch `main` & full HACS / Home Assistant Marketplace readiness:**
+  - Switched repository default branch to `main`, set GitHub repository description & topics, added official Home Assistant integration `categories` (`health_wellbeing`, `security_safety`) to `manifest.json`, and enabled full `hacs/action` validation with zero ignores and zero warnings.
+  - Added native Home Assistant brand assets under `custom_components/checkbaby/brand/` (`icon.png`, `icon@2x.png`, `logo.png`, `logo@2x.png`, and dark-mode variants) verified live on Home Assistant 2026.12.
+- **English-first repository & overhauled READMEs:**
+  - Completely refreshed `README.md` (English primary) and `README.de.md` (German mirror) with light/dark brand logos, real screenshots from the live CheckBaby Lab, architecture diagram, one-click HACS install button, and 3D-print showcase.
+  - Added English-first docs with German translations across `lab/`, `engine/`, `esphome/`, `firmware-rs/`, `hardware/3d-prints/`, `docs/development/`, `CONTRIBUTING.md`, and GitHub issue/PR templates.
+- **3D-Printable Corner & Wall Mounting Kit (`hardware/3d-prints/`):**
+  - Added 6 parametric, support-free OpenSCAD mounting models (wall-corner bracket, crib-corner clamp + hardware-store round rod, rod-top dual head, 60 GHz RF-open MR60BHA2 cradle for bare PCB / Seeed case, universal camera mount for UniFi G3/G4/G6 Instant / Tapo C110/C120 / Reolink E1/E1 Pro / `1/4"-20`, external cable clips), watertight 2-manifold STL verification (`build_stls.sh --check`), and 0–60° CSG collision checks.
+- **MR60BHA2 Protocol Hardening, Corner Mounting (`bed_yaw_deg`) & Parallel Rust DSP (`firmware-rs/`):**
+  - Added rotatable 2D crib zone (`bed_yaw_deg`), `0x0A16` m/cm + 4-byte legacy normalization, `0x0A17` fallback, `(0,0)` slot filter, `0xFFFF` firmware version + `Phase Frame Rate` / `UART Checksum Errors` diagnostic entities, and a `#![no_std]` Rust DSP crate (`mr60bha2-dsp`) + FFI + `mr60bha2-cli` with 0-diff C++/Rust conformance across 31 checkpoints.
+- **Lab reliability fix (`lab/check_lab.py`):** fixed a 2-second monitor-tick race in `vital_engine()` so all 96/96 real-time Lab checks pass reliably in CI.
+
+## 0.0.3 – 0.0.5
 
 - Notification hardening & privacy options (under **Configure → Who is told**):
   - New toggle **Attach camera picture to notifications** (default on): lets you omit camera snapshots from push notifications and lock screens while keeping the camera entity for live view and AI assessment.

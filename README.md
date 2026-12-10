@@ -139,8 +139,11 @@ Read this before installing. CheckBaby is under active pre-v1.0 development:
 
 ## Installation
 
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Puma7&repository=HACheckBaby&category=integration)
+
 1. **Add to HACS / Home Assistant Marketplace:**
-   - **HACS:** HACS → Integrations → `⋮` → **Custom repositories** → add `https://github.com/Puma7/HACheckBaby` (category: **Integration**) → **Download** → restart Home Assistant.
+   - **One-click HACS:** Click the button above → **Download** → restart Home Assistant.
+   - **Manual HACS:** HACS → Integrations → `⋮` → **Custom repositories** → add `https://github.com/Puma7/HACheckBaby` (category: **Integration**) → **Download** → restart Home Assistant.
    - **HA 2026.11+ Marketplace:** **Settings → Marketplace → Add from link** → paste `https://github.com/Puma7/HACheckBaby`.
 2. **Configure CheckBaby:** Go to **Settings → Devices & services → Add integration → CheckBaby** and complete the 5 short steps (child, sleep place, who is told, optional AI assessment, intended-use notice).
 3. **Test Before First Night:** Put your phone on silent / Do Not Disturb, press **Test alert** on the Baby device page, verify the alert sounds and inspect the delivery report in Home Assistant's notifications. Turn **Monitoring** on when your child sleeps.
