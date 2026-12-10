@@ -34,6 +34,7 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   void set_bed_x_max_cm(float v) { this->processor_.config().bed_x_max_cm = v; }
   void set_bed_y_min_cm(float v) { this->processor_.config().bed_y_min_cm = v; }
   void set_bed_y_max_cm(float v) { this->processor_.config().bed_y_max_cm = v; }
+  void set_bed_yaw_deg(float v) { this->processor_.set_bed_yaw_deg(v); }
   void set_bed_distance_min_cm(float v) { this->processor_.config().bed_distance_min_cm = v; }
   void set_bed_distance_max_cm(float v) { this->processor_.config().bed_distance_max_cm = v; }
   void set_enter_delay_s(float v) { this->processor_.config().enter_delay_s = v; }

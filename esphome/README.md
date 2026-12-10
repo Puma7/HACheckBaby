@@ -16,7 +16,7 @@ Seeed's stock ESPHome component (`seeed_mr60bha2`) has four limitations that hur
 - Parses raw **`0x0A13` phase frames** (`total_phase`, `breath_phase`, `heart_phase`, ~144° per mm of chest movement at 60 GHz) using an ESP32-C6-optimized single-pass Goertzel spectral scan (dual-channel `total_phase` + `breath_phase`) in two live-switchable bands:
   - **`Infant (20-90/min)`**: breathing 20–90/min, heart 90–200 bpm.
   - **`Adult (Desk Test)`**: breathing 9–36/min, heart 48–120 bpm — so you can validate breath-hold, leave-zone and rate tracking on yourself right on your desk.
-- Uses **`0x0A04` 2D crib coordinates `(x, y)`** (filtering empty `(0, 0)` target slots, with automatic `0x0A16` distance-window fallback supporting both meters and cm as well as legacy 4-byte float payloads, plus `0x0A17` fallback) and asymmetric debounce (**10 s** enter / **60 s** leave), ignoring parents standing outside the crib zone.
+- Uses **`0x0A04` 2D crib coordinates `(x, y)`** with an optional **rotatable crib zone (`bed_yaw_deg`)** for corner mounting (filtering empty `(0, 0)` target slots, with automatic `0x0A16` distance-window fallback supporting both meters and cm as well as legacy 4-byte float payloads, plus `0x0A17` fallback) and asymmetric debounce (**10 s** enter / **60 s** leave), ignoring parents standing or sleeping right outside the crib rail.
 - Detects **gross body movement** via phase velocity and Doppler (`dop_index`) so rolling or lifting the baby never triggers a false no-breathing alert.
 - Publishes every **2 s** without deduplication, uses a wrap-safe 64-bit monotonic clock, drains large `0x0A08` point-cloud frames cleanly (up to 256-byte payloads), and clears rates to `unknown` (`NAN`) as soon as the bed is empty or the radar is unusable.
 - Automatically turns **off** the bright onboard WS2812 RGB LED on boot for nursery use, and includes `captive_portal:` plus `Restart` / `Safe Mode` buttons for recovery.
@@ -40,12 +40,26 @@ Seeed's stock ESPHome component (`seeed_mr60bha2`) has four limitations that hur
    - **Move / lean forward quickly:** `Vital Status` switches briefly to `gross_motion` and `Motion` turns `On`.
    - **Walk away from your desk:** after `Leave Bed Delay`, `In Bed` turns `Off`, `Vital Status` switches to `bed_empty`, and both `Breathing Rate` and `Heart Rate` immediately become `unknown` (never frozen).
 
-## Mounting in the Nursery
+## Mounting in the Nursery (Centered or Corner Mount)
 
-- Mount **0.6–1.0 m** above the mattress at roughly **45°** aimed at the baby's torso, with no metal or thick wood blocking the line of sight.
-- **Cable safety:** keep the USB power cable and mount completely out of reach (at least **1 m** away from the crib bars / routed securely behind furniture).
+- **Height & downward tilt matter:** Mount **50–80 cm** above the mattress, tilted **35–45° downward** toward the baby's torso center (3D slant distance ~0.7–1.1 m, cleanly inside the MR60BHA2's 0.4–1.5 m sweet spot), with no metal or thick wood blocking the line of sight. Do **not** lay the radar flat at mattress level: shallow grazing angles lose the vertical chest-movement component (`sin(α)`) and get blocked by blankets or slats.
+- **Corner mounting works well:** A 90° crib corner fits well inside the radar's wide beam when aimed diagonally (~30–35° yaw) toward the mattress center. Set **`Bed Zone Yaw`** (live in Home Assistant or `bed_yaw_deg:` in YAML) so the 2D zone stays aligned with the crib rails instead of bleeding into an adjacent parents' bed (crucial for co-sleepers / *Beistellbett*).
+- **Reach & cable safety (important!):** Babies start grabbing rail-mounted objects around 5–6 months. Never clamp a loose USB-powered enclosure directly onto the low crib rail within reach. Mount rigidly on the wall or a high canopy arm above the corner and route the USB power cable strictly behind furniture (≥ 1 m out of reach of the crib bars).
 - Switch **Detection Profile** back to **`Infant (20-90/min)`** and **Leave Bed Delay** back to **`60 s`**.
-- Measure your crib bounds using the **Distance** sensor and adjust **Bed Zone X Min/Max** and **Bed Zone Y Min/Max** so a parent standing beside the crib sits outside the zone.
+
+### Starting Zone Presets (at ~60 cm elevation above mattress)
+
+Because the radar measures 3D slant distance along its tilted beam, `X Max` / `Y Max` include ~10–15 cm of projection margin while the `X = 0` boundary stays razor-sharp along the crib rail:
+
+| Mounting position & crib size | `Bed Zone Yaw` | `X Min .. X Max` (cm) | `Y Min .. Y Max` (cm) | Notes |
+|---|---|---|---|---|
+| Centered on head/foot rail (`60×120` / `70×140 cm`) | `0°` | `-45 .. +45` | `25 .. 120` (`140`) | Classic centered mount |
+| **Left corner**, aimed right (`60×120 cm` crib) | `+35°` | `0 .. +75` | `20 .. 135` | `X = 0` separates left rail / adjacent bed |
+| **Right corner**, aimed left (`60×120 cm` crib) | `-35°` | `-75 .. 0` | `20 .. 135` | Mirror of left corner |
+| **Left corner**, aimed right (`70×140 cm` crib) | `+35°` | `0 .. +85` | `20 .. 155` | Larger crib / toddler bed |
+| **Co-sleeper (*Beistellbett*, `50×90 cm`)**, left corner | `+30°` | `0 .. +65` | `15 .. 105` | Excludes parent sleeping past open side |
+
+**10-second verification:** Stand right outside the crib rail (or lie in the parents' bed) and verify `In Bed` stays `Off`; hold your hand over the crib center and verify `In Bed` turns `On`. If left and right are inverted by your bracket orientation, simply flip the sign of **`Bed Zone Yaw`** and mirror **`X Min` / `X Max`**.
 
 ## Pairing with CheckBaby
 

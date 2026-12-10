@@ -745,6 +745,78 @@ void test_false_positive_header_recovers_embedded_and_trailing_frames_and_edge_g
   }
 }
 
+void test_corner_mount_rotated_crib_zone() {
+  // 1) Left-corner mount (+35 deg clockwise into a 60x120 cm crib at 60 cm elevation):
+  //    Crib zone X=[0, 75] cm, Y=[20, 135] cm.
+  {
+    Mr60bha2Processor proc;
+    proc.config().leave_delay_s = 10.0f;
+    proc.set_bed_zone(0.0f, 75.0f, 20.0f, 135.0f);
+    proc.set_bed_yaw_deg(35.0f);
+
+    // Parent 15 cm outside the left crib rail at crib (-15, 60) -> sensor (-0.467, +0.406) m.
+    // Baby straight ahead along sensor boresight at sensor (0.00, 0.90) m -> crib (+51.6, +73.7) cm.
+    feed_frame(proc, targets_frame({{-0.467f, 0.406f, 0, 1}, {0.00f, 0.90f, 0, 2}}), 1.0);
+    feed_frame(proc, breath_frame(38.0f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.target_count == 2);
+    CHECK(out.targets_in_bed == 1);
+    CHECK(out.in_bed_valid && out.in_bed);
+    CHECK(out.status == VitalStatus::PERIODIC);
+    CHECK(std::fabs(out.distance_cm - 90.0f) < 1.0f);
+
+    // Only parent remains beside the crib -> targets_in_bed == 0 -> pending UNUSABLE -> BED_EMPTY.
+    feed_frame(proc, targets_frame({{-0.467f, 0.406f, 0, 1}}), 3.0);
+    feed_frame(proc, breath_frame(16.0f), 3.0);
+    out = proc.evaluate(3.5);
+    CHECK(out.target_count == 1);
+    CHECK(out.targets_in_bed == 0);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+
+    feed_frame(proc, targets_frame({{-0.467f, 0.406f, 0, 1}}), 14.0);
+    out = proc.evaluate(14.5);
+    CHECK(out.in_bed_valid && !out.in_bed);
+    CHECK(out.status == VitalStatus::BED_EMPTY);
+
+    // 0x0A17 fallback respects rotated crib zone: far crib corner (5, 115) cm -> sensor (-0.619, 0.971) m.
+    std::vector<uint8_t> alt_baby;
+    append_f32_le(alt_baby, -0.619f);
+    append_f32_le(alt_baby, 0.971f);
+    feed_frame(proc, targets_frame({}), 15.0);
+    feed_frame(proc, make_frame(FRAME_ALT_POSITION, alt_baby), 15.0);
+    feed_frame(proc, breath_frame(36.0f), 15.0);
+    proc.evaluate(15.5);
+    feed_frame(proc, targets_frame({}), 26.0);
+    feed_frame(proc, make_frame(FRAME_ALT_POSITION, alt_baby), 26.0);
+    feed_frame(proc, breath_frame(36.0f), 26.0);
+    out = proc.evaluate(26.5);
+    CHECK(out.in_bed_valid && out.in_bed);
+    CHECK(out.status == VitalStatus::PERIODIC);
+  }
+
+  // 2) Symmetric right-corner mount (-35 deg counter-clockwise into crib, X=[-75, 0], Y=[20, 135]).
+  {
+    Mr60bha2Processor proc;
+    proc.set_bed_zone(-75.0f, 0.0f, 20.0f, 135.0f);
+    proc.set_bed_yaw_deg(-35.0f);
+
+    // Parent at crib (+15, 60) -> sensor (+0.467, +0.406) m -> rejected.
+    // Baby on boresight at sensor (0.00, 0.90) m -> crib (-51.6, +73.7) cm -> accepted.
+    feed_frame(proc, targets_frame({{0.467f, 0.406f, 0, 1}, {0.00f, 0.90f, 0, 2}}), 1.0);
+    feed_frame(proc, breath_frame(36.0f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.target_count == 2);
+    CHECK(out.targets_in_bed == 1);
+    CHECK(out.in_bed_valid && out.in_bed);
+
+    // Non-finite yaw must fail closed (targets_in_bed == 0).
+    proc.set_bed_yaw_deg(NAN);
+    feed_frame(proc, targets_frame({{0.00f, 0.90f, 0, 2}}), 2.0);
+    out = proc.evaluate(2.5);
+    CHECK(out.targets_in_bed == 0);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -763,6 +835,7 @@ int main() {
   test_raw_fallback_requires_new_breathing_after_gross_motion();
   test_distance_meters_legacy_4byte_alt_position_and_diagnostics();
   test_false_positive_header_recovers_embedded_and_trailing_frames_and_edge_guards();
+  test_corner_mount_rotated_crib_zone();
 
   if (g_failures == 0) {
     std::printf("ALL MR60BHA2 DSP TESTS PASSED\n");

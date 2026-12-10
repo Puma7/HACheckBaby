@@ -33,6 +33,7 @@ typedef struct CheckBabyMr60bha2Config {
   float bed_x_max_cm;
   float bed_y_min_cm;
   float bed_y_max_cm;
+  float bed_yaw_deg;
   float bed_distance_min_cm;
   float bed_distance_max_cm;
   float enter_delay_s;

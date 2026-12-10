@@ -261,4 +261,75 @@ mod tests {
         }
         assert_eq!(seen, std::vec![FRAME_FIRMWARE, FRAME_BREATH_RATE]);
     }
+
+    #[test]
+    fn corner_mount_rotated_crib_zone_rejects_parent_on_both_sides() {
+        // Left-corner mount (+35 deg): X=[0, 75], Y=[20, 135].
+        let mut proc = Mr60bha2Processor::default();
+        proc.config_mut().leave_delay_s = 10.0;
+        proc.set_bed_zone(0.0, 75.0, 20.0, 135.0);
+        proc.set_bed_yaw_deg(35.0);
+
+        feed_frame(
+            &mut proc,
+            &targets_frame(&[(-0.467, 0.406, 0, 1), (0.00, 0.90, 0, 2)], FRAME_TARGET_INFO),
+            1.0,
+        );
+        feed_frame(&mut proc, &breath_frame(38.0), 1.0);
+        let out = proc.evaluate(1.5);
+        assert_eq!(out.target_count, 2);
+        assert_eq!(out.targets_in_bed, 1);
+        assert!(out.in_bed_valid && out.in_bed);
+        assert_eq!(out.status, VitalStatus::Periodic);
+
+        // Parent alone outside left crib rail -> targets_in_bed = 0 -> Unusable then BedEmpty.
+        feed_frame(
+            &mut proc,
+            &targets_frame(&[(-0.467, 0.406, 0, 1)], FRAME_TARGET_INFO),
+            3.0,
+        );
+        assert_eq!(proc.evaluate(3.5).status, VitalStatus::Unusable);
+        feed_frame(
+            &mut proc,
+            &targets_frame(&[(-0.467, 0.406, 0, 1)], FRAME_TARGET_INFO),
+            14.0,
+        );
+        assert_eq!(proc.evaluate(14.5).status, VitalStatus::BedEmpty);
+
+        // Symmetric right-corner mount (-35 deg): X=[-75, 0], Y=[20, 135].
+        let mut proc_r = Mr60bha2Processor::default();
+        proc_r.set_bed_zone(-75.0, 0.0, 20.0, 135.0);
+        proc_r.set_bed_yaw_deg(-35.0);
+        feed_frame(
+            &mut proc_r,
+            &targets_frame(&[(0.467, 0.406, 0, 1), (0.00, 0.90, 0, 2)], FRAME_TARGET_INFO),
+            1.0,
+        );
+        feed_frame(&mut proc_r, &breath_frame(36.0), 1.0);
+        let out_r = proc_r.evaluate(1.5);
+        assert_eq!(out_r.target_count, 2);
+        assert_eq!(out_r.targets_in_bed, 1);
+        assert!(out_r.in_bed_valid && out_r.in_bed);
+
+        // Non-finite yaw fails closed.
+        proc_r.set_bed_yaw_deg(f32::NAN);
+        feed_frame(&mut proc_r, &targets_frame(&[(0.00, 0.90, 0, 2)], FRAME_TARGET_INFO), 2.0);
+        assert_eq!(proc_r.evaluate(2.5).targets_in_bed, 0);
+    }
+
+    #[cfg(feature = "ffi")]
+    #[test]
+    fn ffi_config_validates_bed_yaw_deg_bounds() {
+        let mut raw = ffi::FfiConfig::from(Config::default());
+        raw.bed_yaw_deg = 90.0;
+        assert!(Config::try_from(raw).is_ok());
+        raw.bed_yaw_deg = -90.0;
+        assert!(Config::try_from(raw).is_ok());
+        raw.bed_yaw_deg = 90.5;
+        assert!(Config::try_from(raw).is_err());
+        raw.bed_yaw_deg = -90.5;
+        assert!(Config::try_from(raw).is_err());
+        raw.bed_yaw_deg = f32::NAN;
+        assert!(Config::try_from(raw).is_err());
+    }
 }

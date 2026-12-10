@@ -119,6 +119,14 @@ int main(int argc, char **argv) {
       float v = 10.0f;
       iss >> v;
       proc.config().enter_delay_s = v;
+    } else if (cmd == "BED_ZONE") {
+      float x0 = -45.0f, x1 = 45.0f, y0 = 25.0f, y1 = 120.0f;
+      iss >> x0 >> x1 >> y0 >> y1;
+      proc.set_bed_zone(x0, x1, y0, y1);
+    } else if (cmd == "BED_YAW") {
+      float deg = 0.0f;
+      iss >> deg;
+      proc.set_bed_yaw_deg(deg);
     } else if (cmd == "RAW_HEX") {
       double t_s = 0.0;
       std::string hex;

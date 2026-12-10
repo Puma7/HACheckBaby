@@ -79,6 +79,12 @@ int main() {
     std::free(mem);
     return 11;
   }
+  CheckBabyMr60bha2Config bad_yaw = cfg;
+  bad_yaw.bed_yaw_deg = 120.0f;
+  if (checkbaby_mr60bha2_init(proc, &bad_yaw)) {
+    std::free(mem);
+    return 17;
+  }
   auto *misaligned = reinterpret_cast<CheckBabyMr60bha2Processor *>(static_cast<uint8_t *>(mem) + 1);
   if (proc_align > 1 && checkbaby_mr60bha2_init(misaligned, &cfg)) {
     std::free(mem);
@@ -94,11 +100,13 @@ int main() {
     return 13;
   }
   cfg.profile = CHECKBABY_PROFILE_ADULT;
+  cfg.bed_yaw_deg = 35.0f;
   if (!checkbaby_mr60bha2_set_config(proc, &cfg)) {
     std::free(mem);
     return 14;
   }
   cfg.profile = CHECKBABY_PROFILE_INFANT;
+  cfg.bed_yaw_deg = 0.0f;
   if (!checkbaby_mr60bha2_set_config(proc, &cfg)) {
     std::free(mem);
     return 15;

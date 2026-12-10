@@ -22,10 +22,23 @@ Dieser Workspace ist die **parallele Rust-Implementierung** des Seeed-Studio-MR6
 
 ## Gemessener ESP32-C6-Footprint (`riscv32imac-unknown-none-elf`, `--release`)
 
-Gemessen per `rustc`-Release-Build (`--target riscv32imac-unknown-none-elf`) und `readelf -S`:
+Gemessen per `rustc`-Release-Build (`--target riscv32imac-unknown-none-elf`, `lto=false`-ELF-Objekt) und `readelf -SW`:
 
-- **Code + Konstanten (`.text` + `.rodata`, ohne `libm`):** `11.972 B` + `551 B` = **`12,2 KiB`** (`.data = 0 B`, `.bss = 0 B`).
-- **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`6.960 B`** (Alignment 8) gegenüber **`7.032 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`) — ohne dynamische Heap-Allokation.
+- **Code + Konstanten (`.text` + `.rodata`, ohne `libm`):** `12.304 B` + `551 B` = **`12,6 KiB`** (`.data = 0 B`, `.bss = 0 B`).
+- **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`6.960 B`** (Alignment 8) gegenüber **`7.040 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`) — ohne dynamische Heap-Allokation.
+
+## Gemessener 24-Stunden-Benchmark: C++ vs. Rust (simulierte Säuglingsnacht)
+
+Um objektiv zu messen, ob Rust für diese Last schneller als C++ ist, liefen beide Engines über exakt denselben synthetischen **24-Stunden-Säuglings-UART-Strom** (`23.155.200` UART-Bytes mit ~10 Hz `0x0A13` + 2 Hz `0x0A04` sowie `43.200` komplette zweikanalige Goertzel-`evaluate()`-Ticks, je 3 Durchläufe, identische Ausgabe `avg_breath=36.00/min`, `avg_heart=126.00 bpm` auf x86-64 Linux):
+
+| Build | 24 h `feed()` (`23,16 MB`) | Pro Byte | 24 h `evaluate()` (`43.200` Ticks) | Pro 2-s-Tick |
+|---|---:|---:|---:|---:|
+| C++ `g++ -O2` | `173,1 ms` | `7,48 ns/B` | `6.896 ms` | `159,6 µs` |
+| C++ `g++ -O3` | `122,8 ms` | `5,30 ns/B` | `6.858 ms` | `158,8 µs` |
+| C++ `clang++ -O3` | `170,2 ms` | `7,35 ns/B` | `6.265 ms` | `145,0 µs` |
+| Rust `rustc --release` (LTO, `no_std` `libm`) | `163,8 ms` | `7,07 ns/B` | `7.855 ms` | `181,8 µs` |
+
+**Ehrliches Fazit:** Rust ist hier **nicht** nennenswert schneller als C++ (beide liegen innerhalb von ~10–15 % und belegen auf einem ESP32-C6 deutlich **< 0,1 % der CPU-Zeit** über 24 Stunden; auf x86-64 nutzt glibc SIMD-`cosf`/`sinf`, während auf dem ESP32-C6 ohne Hardware-FPU beide reine Software-Arithmetik rechnen). Der echte Nutzen von Rust liegt in **Speichersicherheit (`#![deny(unsafe_code)]`), 0-Diff-Gegenprüfung und Host-Replay-Tooling** — nicht im Durchsatz.
 
 ## Tests, Cross-Compile & Konformitäts-Diff ausführen
 
@@ -65,10 +78,11 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 
 ## Echten MR60BHA2-UART-Mitschnitt auswerten
 
-Rohe Binärdaten, reines Hex (auch mit Leerzeichen pro Byte) oder zeitgestempelte Hex-Zeilen (`<Sekunden> <Hex>`) vom MR60BHA2-UART (`115200 8N1`) lassen sich direkt am Rechner auf Radar-Firmware (`0xFFFF`), `0x0A13`-Phasenrate (`phase_hz`), Frame-Verteilung, Prüfsummenfehler und Vitalstatus-Übergänge untersuchen:
+Rohe Binärdaten, reines Hex (auch mit Leerzeichen pro Byte) oder zeitgestempelte Hex-Zeilen (`<Sekunden> <Hex>`) vom MR60BHA2-UART (`115200 8N1`) lassen sich direkt am Rechner auf Radar-Firmware (`0xFFFF`), `0x0A13`-Phasenrate (`phase_hz`), Frame-Verteilung, Prüfsummenfehler und Vitalstatus-Übergänge untersuchen (inkl. optionaler Eckmontage-Parameter `--bed-yaw` und `--bed-zone`):
 
 ```bash
 cargo run --manifest-path firmware-rs/Cargo.toml -p mr60bha2-cli -- \
-  replay capture.hex --profile adult --format auto --eval-s 2.0
+  replay capture.hex --profile adult --format auto --eval-s 2.0 \
+  --bed-yaw 35 --bed-zone 0,75,20,135
 ```
 

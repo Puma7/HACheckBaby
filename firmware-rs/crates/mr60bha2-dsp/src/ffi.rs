@@ -26,6 +26,7 @@ pub struct FfiConfig {
     pub bed_x_max_cm: f32,
     pub bed_y_min_cm: f32,
     pub bed_y_max_cm: f32,
+    pub bed_yaw_deg: f32,
     pub bed_distance_min_cm: f32,
     pub bed_distance_max_cm: f32,
     pub enter_delay_s: f32,
@@ -79,6 +80,7 @@ impl From<Config> for FfiConfig {
             bed_x_max_cm: c.bed_x_max_cm,
             bed_y_min_cm: c.bed_y_min_cm,
             bed_y_max_cm: c.bed_y_max_cm,
+            bed_yaw_deg: c.bed_yaw_deg,
             bed_distance_min_cm: c.bed_distance_min_cm,
             bed_distance_max_cm: c.bed_distance_max_cm,
             enter_delay_s: c.enter_delay_s,
@@ -111,6 +113,7 @@ impl TryFrom<FfiConfig> for Config {
             c.bed_x_max_cm,
             c.bed_y_min_cm,
             c.bed_y_max_cm,
+            c.bed_yaw_deg,
             c.bed_distance_min_cm,
             c.bed_distance_max_cm,
             c.enter_delay_s,
@@ -130,6 +133,7 @@ impl TryFrom<FfiConfig> for Config {
         }
         if c.bed_x_min_cm > c.bed_x_max_cm
             || c.bed_y_min_cm > c.bed_y_max_cm
+            || !(-90.0..=90.0).contains(&c.bed_yaw_deg)
             || c.bed_distance_min_cm > c.bed_distance_max_cm
             || c.enter_delay_s < 0.0
             || c.leave_delay_s < 0.0
@@ -153,6 +157,7 @@ impl TryFrom<FfiConfig> for Config {
             bed_x_max_cm: c.bed_x_max_cm,
             bed_y_min_cm: c.bed_y_min_cm,
             bed_y_max_cm: c.bed_y_max_cm,
+            bed_yaw_deg: c.bed_yaw_deg,
             bed_distance_min_cm: c.bed_distance_min_cm,
             bed_distance_max_cm: c.bed_distance_max_cm,
             enter_delay_s: c.enter_delay_s,

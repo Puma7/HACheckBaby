@@ -13,9 +13,9 @@ void CheckBabyMR60BHA2Component::dump_config() {
   ESP_LOGCONFIG(TAG, "CheckBaby MR60BHA2 (Not a medical device):");
   ESP_LOGCONFIG(TAG, "  Profile: %s",
                 cfg.profile == checkbaby_mr60bha2_dsp::Profile::INFANT ? "infant" : "adult");
-  ESP_LOGCONFIG(TAG, "  2D Bed Zone: %s (X: %.0f..%.0f cm, Y: %.0f..%.0f cm)",
+  ESP_LOGCONFIG(TAG, "  2D Bed Zone: %s (X: %.0f..%.0f cm, Y: %.0f..%.0f cm, yaw: %.0f deg)",
                 cfg.use_2d_zone ? "enabled" : "disabled", cfg.bed_x_min_cm, cfg.bed_x_max_cm,
-                cfg.bed_y_min_cm, cfg.bed_y_max_cm);
+                cfg.bed_y_min_cm, cfg.bed_y_max_cm, cfg.bed_yaw_deg);
   ESP_LOGCONFIG(TAG, "  Distance Window: %.0f..%.0f cm (enter %.0f s, leave %.0f s)",
                 cfg.bed_distance_min_cm, cfg.bed_distance_max_cm, cfg.enter_delay_s, cfg.leave_delay_s);
   ESP_LOGCONFIG(TAG, "  Publish interval: %u ms", static_cast<unsigned>(this->publish_interval_ms_));
@@ -72,7 +72,7 @@ void CheckBabyMR60BHA2Component::loop() {
   }
   this->last_publish_ms_ = now_ms;
 
-  const auto out = this->processor_.evaluate(now_s);
+  [[maybe_unused]] const auto out = this->processor_.evaluate(now_s);
 
   // Publish every interval: Home Assistant's ESPHome integration drops identical
   // text_sensor states, so numeric sensors with force_update: true and the
