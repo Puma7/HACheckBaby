@@ -135,13 +135,13 @@ def test_live_http_call_and_save_responses(tmp_path: Path, monkeypatch: pytest.M
         data = GOOD_PRONE if "Priority check" in body["instructions"] else GOOD_SUPINE
         return FakeResp({"service_response": {"conversation_id": "c1", "data": data}})
 
-    monkeypatch.setattr(benchmark_ai.url_request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(benchmark_ai, "_open_request", fake_urlopen)
     rc = benchmark_ai.main(
         [
             "--manifest",
             str(manifest_path),
             "--ha-url",
-            "http://ha.local:8123",
+            "https://ha.local:8123",
             "--token",
             "secret-token",
             "--entity",
@@ -154,7 +154,7 @@ def test_live_http_call_and_save_responses(tmp_path: Path, monkeypatch: pytest.M
     )
     assert rc == 0
     assert len(seen_requests) == 2
-    assert seen_requests[0]["url"] == "http://ha.local:8123/api/services/ai_task/generate_data?return_response"
+    assert seen_requests[0]["url"] == "https://ha.local:8123/api/services/ai_task/generate_data?return_response"
     assert seen_requests[0]["auth"] == "Bearer secret-token"
     assert seen_requests[0]["body"]["attachments"][0]["media_content_type"] == "image/jpeg"
     assert seen_requests[1]["body"]["attachments"][0]["media_content_type"] == "image/png"
@@ -170,7 +170,7 @@ def test_http_error_is_recorded_cleanly(monkeypatch: pytest.MonkeyPatch) -> None
     def boom(req: Any, timeout: float = 25.0) -> Any:
         raise url_error.URLError("connection refused")
 
-    monkeypatch.setattr(benchmark_ai.url_request, "urlopen", boom)
+    monkeypatch.setattr(benchmark_ai, "_open_request", boom)
     data, latency_ms, err = benchmark_ai.call_ha_ai_task(
         ha_url="http://127.0.0.1:8123",
         token="tok",
@@ -182,6 +182,64 @@ def test_http_error_is_recorded_cleanly(monkeypatch: pytest.MonkeyPatch) -> None
     assert data is None
     assert latency_ms >= 0.0
     assert err is not None and "connection refused" in err
+
+
+def test_rejects_cleartext_non_loopback_and_invalid_urls(tmp_path: Path) -> None:
+    assert benchmark_ai.validate_ha_url("https://homeassistant.local:8123/") == "https://homeassistant.local:8123"
+    assert benchmark_ai.validate_ha_url("http://127.0.0.1:8123") == "http://127.0.0.1:8123"
+    assert benchmark_ai.validate_ha_url("http://localhost:8123") == "http://localhost:8123"
+    assert benchmark_ai.validate_ha_url("http://[::1]:8123") == "http://[::1]:8123"
+
+    for bad_url in (
+        "http://homeassistant.local:8123",
+        "http://192.168.1.50:8123",
+        "ftp://ha.local:8123",
+        "https://user:pass@ha.local:8123",
+        "https://ha.local:8123?foo=bar",
+    ):
+        with pytest.raises(ValueError):
+            benchmark_ai.validate_ha_url(bad_url)
+
+    manifest_path = tmp_path / "cases.json"
+    manifest_path.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        benchmark_ai.main(
+            [
+                "--manifest",
+                str(manifest_path),
+                "--ha-url",
+                "http://homeassistant.local:8123",
+                "--token",
+                "secret",
+                "--entity",
+                "ai_task.gemini",
+            ]
+        )
+    assert exc.value.code == 2
+
+
+def test_rejects_cross_origin_and_downgrade_redirects() -> None:
+    from urllib import request as url_request
+
+    handler = benchmark_ai._SameOriginRedirectHandler()
+    req = url_request.Request(
+        "https://ha.local:8123/api/services/ai_task/generate_data?return_response",
+        headers={"Authorization": "Bearer secret-token"},
+    )
+
+    # Cross-host, cross-port, and HTTPS->HTTP downgrade redirects are all refused.
+    for target in (
+        "https://evil.example/steal",
+        "https://ha.local:9999/api/services/ai_task/generate_data",
+        "http://ha.local:8123/api/services/ai_task/generate_data",
+    ):
+        with pytest.raises(url_error.HTTPError, match="Refusing cross-origin redirect"):
+            handler.redirect_request(req, None, 302, "Found", {}, target)
+
+    # Same-origin relative redirect is allowed.
+    same = handler.redirect_request(req, None, 302, "Found", {}, "/api/v2/services")
+    assert same is not None
+    assert same.full_url == "https://ha.local:8123/api/v2/services"
 
 
 def test_standalone_cli_without_homeassistant(tmp_path: Path) -> None:

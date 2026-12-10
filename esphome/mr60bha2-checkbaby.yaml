@@ -44,8 +44,8 @@ api:
 
 ota:
   - platform: esphome
-    # Optional: set `password: !secret ota_password` on older ESPHome versions,
-    # or `encryption: key: !secret api_encryption_key` on ESPHome 2026+.
+    password: !secret ota_password
+    # On ESPHome 2026.9+, you can replace `password:` with `encryption:` (reusing `api.encryption.key`).
 
 wifi:
   ssid: !secret wifi_ssid
@@ -53,6 +53,7 @@ wifi:
   reboot_timeout: 0s
   ap:
     ssid: "${friendly_name} Fallback"
+    password: !secret fallback_ap_password
 
 captive_portal:
 

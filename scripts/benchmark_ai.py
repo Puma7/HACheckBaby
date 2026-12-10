@@ -33,10 +33,11 @@ Example manifest (`cases.json`):
   }
 ]
 
-Live run (copy doll/empty-crib test photos into HA's `/media/checkbaby_bench/` first):
+Live run (copy doll/empty-crib test photos into HA's `/media/checkbaby_bench/` first;
+uses validated HTTPS for remote hosts, or `http://127.0.0.1:8123` for loopback only):
     python scripts/benchmark_ai.py \
         --manifest cases.json \
-        --ha-url http://homeassistant.local:8123 \
+        --ha-url https://homeassistant.local:8123 \
         --token "$HA_TOKEN" \
         --entity ai_task.google_ai_task \
         --entity ai_task.ollama_gemma3 \
@@ -51,15 +52,17 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 from importlib import import_module, machinery
+import ipaddress
 import json
 import mimetypes
 import os
 from pathlib import Path
+import ssl
 import sys
 import time
 import types
 from typing import TYPE_CHECKING, Any
-from urllib import error as url_error, request as url_request
+from urllib import error as url_error, parse as url_parse, request as url_request
 
 ROOT = Path(__file__).resolve().parent.parent
 CORE_PKG = "_checkbaby_core"
@@ -146,6 +149,92 @@ def infer_mime_type(media_content_id: str, explicit: str | None = None) -> str:
     return guessed or "image/jpeg"
 
 
+def _is_loopback_host(host: str) -> bool:
+    """True only for explicit loopback hostnames or IP addresses."""
+    lower = host.lower().rstrip(".")
+    if lower == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(lower).is_loopback
+    except ValueError:
+        return False
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """Return normalized (scheme, host, port) for an HTTP(S) URL, else None."""
+    parsed = url_parse.urlsplit(url)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if scheme not in ("http", "https") or not host:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if port is None:
+        port = 443 if scheme == "https" else 80
+    return (scheme, host, port)
+
+
+def validate_ha_url(ha_url: str) -> str:
+    """Validate the Home Assistant base URL before sending bearer credentials.
+
+    Requires HTTPS for all non-loopback hosts so long-lived bearer tokens are
+    never transmitted in cleartext over a network.
+    """
+    parsed = url_parse.urlsplit(ha_url.strip())
+    scheme = parsed.scheme.lower()
+    host = parsed.hostname
+    if scheme not in ("http", "https") or not host:
+        raise ValueError("Home Assistant URL must use https:// (or http:// on loopback) with a valid host.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Home Assistant URL must not embed credentials.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Home Assistant base URL must not include a query string or fragment.")
+    # Touch parsed.port to reject invalid port numbers early.
+    _ = parsed.port
+    if scheme == "http" and not _is_loopback_host(host):
+        raise ValueError(
+            f"Refusing to send bearer token over cleartext HTTP to non-loopback host '{host}'; use https:// instead."
+        )
+    return ha_url.strip().rstrip("/")
+
+
+class _SameOriginRedirectHandler(url_request.HTTPRedirectHandler):
+    """Reject redirects that change scheme, host, or port so Authorization never leaks."""
+
+    def redirect_request(
+        self,
+        req: url_request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> url_request.Request | None:
+        target = url_parse.urljoin(req.full_url, newurl)
+        src_origin = _origin(req.full_url)
+        dst_origin = _origin(target)
+        if src_origin is None or dst_origin != src_origin:
+            raise url_error.HTTPError(
+                req.full_url,
+                code,
+                f"Refusing cross-origin redirect to {target}",
+                headers,
+                fp,
+            )
+        return super().redirect_request(req, fp, code, msg, headers, target)
+
+
+def _open_request(req: url_request.Request, *, timeout: float) -> Any:
+    """Open an HTTP(S) request with verified TLS and same-origin redirect enforcement."""
+    opener = url_request.build_opener(
+        _SameOriginRedirectHandler(),
+        url_request.HTTPSHandler(context=ssl.create_default_context()),
+    )
+    return opener.open(req, timeout=timeout)
+
+
 def call_ha_ai_task(
     *,
     ha_url: str,
@@ -156,8 +245,9 @@ def call_ha_ai_task(
     media_content_type: str,
     timeout_s: float = 25.0,
 ) -> tuple[dict[str, Any] | None, float, str | None]:
-    """Call Home Assistant's ai_task.generate_data service over HTTP REST."""
-    url = ha_url.rstrip("/") + "/api/services/ai_task/generate_data?return_response"
+    """Call Home Assistant's ai_task.generate_data service over validated HTTPS (or loopback HTTP)."""
+    base_url = validate_ha_url(ha_url)
+    url = base_url + "/api/services/ai_task/generate_data?return_response"
     body = {
         "task_name": "CheckBaby Benchmark",
         "entity_id": entity_id,
@@ -182,11 +272,12 @@ def call_ha_ai_task(
     )
     started = time.perf_counter()
     try:
-        with url_request.urlopen(req, timeout=timeout_s) as resp:
+        with _open_request(req, timeout=timeout_s) as resp:
             raw = resp.read().decode("utf-8")
     except url_error.HTTPError as err:
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        detail = err.read().decode("utf-8", errors="replace")[:200]
+        raw_detail = err.read().decode("utf-8", errors="replace")[:200] if err.fp is not None else ""
+        detail = raw_detail.strip() or str(err.reason)
         return None, elapsed_ms, f"HTTP {err.code}: {detail}"
     except Exception as err:  # noqa: BLE001
         elapsed_ms = (time.perf_counter() - started) * 1000.0
@@ -402,6 +493,10 @@ def main(argv: list[str] | None = None) -> int:
     else:
         if not args.ha_url or not args.token or not args.entity:
             parser.error("Live mode requires --ha-url, --token, and at least one --entity (or pass --responses).")
+        try:
+            args.ha_url = validate_ha_url(args.ha_url)
+        except ValueError as url_err:
+            parser.error(str(url_err))
         results = []
         archive: dict[str, dict[str, Any]] = {}
         for entity_id in args.entity:

@@ -25,7 +25,7 @@ Seeed's stock ESPHome component (`seeed_mr60bha2`) has four limitations that hur
 
 1. In Home Assistant's **ESPHome Builder** (or local ESPHome CLI):
    - Copy the folder `esphome/components/checkbaby_mr60bha2/` into your ESPHome config directory under `components/checkbaby_mr60bha2/` (or uncomment the GitHub `external_components:` block in the YAML).
-   - Copy `esphome/mr60bha2-checkbaby.yaml` into your ESPHome config directory and ensure `secrets.yaml` defines `wifi_ssid`, `wifi_password`, and `api_encryption_key` (generate with `openssl rand -base64 32`). On ESPHome `< 2026.9`, replace `channel_colors: GRB` with `rgb_order: GRB`.
+   - Copy `esphome/mr60bha2-checkbaby.yaml` into your ESPHome config directory and ensure `secrets.yaml` defines `wifi_ssid`, `wifi_password`, `api_encryption_key` (generate with `openssl rand -base64 32`), `ota_password`, and `fallback_ap_password`. On ESPHome `< 2026.9`, replace `channel_colors: GRB` with `rgb_order: GRB`.
 2. Connect the MR60BHA2 kit via USB-C and install the firmware (subsequent updates work over Wi-Fi OTA).
 3. Add the ESPHome device in Home Assistant (**Settings → Devices & services → ESPHome**).
 
