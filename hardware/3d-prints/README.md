@@ -1,6 +1,10 @@
 # CheckBaby 3D-Printable Corner & Wall Mounting Kit (`hardware/3d-prints/`)
 
+[Deutsche Fassung](README.de.md)
+
 > **Not a medical device & child-safety notice.** This hardware kit mounts a breathing-movement hint radar (Seeed Studio MR60BHA2) and an optional nursery camera. Always follow safe-sleep guidelines (EN 716 / ASTM F1169 / CPSC): **never place loose cables, detachable small parts, or lithium-ion powerbanks inside or above the crib**, and switch from a crib-rail clamp to a rigid wall mount before a baby can grab or pull to stand (~5 months).
+
+![CheckBaby 3D-Printable Corner & Wall Mounting Kit](../../docs/assets/hardware/3d-mount-kit-showcase.png)
 
 This folder provides a **100% open-source, fully parametric OpenSCAD mounting system** so parents worldwide can print and assemble a rigid, RF-clean corner mount for any crib or co-sleeper (*Beistellbett*) on any small 3D printer (≥ 180 × 180 mm bed, **zero supports**).
 

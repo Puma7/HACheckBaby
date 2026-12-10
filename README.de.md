@@ -1,72 +1,193 @@
-# CheckBaby
+<div align="center">
 
-Ein lokales Babyphone für Home Assistant auf Basis von Frigate, installiert über HACS. Es macht aus den Signalen von Frigate für Weinen, Geräuschpegel und Bewegung, aus optionalen Sensoren und einer optionalen KI-Bewertung einen Zustand des Kindes und Alarme in drei Stufen.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/logo-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/logo-light.png">
+  <img alt="CheckBaby" src="docs/assets/brand/logo-light.png" width="420">
+</picture>
 
-[English version](README.md) · [Dokumentation](docs/de/README.md) · [Documentation](docs/en/README.md)
+### Lokales Babyphone für Home Assistant
 
-**CheckBaby ist kein Medizinprodukt.** Es kann den plötzlichen Kindstod nicht verhindern und kann ohne Vorwarnung ausfallen. Es unterstützt deine Aufsicht und die Regeln für sicheren Babyschlaf, ersetzt aber beides nicht. Behalte ein einfaches Babyphone als Rückfallebene.
+Verbindet **Frigate**-Audio & -Video, optionale **60-GHz-mmWave-Radar**-Atembewegungs-Hinweise (`Seeed MR60BHA2`), optionale **datenschutzfreundliche KI-Prüfungen** und **3D-druckbare Halterungen** — installiert über HACS / den Home-Assistant-Marketplace.
 
-## Stand und Grenzen
+[English](README.md) · **Deutsch** · [Dokumentation](docs/de/README.md) · [MR60BHA2-Firmware](esphome/README.de.md) · [3D-Druck-Halterungen](hardware/3d-prints/README.de.md) · [Labor](lab/README.de.md)
 
-Lies das, bevor du installierst. Die Versionsnummern folgen den Release-Tags (0.0.1, 0.0.2, …); HACS bietet ein Update an, sobald eine neue Version veröffentlicht ist.
+[![CI](https://github.com/Puma7/HACheckBaby/actions/workflows/ci.yml/badge.svg)](https://github.com/Puma7/HACheckBaby/actions/workflows/ci.yml)
+[![Lab](https://github.com/Puma7/HACheckBaby/actions/workflows/lab.yml/badge.svg)](https://github.com/Puma7/HACheckBaby/actions/workflows/lab.yml)
+[![Home Assistant 2026.2+](https://img.shields.io/badge/Home%20Assistant-2026.2%2B-41BDF5?logo=home-assistant&logoColor=white)](https://www.home-assistant.io/)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-1A6B7C.svg)](LICENSE)
+[![Languages: EN | DE](https://img.shields.io/badge/Languages-EN%20%7C%20DE-0F2942.svg)](README.md)
 
-- Die Integration ist durch automatische Tests abgedeckt, die gegen Home Assistant 2026.2 und 2026.10 laufen.
-- Sie läuft außerdem in einem Labor ([lab/README.md](lab/README.md)): einem echten Home Assistant mit echtem MQTT-Broker, einem Frigate-Ersatz, simulierten Handys, Sensoren und simulierter Kamera, einem KI-Modell, das nach Drehbuch antwortet, und dem echten Prozess der Vital-Engine. Das Labor spielt Einrichtung, Alarmkette, Ausfälle und Neustarts in Echtzeit durch.
-- **Eine erste Installation auf einem echten Home Assistant hat stattgefunden, und viel mehr noch nicht.** Sie hat zu den Korrekturen in Version 0.0.3 geführt: Handys werden jetzt mit Häkchen gewählt, weil ein im früheren Suchfeld gewähltes Handy nicht gespeichert wurde, und Alarme und Ergebnisse erscheinen zusätzlich in den Benachrichtigungen von Home Assistant selbst, damit auch ohne Handy etwas zu sehen ist.
-- **Es gibt weiterhin keinen bestätigten Beleg, dass eine Push-Nachricht auf einem echten Handy ankommt** und trotz „Nicht stören" ertönt. Nichts ist bisher bekannt über die MQTT-Themen eines echten Frigate, darüber, ob ein echter KI-Anbieter (Gemini, OpenRouter, Ollama) das Kamerabild annimmt und gut beurteilt, oder über einen Radarsensor. Das Labor kann nichts davon zeigen. Ob es zu deinem System passt, zeigt der erste Abend.
-- Die Vital-Engine (`engine/`) wurde nur mit künstlichen Signalen getestet und hat noch nie eine echte Kamera oder ein echtes Kind gesehen.
-- Die Hardware-Beispiele (Frigate-Konfiguration, ESPHome für Radar und Summer, Blueprints) sind an echter Hardware ungetestet. Das englische Beispiel-Dashboard wurde im Labor geladen, das deutsche nicht.
-- Der Atembewegungs-Hinweis ist an Säuglingen nicht validiert und standardmäßig ausgeschaltet. Er ist ein Hinweis, keine medizinische Messung.
+</div>
 
-## Was heute funktioniert
+---
 
-„Funktioniert" heißt: umgesetzt und durch die automatischen Tests und das Labor abgedeckt. Was Version 0.0.3 hinzufügt (Handys ankreuzen, die Benachrichtigungen von Home Assistant, der Zustellbericht), ist durch die automatischen Tests abgedeckt.
+> [!WARNING]
+> **CheckBaby ist KEIN Medizinprodukt.** Es liefert einen **Atembewegungs-Hinweis**, keine medizinische Atemüberwachung und keinen Schutz vor plötzlichem Kindstod (SIDS). Es kann ohne Vorwarnung ausfallen. Es unterstützt deine Aufsicht und die Regeln für sicheren Babyschlaf, ersetzt aber beides nicht. Betreibe stets ein einfaches klassisches Audio-Babyphone als unabhängige Rückfallebene.
 
-- **Einrichtung in der Oberfläche:** fünf kurze Seiten (Kind, Schlafplatz, wer benachrichtigt wird, optional die KI-Bewertung, Hinweis zur Zweckbestimmung), danach ein Schalter und eine Testtaste. Die Handys werden in einer Liste der Geräte mit der Home-Assistant-App angekreuzt; nichts muss eingetippt werden. Mehrere Schlafplätze je Kind, mehrere Kinder.
-- **Quellen:** Frigate über MQTT (Weinen, Schrei, Geräuschpegel, Bewegung, Person, Katze oder Hund in der Bett-Zone, Verfügbarkeit) oder einfache Entitäten für Weinen, Bewegung und Pegel. Optional Türkontakt, Präsenz im Bett, Raumklima, Rauch/CO, Internetverbindung.
-- **Zustand des Kindes:** schläft, unruhig, wach, weint, betreut, nicht im Bett, unbekannt. Wechsel folgen aus Dauern, nicht aus Einzelereignissen.
-- **Alarme in drei Stufen:** Hinweis, Warnung, kritisch. Push-Nachrichten mit Kamerabild und den Knöpfen „Gesehen", „5 min Ruhe" und „Live"; kritische Alarme so gesendet, dass sie trotz „Nicht stören" ertönen, wiederholt alle 30 Sekunden; ein lokaler Alarm (Sirene, Licht) nach einer Minute; „Hat Dienst" und ein Babysitter-Modus mit eigenen Handys. Jede Warnung und jeder kritische Alarm erscheint zusätzlich in den Benachrichtigungen von Home Assistant selbst, und „Testalarm" schreibt dort einen Bericht, wohin der Alarm gegangen ist.
-- **Ausfallüberwachung:** Jede Quelle wird überwacht, und ein Ausfall wird gemeldet, statt „schläft" anzuzeigen. Fällt nur das Bild, eine ungenutzte Vitalquelle oder ein Gerät des lokalen Alarms aus (solange ein Handy eingerichtet ist), erscheint das als Hinweis, ohne jemanden zu wecken. Meldungen beim Herunterfahren und nach einer Unterbrechung; optional ein Lebenszeichen für einen eigenen Ausfall-Summer („Dead-Man-Summer"), der ertönt, wenn Home Assistant verstummt.
-- **Gelernter Grundpegel**, damit weißes Rauschen nicht die ganze Nacht als Geräusch zählt.
-- **KI-Bewertung (optional):** Google Gemini, OpenRouter oder ein lokales Modell als eigene Home-Assistant-Integration hinzufügen, in CheckBaby auswählen und bestätigen; danach läuft sie von selbst. Ein Kamerabild über AI Task von Home Assistant mit fester Antwortstruktur, Budget, Zeitlimit und Ausweichkette. Die KI erreicht allein eine Warnung, einen kritischen Alarm erst nach einem bestätigenden zweiten Blick, und sie kann keinen Alarm aus einer anderen Quelle löschen oder herabstufen.
-- **Atembewegungs-Hinweis (optional, standardmäßig im Schattenmodus):** eine Regel über eine Radar-Entität und die Vital-Engine.
-- **Außerdem:** Ton-Weiterleitung auf einen Lautsprecher, Schlafsack-Empfehlung, Schlafprotokoll, Schnell-Check und Nachtbericht als Tasten und Aktionen, mit dem Ergebnis in den Benachrichtigungen von Home Assistant und auf dem Handy, ein Sensor „Ruhezeit" und ein Alarm-Ereignis für eigene Automationen, Diagnose-Download.
+---
 
-Noch nicht gebaut sind unter anderem: ein geführter Funktionstest, eine Warnung vor einem Update, eine eigene Dashboard-Karte, Husten-Erkennung, eine Anbindung an Baby Buddy. Die vollständige Liste steht in Abschnitt 11 von [docs/MASTERPLAN.md](docs/MASTERPLAN.md).
+## Screenshots (Live aus dem CheckBaby-Labor)
+
+Alle folgenden Aufnahmen stammen direkt aus einer echten Home-Assistant-`2026.12`-Instanz im [CheckBaby-Labor](lab/README.de.md) mit simulierten Geräten und einer schematischen Bett-Zeichnung (es werden niemals Aufnahmen echter Kinder in dieses Repository aufgenommen).
+
+### Live-Kinderzimmer-Dashboard — Ruhiger Schlaf vs. aktiver kritischer Alarm
+
+| Ruhiger Schlaf (`Asleep`, `-50 dBFS`, Radar `36 /min` & `128 bpm`) | Eskalierter Weinen-Alarm (`Critical`, `-19 dBFS`, Ein-Tippen-Quittierung) |
+|---|---|
+| ![CheckBaby Dashboard — Ruhiger Schlaf](docs/assets/screenshots/lab-dashboard-calm.png) | ![CheckBaby Dashboard — Aktiver Alarm](docs/assets/screenshots/lab-dashboard-alert.png) |
+
+*Im rechten Screenshot direkt sichtbar: Selbst wenn die optionale KI-Bewertung `All fine` meldet, eskaliert CheckBabys deterministischer Weinen-Alarm dennoch auf `Critical` — die KI darf Kontext ergänzen oder hochstufen, aber niemals einen deterministischen Alarm unterdrücken.*
+
+### Native Home-Assistant-Integration & Geräteansicht
+
+| Integrationsübersicht (`custom_components/checkbaby/brand/`) | Gerätesteuerung, Diagnose & Aktivitätsprotokoll |
+|---|---|
+| ![CheckBaby Integrationsübersicht](docs/assets/screenshots/lab-integration-overview.png) | ![CheckBaby Gerätesteuerung](docs/assets/screenshots/lab-device-controls.png) |
+
+---
+
+## Architektur auf einen Blick
+
+CheckBaby trennt seinen **deterministischen, lokalen Kern** (`custom_components/checkbaby/monitor.py`) strikt von optionalen Vitalquellen und optionaler KI-Prüfung. Alle Alarmstufen arbeiten vollständig lokal ohne Cloud-Zwang.
+
+```mermaid
+flowchart LR
+    subgraph Sources["Lokale Signalquellen"]
+        F["Frigate MQTT / Entitäten<br/>(Weinen, Schrei, dBFS, Bewegung, Zonen)"]
+        S["Optionale Raumsensoren<br/>(Tür, Bettpräsenz, Klima, Rauch, Internet)"]
+        R["Optionales 60-GHz-Radar / Vital-Engine<br/>(Seeed MR60BHA2 C++/Rust-DSP oder RTSP-Engine)"]
+        A["Optionale KI-Aufgabe<br/>(Gemini, OpenRouter oder lokales Ollama)"]
+    end
+
+    subgraph Core["CheckBaby-Kern (Home Assistant)"]
+        M["Deterministische Zustandsmaschine & Regeln<br/>Fail-Closed-Watchdog · Gelernter Grundpegel<br/>Privatmodus · 3 Alarmstufen"]
+    end
+
+    subgraph Outputs["Mehrkanal-Alarme & Sicherheitsnetz"]
+        P["Companion-App-Push<br/>(iOS Critical · Android Alarm + TTS · Gesehen / Ruhe)"]
+        L["Lokaler Schlafzimmer-Alarm<br/>(Sirene / Lampe — ohne Internet)"]
+        D["Dead-Man-Ausfall-Summer<br/>(ESPHome-Lebenszeichen-Rückfallebene)"]
+        U["HA-Dashboard, Benachrichtigungen<br/>Schlafprotokoll & Morgenbericht"]
+    end
+
+    F --> M
+    S --> M
+    R --> M
+    A -. "Ergänzt oder stuft nur hoch<br/>(im Privatmodus blockiert)" .-> M
+    M --> P
+    M --> L
+    M --> D
+    M --> U
+```
+
+---
+
+## Wichtige Funktionen
+
+- **5-Schritte-Einrichtung in der Oberfläche (ohne YAML):** Kind-Profil (Neugeborenes / Säugling / Kleinkind), Schlafplätze (mehrere je Kind, mehrere Kinder), Handys bequem per Häkchen, optionale KI-Aufgabe und Zweckbestimmung direkt in Home Assistant einrichten.
+- **Flexible Quellen — inklusive Nur-Radar-Betrieb:** Funktioniert mit Frigate über MQTT (`audio/crying`, `audio/yell`, `audio/scream`, `audio/cough`, `audio/dBFS`, `status/audio`, Bewegung, Person, Haustier in der Bettzone), einfachen Home-Assistant-Entitäten oder **allein mit einer Radar-/Vitalquelle** ganz ohne Kamera und Mikrofon.
+- **Kind-Zustand & gelernter Grundpegel:** Erkennt `schläft`, `unruhig`, `wach`, `weint`, `betreut`, `nicht im Bett` und `unbekannt` über Zeitdauern statt Einzelereignisse und blendet konstantes weißes Rauschen automatisch aus.
+- **Dreistufige Alarm-Eskalation:**
+  - **Hinweis (`INFO`):** Leise Hinweise (Raumklima/Luftfeuchte, Wachfenster-Hinweise, unkritische Störungen), ohne jemanden zu wecken.
+  - **Warnung:** Geht zuerst an das Elternteil im Dienst und eskaliert nach einstellbarer Zeit (Standard 3 min) an alle.
+  - **Kritisch:** Durchbricht „Nicht stören“ (iOS Critical Alerts, Android `alarm_stream` + optionales `TTS` über `alarm_stream_max`), ignoriert Sperrzeiten, wiederholt alle 30 s und schaltet nach 60 s (bei Internetausfall sofort) einen **lokalen Alarm (Sirene / Licht)** im Schlafzimmer ein.
+  - Interaktive Push-Tasten (**Gesehen**, **5 min Ruhe**, **Live**), optionaler Schalter zum Ausblenden des Kamerabilds auf Sperrbildschirmen (`push_image`), Babysitter-Modus sowie parallele Meldungen in Home Assistants eigener Benachrichtigungsglocke.
+- **Fail-Closed-Ausfallüberwachung & Dead-Man-Summer:** Jede aktive Quelle wird dauerhaft überwacht — fällt eine Quelle aus oder hängt sie, meldet CheckBaby eine Störung (`unbekannt`), niemals „schläft“. Inklusive Herunterfahren-/Unterbrechungsmeldungen und Lebenszeichen für einen externen ESPHome-Ausfall-Summer (`docs/examples/esphome-deadman-buzzer.yaml`).
+- **Optionale datenschutzfreundliche KI-Bewertung:** Bindet beliebige Home-Assistant-`ai_task`-Modelle (Google Gemini, OpenRouter oder lokales Ollama) mit festem Antwortschema, Stundenbudget, Zeitlimit und Ausweichkette an. Erreicht allein höchstens eine Warnung, kritisch erst nach bestätigendem zweiten Blick, liefert Zusatzkontext bei `no_breathing`-Alarmen (`no_breathing_ai`), **unterdrückt niemals deterministische Alarme** und sendet im **Privatmodus kein einziges Bild**.
+- **Optionale 60-GHz-mmWave-Radar-Firmware (C++ & Rust):** Eigene ESPHome-Firmware ([`esphome/`](esphome/README.de.md)) samt parallelem `#![no_std]`-Rust-DSP-Crate ([`firmware-rs/`](firmware-rs/README.de.md)) für das **Seeed Studio MR60BHA2 Kit (XIAO ESP32-C6)** — wertet rohe `0x0A13`-Phasenframes mit live umschaltbaren Säuglings-/Erwachsenen-Spektralbändern, drehbarer 2D-Bettzone (`bed_yaw_deg`) für Eckmontage, Grobbewegungserkennung und explizitem `vital_status` (`periodic` / `gross_motion` / `no_motion` / `bed_empty` / `unusable`) aus. Atembewegungs-Alarme laufen **standardmäßig im Schattenmodus**, bis sie validiert sind.
+- **Alltagshelfer:** Schlafprotokoll, Schlafsack-TOG-Empfehlung, Wachfenster-Sensor „Meistens müde ab“, Husten-Zähler, automatischer Morgenbericht mit 7-Nächte-Vital-Basiswerten, Ton-Weiterleitung (VOX) auf einen Lautsprecher, geführter Funktionstest und datensparsamer Diagnose-Download.
+
+---
+
+## 3D-Druck-Eck- & Wandhalterungs-Bausatz (`hardware/3d-prints/`)
+
+![CheckBaby 3D-Druck-Eck- & Wandhalterungs-Bausatz](docs/assets/hardware/3d-mount-kit-showcase.png)
+
+Damit Eltern weltweit das System mit Standard-Modulen und Baumarkt-Normteilen nachbauen können, enthält [`hardware/3d-prints/`](hardware/3d-prints/README.de.md) **6 parametrische, komplett stützfreie OpenSCAD-Modelle** (≥ 180 × 180 mm Druckbett, verifiziert wasserdicht 2-Manifold & 0–60° kollisionsfrei):
+
+- **Option A — Wand-Eckhalterung *(Sicherste Lösung — empfohlen für 0–24+ Monate)*:** Starr an der Wand über der Bettecke verschraubt mit eingebautem 35°-Drehwinkel passend zu CheckBabys `Bed Zone Yaw`, völlig außerhalb der Reichweite des Kindes.
+- **Option B — Bohrfreie Bettpfosten-Eckklemme + Baumarkt-Rundstab *(nur Neugeborene ~0–5 Monate)*:** Umfasst Holz-Eckpfosten (18–55 mm) von außen und nimmt einen starren **20-mm-** (EU), **16-mm-** oder **3/4"- / 19,05-mm-** (US) Rundstab auf, damit das 60-GHz-Radar nicht durch federnde Plastikarme verfälscht wird.
+- **MR60BHA2 60-GHz-HF-offenes Gehäuse:** 2-teiliges M3-verschraubtes Gehäuse mit **100 % offener Antennen-Vorderseite** sowohl für die nackte `30 × 48 mm`-Platine als auch für Seeeds offizielles 3D-Gehäuse (nur normales nicht-metallisches PLA/PETG verwenden!).
+- **Universeller Kamera-Adapter (`58 × 58 mm`):** Passend für **Ubiquiti UniFi G3 / G4 / G6 Instant** *(benötigt UniFi-Protect-Konsole für RTSP)*, **TP-Link Tapo C110 / C120** *(lokales RTSP ohne Konsole, C120 mit unsichtbarem 940-nm-IR)*, **Reolink E1 / E1 Pro** *(lokales RTSP + LAN)* sowie jede `1/4"-20`-Stativkamera.
+- Ausführlicher **USB-Steckernetzteil-vs.-Powerbank-Leitfaden** (Laufzeitrechnung, Restwelligkeit, Auto-Abschaltung, Kabel- & Akku-Sicherheit) in [`hardware/3d-prints/README.de.md`](hardware/3d-prints/README.de.md).
+
+---
+
+## Ehrlicher Stand & Grenzen
+
+Lies diesen Abschnitt vor der Installation. CheckBaby befindet sich in aktiver Entwicklung vor v1.0:
+
+| Komponente | Automatisierte CI- & Labor-Prüfung | Status an echter Kinderzimmer-Hardware |
+|---|---|---|
+| **Home-Assistant-Integration** (`custom_components/checkbaby/`) | **615 pytest-Tests (100 % Coverage)** auf HA 2026.2 (Py 3.13) & HA 2026.10+ (Py 3.14); `mypy` strict & `pyright` strict (**0 Fehler**); **96-Punkte-Echtzeit-Labor (HA 2026.12)**; `hassfest` & `hacs` | Erste reale HA-Installation erfolgt; echte Handy-DND-Pushs, reale Frigate-MQTT-Topics und echte KI-Anbieter müssen noch am eigenen System geprüft werden ([Phase-0-Checkliste](docs/development/phase-0-checkliste.md)) |
+| **MR60BHA2 ESPHome C++- & Rust-DSP** (`esphome/`, `firmware-rs/`) | C++17-ASan/UBSan-Unit-Tests; echter ESPHome-2026.11-/ESP-IDF-5.5.6-RISC-V32-Build (0 Warnungen); Rust-`no_std`-Cross-Compile + **0-Diff C++/Rust-Konformität (31 Prüfpunkte)** | Schreibtisch-Test an Erwachsenem (`Adult (Desk Test)`) und ≥ 14-Nächte-Schattenbetrieb stehen noch aus; **an Säuglingen unvalidiert, standardmäßig Schattenmodus** |
+| **3D-Druck-Halterungs-Bausatz** (`hardware/3d-prints/`) | Alle 8 Standard-STLs + Grenzpresets geprüft: **0 OpenSCAD-Warnungen, wasserdicht 2-Manifold**, **22/22 3D-CSG-Kollisionstests (`0°–60°`) bestanden** | Bereit für erste Probedrucke & Feedback am echten Kinderbett |
+| **Kamera-Vital-Engine** (`engine/`) | Vollständige `pytest`- & strikte `mypy`-Suite + Echtprozess-Laborlauf gegen synthetische Testmuster | Bisher nur mit künstlichen Mustern getestet; nie an echter Kamera oder echtem Kind gelaufen |
+
+---
 
 ## Voraussetzungen
 
-- Home Assistant 2026.2 oder neuer, mit HACS
-- Ein MQTT-Broker und die MQTT-Integration
-- Frigate mit Audio-Erkennung für die Kamera am Bett; `crying` muss in dessen Liste `listen` ergänzt werden, weil es nicht zu Frigates Standard gehört
-- Die Home-Assistant-App auf den Handys der Eltern
-- Empfohlen: eine Sirene oder Lampe im Elternschlafzimmer als lokaler Alarm, der ohne Internet funktioniert
+- **Home Assistant 2026.2 oder neuer** (mit HACS oder Home Assistant 2026.11+ Marketplace)
+- Ein **MQTT-Broker** und die MQTT-Integration (für Frigate und/oder die Vital-Engine)
+- **Frigate** mit Audio-Erkennung (`crying` und `yell` unter `audio.listen`) — *oder* einfache Home-Assistant-Entitäten / reiner Radar-Betrieb
+- Die **Home-Assistant-Companion-App** auf den Handys der Eltern (sowie dringend empfohlen: eine lokale Sirene oder Lampe im Schlafzimmer, die ohne Internet funktioniert)
+
+---
 
 ## Installation
 
-1. In HACS `https://github.com/Puma7/HACheckBaby` als benutzerdefiniertes Repository vom Typ „Integration" hinzufügen.
-2. „CheckBaby" herunterladen und Home Assistant neu starten.
-3. Einstellungen → Geräte & Dienste → Integration hinzufügen → CheckBaby, dann fünf kurze Seiten ausfüllen.
-4. Auf der Geräteseite mit stummgeschaltetem Handy „Testalarm" drücken und prüfen, dass er ertönt. Die Glocke in Home Assistant zeigt danach, wohin der Alarm gegangen ist. „Überwachung" einschalten, wenn das Kind schläft.
+1. **Über HACS / Home-Assistant-Marketplace hinzufügen:**
+   - **HACS:** HACS → Integrationen → `⋮` → **Benutzerdefinierte Repositories** → `https://github.com/Puma7/HACheckBaby` (Typ: **Integration**) hinzufügen → **Herunterladen** → Home Assistant neu starten.
+   - **HA 2026.11+ Marketplace:** **Einstellungen → Marketplace → Über Link hinzufügen** → `https://github.com/Puma7/HACheckBaby` einfügen.
+2. **CheckBaby einrichten:** **Einstellungen → Geräte & Dienste → Integration hinzufügen → CheckBaby** und die 5 kurzen Seiten ausfüllen (Kind, Schlafplatz, Benachrichtigungsziele, optionale KI-Bewertung, Zweckbestimmung).
+3. **Vor der ersten Nacht testen:** Handy stumm / auf „Nicht stören“ schalten, auf der Geräteseite **Testalarm** drücken, prüfen ob er ertönt und den Zustellbericht in den Benachrichtigungen von Home Assistant lesen. **Überwachung** einschalten, wenn das Kind schläft.
 
-Die Schritte im Einzelnen, samt erstem Funktionstest, stehen unter [Installation](docs/de/installation.md).
+Alle Einzelschritte samt erstem Funktionstest stehen unter [**Installation**](docs/de/installation.md).
 
-## Dokumentation
+---
 
-| | |
+## Dokumentation & Repository-Übersicht
+
+### Benutzer-Dokumentation ([Deutsch](docs/de/README.md) · [English](docs/en/README.md))
+
+| Seite | Inhalt |
 |---|---|
-| [Installation](docs/de/installation.md) | Voraussetzungen, Einrichtungsdialog, erster Funktionstest |
-| [Frigate](docs/de/frigate.md) | MQTT-Themen, Frigate-Einstellungen, Betrieb ohne Frigate |
-| [So funktioniert es](docs/de/how-it-works.md) | Zustände, Alarmstufen, Ausfallüberwachung, Privatmodus |
-| [Entitäten und Aktionen](docs/de/entities-and-actions.md) | Jede Entität und jede Aktion |
-| [KI-Bewertung](docs/de/ai-assessment.md) | Was die KI darf und was nicht, Einwilligung |
-| [Vitalquellen](docs/de/vital-sources.md) | Der Atembewegungs-Hinweis und seine Grenzen |
-| [Hardware](docs/de/hardware.md) | Kameras, Stückliste, Kabelsicherheit |
-| [Sicherheit und Datenschutz](docs/de/safety-and-privacy.md) | Zweckbestimmung, sicherer Schlaf, Datenschutz |
-| [Fehlersuche](docs/de/troubleshooting.md) | Störungen und Abhilfe |
+| [Installation](docs/de/installation.md) | Voraussetzungen, HACS/Marketplace-Installation, 5-Schritte-Einrichtung, Funktionstest |
+| [Frigate](docs/de/frigate.md) | MQTT-Topics, Frigate-Audio-Konfiguration, Betrieb ohne Frigate |
+| [So funktioniert es](docs/de/how-it-works.md) | Kind-Zustände, Alarmstufen, Eskalation, Watchdog, Grundpegel, Privatmodus |
+| [Entitäten und Aktionen](docs/de/entities-and-actions.md) | Vollständige Übersicht aller Entitäten, Aktionen und Rückgabewerte |
+| [KI-Bewertung](docs/de/ai-assessment.md) | Einrichten von `ai_task`, Schema, Sicherheits-Leitplanken, Einwilligung & Datenschutz |
+| [Vitalquellen](docs/de/vital-sources.md) | Atembewegungs-Hinweis, Radar- & Vital-Engine-Regeln, Schattenmodus, Grenzen |
+| [Hardware](docs/de/hardware.md) | Kameras, Stückliste, sichere Montage & Kabelsicherheit |
+| [Sicherheit und Datenschutz](docs/de/safety-and-privacy.md) | Zweckbestimmung, Regeln für sicheren Schlaf, Netztrennung, Cloud-KI |
+| [Fehlersuche](docs/de/troubleshooting.md) | Jede Störung, stumme Pushs beheben, Weinen-Erkennung prüfen |
 
-Beispiele liegen in [docs/examples](docs/examples) und [blueprints](blueprints/automation/checkbaby).
+### Hardware, Firmware, Beispiele & Labor
 
-## Entwicklung
+| Verzeichnis | Inhalt |
+|---|---|
+| [`esphome/`](esphome/README.de.md) | Eigene ESPHome-C++-DSP-Firmware & Flash-Konfiguration für das Seeed Studio MR60BHA2 Kit ([English](esphome/README.md)) |
+| [`firmware-rs/`](firmware-rs/README.de.md) | Paralleler `#![no_std]`-Rust-DSP-Crate, C-FFI-Bibliothek & Offline-UART-Replay-CLI ([English](firmware-rs/README.md)) |
+| [`hardware/3d-prints/`](hardware/3d-prints/README.de.md) | Parametrischer OpenSCAD-Eck- & Wandhalterungs-Bausatz + Strom- & Kamera-Leitfaden ([English](hardware/3d-prints/README.md)) |
+| [`engine/`](engine/README.de.md) | Eigenständige Video-Mikrobewegungs-Vital-Engine (Docker / Python / MQTT) ([English](engine/README.md)) |
+| [`docs/examples/`](docs/examples) | Deutsche & englische Dashboards, Frigate-Kamera-YAML, Dead-Man-Summer-YAML |
+| [`blueprints/`](blueprints/automation/checkbaby) | Fertige Home-Assistant-Automations-Vorlagen (Ruhiges Haus, Alarmlicht, Sanfte Beruhigung, Standalone-Radar) |
+| [`lab/`](lab/README.de.md) | Echtes Home Assistant + Mosquitto Abnahme- & interaktives UI-Labor ([English](lab/README.md)) |
 
-Siehe [AGENTS.md](AGENTS.md), das [Labor](lab/README.md) und die [Checkliste für die Prüfungen an echter Hardware](docs/development/phase-0-checkliste.md). Änderungen stehen in [CHANGELOG.md](CHANGELOG.md).
+---
+
+## Entwicklung & Mitwirken
+
+Beiträge sind herzlich willkommen! Die **primäre Repository-Sprache ist Englisch**, deutsche Übersetzungen werden direkt parallel gepflegt.
+
+- Lies [`CONTRIBUTING.de.md`](CONTRIBUTING.de.md) ([English](CONTRIBUTING.md)) und [`AGENTS.md`](AGENTS.md) für Architekturregeln und lokale Testbefehle.
+- Siehe [`docs/development/audit-and-roadmap.de.md`](docs/development/audit-and-roadmap.de.md) ([English](docs/development/audit-and-roadmap.md)) für den vollständigen Audit- & Roadmap-Stand.
+- Siehe [`docs/development/phase-0-checkliste.md`](docs/development/phase-0-checkliste.md) ([English](docs/development/phase-0-checklist.md)) für die Prüfungen an echter Hardware.
+- Änderungen stehen in [`CHANGELOG.md`](CHANGELOG.md).
+
+## Lizenz
+
+Veröffentlicht unter der [MIT-Lizenz](LICENSE).

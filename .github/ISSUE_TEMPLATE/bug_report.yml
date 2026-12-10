@@ -1,0 +1,45 @@
+name: Bug Report
+description: Report a bug in the Home Assistant integration, MR60BHA2 firmware, vital engine, or 3D-print mounts.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please write bug reports in **English** if possible (German is also welcome if easier for you).
+        **Privacy reminder:** Never upload photos, video, or audio of real children.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - Home Assistant Integration (custom_components/checkbaby)
+        - MR60BHA2 ESPHome C++ Firmware (esphome/)
+        - Rust DSP / CLI (firmware-rs/)
+        - 3D-Printable Mounts (hardware/3d-prints/)
+        - Vital Engine (engine/)
+        - Lab (lab/)
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Home Assistant version, CheckBaby version, Frigate / ESPHome version (if applicable)
+      placeholder: "HA 2026.12.1, CheckBaby 0.0.3, Frigate 0.17, ESPHome 2026.11"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug, expected behavior, and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Diagnostics (redacted)
+      description: Paste relevant Home Assistant logs, MQTT payloads, or CheckBaby diagnostics JSON (never include personal data or child media).
+      render: text

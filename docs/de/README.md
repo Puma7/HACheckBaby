@@ -30,6 +30,8 @@ Alle Beispiele sind an echter Hardware ungetestet. Jede Datei sagt das am Anfang
 | [`dashboard.yaml`](../examples/dashboard.yaml) | Dieselbe Ansicht für ein Home Assistant mit englischer Spracheinstellung, im Labor mit simulierten Geräten geladen (die Entitäts-IDs unterscheiden sich, siehe [Entitäten und Aktionen](entities-and-actions.md#entitäts-ids-hängen-von-der-sprache-ab)) |
 | [`frigate-camera.yaml`](../examples/frigate-camera.yaml) | Frigate-Kameraabschnitt mit Audio-Erkennung für Weinen |
 | [`mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) | Eigene ESPHome-DSP-Firmware für das Radar-Kit Seeed MR60BHA2 (empfohlen statt Standard-`seeed_mr60bha2`; siehe [`esphome/README.de.md`](../../esphome/README.de.md)) |
+| [`firmware-rs/`](../../firmware-rs/README.de.md) | Paralleler `no_std`-Rust-DSP-Zweig, C-FFI-Bibliothek & Offline-UART-Replay-CLI (`0-Diff` zu C++) |
+| [`hardware/3d-prints/`](../../hardware/3d-prints/README.de.md) | Parametrischer, stützfreier OpenSCAD-3D-Druck-Eck- & Wandhalterungs-Bausatz für MR60BHA2 + UniFi Instant / Tapo / Reolink |
 | [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) | Ältere ESPHome-Konfiguration mit der Standard-Komponente `seeed_mr60bha2` |
 | [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml) | Ausfall-Summer („Dead-Man-Summer"): ein ESP32 mit Summer, der ertönt, wenn Home Assistant sein Lebenszeichen nicht mehr sendet |
 | [`benchmark_ai.py`](../../scripts/benchmark_ai.py) | CLI zum Vergleichen von `ai_task`-Modellen gegen markierte Puppen-/Leerbett-Fotos mit CheckBabys exaktem Prompt und Leitplanken |
@@ -40,4 +42,4 @@ Alle Beispiele sind an echter Hardware ungetestet. Jede Datei sagt das am Anfang
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Automations-Vorlage: jemand im Bett / Bett leer laut Radar, mit Entprellung |
 | [`gentle_soothing.yaml`](../../blueprints/automation/checkbaby/gentle_soothing.yaml) | Automations-Vorlage: leises weißes Rauschen und/oder ein schwaches Nachtlicht, solange das Kind unruhig ist; endet bei Weinen, Schlaf, Besuch oder nach einer eingestellten Zeit |
 
-Der Plan hinter dem Projekt, einschließlich dessen, was noch nicht gebaut ist, steht in [MASTERPLAN.md](../MASTERPLAN.md).
+Siehe [`audit-and-roadmap.de.md`](../development/audit-and-roadmap.de.md) für den aktuellen Audit- & Roadmap-Stand, [`phase-0-checkliste.md`](../development/phase-0-checkliste.md) für die Prüfungen am echten System und [MASTERPLAN.md](../MASTERPLAN.md) für die vollständige Architektur-Spezifikation.

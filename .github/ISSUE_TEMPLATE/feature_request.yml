@@ -1,0 +1,28 @@
+name: Feature Request
+description: Propose a new feature, sensor/camera support, or 3D-print adapter.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please write proposals in **English** if possible. Remember CheckBaby is **not a medical device** and follows strict local-first and safe-sleep design rules (`AGENTS.md`).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What real nursery or hardware scenario are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How should this work (entities, firmware, 3D-print adapter, docs)?
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Hardware involved (optional)
+      description: Camera model, radar board, crib dimensions, or Home Assistant setup details.

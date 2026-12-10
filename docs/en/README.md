@@ -30,6 +30,8 @@ All examples are untested on real hardware. Each file says so at the top and exp
 | [`dashboard.de.yaml`](../examples/dashboard.de.yaml) | The same view for a Home Assistant set to German (the entity IDs differ, see [Entities and actions](entities-and-actions.md#entity-ids-depend-on-the-language)) |
 | [`frigate-camera.yaml`](../examples/frigate-camera.yaml) | Frigate camera section with audio detection for crying |
 | [`mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) | Custom ESPHome DSP firmware for the Seeed MR60BHA2 radar kit (recommended over stock `seeed_mr60bha2`; see [`esphome/README.md`](../../esphome/README.md)) |
+| [`firmware-rs/`](../../firmware-rs/README.md) | Parallel `no_std` Rust DSP crate, C FFI library, and offline UART replay CLI (`0-diff` parity with C++) |
+| [`hardware/3d-prints/`](../../hardware/3d-prints/README.md) | Parametric, support-free OpenSCAD corner & wall mounting kit for MR60BHA2 + UniFi Instant / Tapo / Reolink cameras |
 | [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) | Legacy ESPHome configuration using the stock `seeed_mr60bha2` component |
 | [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml) | Outage buzzer (dead-man buzzer): an ESP32 with a buzzer that sounds when Home Assistant stops sending its sign of life |
 | [`benchmark_ai.py`](../../scripts/benchmark_ai.py) | CLI to compare Home Assistant `ai_task` models against labeled doll / empty-crib photos with CheckBaby's exact prompt and guard rails |
@@ -40,4 +42,4 @@ All examples are untested on real hardware. Each file says so at the top and exp
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Automation blueprint: someone in bed / bed empty according to the radar, debounced |
 | [`gentle_soothing.yaml`](../../blueprints/automation/checkbaby/gentle_soothing.yaml) | Automation blueprint: quiet white noise and/or a dim night light while the child is restless; stops on crying, sleep, a visit or after a set time |
 
-The plan behind the project, including what is not built yet, is in [MASTERPLAN.md](../MASTERPLAN.md) (German).
+See [`audit-and-roadmap.md`](../development/audit-and-roadmap.md) for the English technical audit and roadmap, [`phase-0-checklist.md`](../development/phase-0-checklist.md) for the real-hardware verification checklist, and [MASTERPLAN.md](../MASTERPLAN.md) (German) for the original full architecture specification.

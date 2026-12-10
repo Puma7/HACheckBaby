@@ -1,5 +1,7 @@
 # HACheckBaby – Masterplan
 
+> **English readers:** This original design specification is maintained in German. For up-to-date English documentation, architecture summaries, and the roadmap, see [`README.md`](../README.md), [`docs/en/README.md`](en/README.md), and [`docs/development/audit-and-roadmap.md`](development/audit-and-roadmap.md).
+
 Stand: 21.11.2026 (vierte Fassung: mit Umsetzungsstand) · Status: Die Software ist geschrieben und automatisch getestet, aber noch nie an echter Hardware gelaufen. Was fertig ist und was fehlt, steht in [Abschnitt 11](#11-umsetzungsstand); die Prüfungen am echten System in der [Checkliste](development/phase-0-checkliste.md)
 
 Ein lokales, smartes Babyphone für Home Assistant, das auf Frigate aufsetzt und über HACS installiert wird. Es soll alles können, was ein klassisches Babyphone kann, und darüber hinaus die Lage im Bett bewerten: nicht nur „es bewegt sich etwas" oder „es ist laut", sondern „geht es dem Kind gut?".
