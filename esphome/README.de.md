@@ -16,7 +16,7 @@ Die Standard-Komponente von Seeed (`seeed_mr60bha2`) hat vier bekannte Schwäche
 - Wertet die rohen **`0x0A13`-Phasenframes** (`total_phase`, `breath_phase`, `heart_phase`, ~144° pro mm Brustkorbbewegung bei 60 GHz) mit einem für den ESP32-C6 (ohne FPU) optimierten Single-Pass-Goertzel-Spektrum (zweikanalig `total_phase` + `breath_phase`) direkt auf dem Gerät aus – mit zwei live umschaltbaren Profilen:
   - **`Infant (20-90/min)`**: Atmung 20–90/min, Puls 90–200 bpm.
   - **`Adult (Desk Test)`**: Atmung 9–36/min, Puls 48–120 bpm – damit du Luftanhalten, Aufstehen und Raten direkt am Schreibtisch an dir selbst testen kannst.
-- Nutzt die **2D-Bettzone `(x, y)` aus `0x0A04`** (filtert leere `(0, 0)`-Zielslots, mit automatischem Fallback auf das 1D-Abstandsfenster `0x0A16` inkl. Meter-/cm-Normalisierung und 4-Byte-Legacy-Float sowie `0x0A17`-Fallback) und asymmetrischer Entprellung (**10 s** rein / **60 s** raus), sodass Eltern neben dem Gitterbett ignoriert werden.
+- Nutzt die **2D-Bettzone `(x, y)` aus `0x0A04`** inklusive optional **drehbarer Bettzone (`bed_yaw_deg`)** für die Eckmontage am Gitterbett oder Beistellbett (filtert leere `(0, 0)`-Zielslots, mit automatischem Fallback auf das 1D-Abstandsfenster `0x0A16` inkl. Meter-/cm-Normalisierung und 4-Byte-Legacy-Float sowie `0x0A17`-Fallback) und asymmetrischer Entprellung (**10 s** rein / **60 s** raus), sodass Eltern neben dem Bett sauber ausgeblendet werden.
 - Erkennt **grobe Körperbewegung** über Phasengeschwindigkeit und Doppler (`dop_index`), damit Umdrehen oder Herausheben keinen Fehlalarm auslöst.
 - Sendet alle **2 s** ohne Deduplizierung, nutzt eine überlaufsichere 64-Bit-Uhr, verarbeitet große `0x0A08`-Point-Cloud-Frames sauber (bis 256 Bytes Payload) und setzt Atem- und Herzfrequenz bei leerem Bett oder Störung sauber auf `unknown` (`NAN`).
 - Schaltet die helle WS2812-RGB-LED beim Start automatisch **aus** und bringt `captive_portal:` sowie `Restart`-/`Safe Mode`-Buttons zur sicheren Wiederherstellung mit.
@@ -40,12 +40,26 @@ Die Standard-Komponente von Seeed (`seeed_mr60bha2`) hat vier bekannte Schwäche
    - **Schnell bewegen / vorbeugen:** `Vital Status` meldet kurz `gross_motion` und `Motion` wird `An`.
    - **Vom Schreibtisch weggehen:** Nach Ablauf von `Leave Bed Delay` geht `In Bed` auf `Aus`, `Vital Status` auf `bed_empty`, und sowohl `Breathing Rate` als auch `Heart Rate` wechseln sofort auf `unknown` (kein eingefrorener Puls mehr!).
 
-## Montage im Kinderzimmer
+## Montage im Kinderzimmer (Mittig oder Eckmontage)
 
-- Montage **0,6–1,0 m** über der Matratze im Winkel von ca. **45°** auf den Brustkorb ausgerichtet, ohne Metall oder dickes Holz in der Sichtlinie.
-- **Kabelsicherheit:** USB-Kabel und Halterung strikt außer Reichweite des Kindes verlegen (mindestens **1 m** Abstand zu den Gitterstäben / sicher hinter Möbeln geführt).
-- **Detection Profile** wieder auf **`Infant (20-90/min)`** und **Leave Bed Delay** wieder auf **`60 s`** stellen.
-- Bettgrenzen über **Distance** ausmessen und **Bed Zone X Min/Max** sowie **Bed Zone Y Min/Max** so einstellen, dass ein Elternteil neben dem Bett außerhalb der Zone steht.
+- **Höhe & Neigung sind entscheidend:** Montiere den Sensor **50–80 cm** über der Matratze und neige ihn ca. **35–45° nach unten** auf die Brustkorb-Mitte (3D-Schrägabstand ca. 0,7–1,1 m – genau im Optimalbereich von 0,4–1,5 m), ohne Metall oder dickes Holz in der Sichtlinie. **Nicht flach auf Matratzenhöhe auflegen:** Bei zu flachem Winkel schrumpft die gemessene vertikale Brustkorb-Bewegung (`sin(α)`), und Decken oder Gitterstäbe schatten ab.
+- **Eckmontage funktioniert hervorragend:** Eine 90°-Bettecke liegt bei diagonaler Ausrichtung (~30–35° Drehwinkel) sauber im weiten Öffnungswinkel des Radars. Stelle dazu **`Bed Zone Yaw`** (live in Home Assistant oder `bed_yaw_deg:` in der YAML) ein, damit die 2D-Bettzone exakt parallel zu den Bettkanten liegt und nicht in ein angrenzendes Elternbett hineinragt (besonders wichtig beim **Beistellbett**).
+- **Greif- & Kabelsicherheit (wichtig!):** Babys greifen ab ca. 5–6 Monaten gezielt nach Dingen am Bettrand. Klemme niemals ein USB-versorgtes Gehäuse direkt in Griffweite auf das niedrige Holzgeländer. Befestige die Halterung starr an der Wand oder hoch an einer Himmelstange über der Ecke und führe das USB-Kabel strikt hinter Möbeln entlang (mind. **1 m** außer Reichweite der Gitterstäbe).
+- Stelle **Detection Profile** wieder auf **`Infant (20-90/min)`** und **Leave Bed Delay** wieder auf **`60 s`**.
+
+### Startwerte für gängige Kinderbetten & Beistellbetten (ca. 60 cm über der Matratze)
+
+Da das Radar entlang seiner geneigten Achse den 3D-Schrägabstand misst, enthalten `X Max` / `Y Max` ca. 10–15 cm Projektionsreserve, während die Kante `X = 0` exakt entlang des Bettgitters zum Elternbett trennt:
+
+| Montageposition & Bettmaß | `Bed Zone Yaw` | `X Min .. X Max` (cm) | `Y Min .. Y Max` (cm) | Hinweis |
+|---|---|---|---|---|
+| Mittig am Kopf-/Fußende (`60×120` / `70×140 cm`) | `0°` | `-45 .. +45` | `25 .. 120` (`140`) | Klassische Mittelmontage |
+| **Linke Ecke**, nach rechts gedreht (`60×120 cm`) | `+35°` | `0 .. +75` | `20 .. 135` | `X = 0` trennt linke Kante / Elternbett |
+| **Rechte Ecke**, nach links gedreht (`60×120 cm`) | `-35°` | `-75 .. 0` | `20 .. 135` | Spiegelbild zur linken Ecke |
+| **Linke Ecke**, nach rechts gedreht (`70×140 cm`) | `+35°` | `0 .. +85` | `20 .. 155` | Großes Kinder-/Gitterbett |
+| **Beistellbett (`50×90 cm`)**, linke Ecke | `+30°` | `0 .. +65` | `15 .. 105` | Blendet Eltern neben der offenen Seite sauber aus |
+
+**10-Sekunden-Check:** Stelle dich direkt neben das Bettgitter (oder lege dich ins Elternbett) und prüfe, dass `In Bed` auf `Aus` bleibt; halte die Hand über die Matratzenmitte und prüfe, dass `In Bed` auf `An` springt. Falls links/rechts durch die Halterung gespiegelt sind, kehre einfach das Vorzeichen von **`Bed Zone Yaw`** um und spiegle **`X Min` / `X Max`**.
 
 ## Mit CheckBaby koppeln
 

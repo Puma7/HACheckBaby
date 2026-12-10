@@ -9,8 +9,8 @@
 | Arbeitspaket | Status | Verifikation |
 |---|---|---|
 | **Paket 1 – Code-Härtung (`custom_components/checkbaby/` & Blueprint)** | **Umgesetzt** | `pytest` (Python 3.13 / HA 2026.2 & Python 3.14 / HA 2026.10, **580 Tests, 100 % Coverage**), `mypy` strict & `pyright` strict (**0 Fehler**) |
-| **Paket 2 – Custom ESPHome-Firmware (`esphome/components/checkbaby_mr60bha2/`)** | **Umgesetzt & gehärtet** | C++17-Unit-Tests (`g++ -Wall -Wextra -Werror`, in CI integriert), 4 ESPHome-Build-Konfigurationen + **echter ESP32-C6 ESP-IDF 5.5.6 Firmware-Build mit ESPHome 2026.11.2 (0 Fehler, 0 Warnungen)**; Protokoll-Härtung (`0x0A16` m/cm + 4-Byte-Legacy, `0x0A17`, `(0,0)`-Slot-Filter, 256-Byte-`0x0A08`-Drain) & Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`, `UART Checksum Errors`) |
-| **Paket 2b – Paralleler Rust-DSP-Zweig (`firmware-rs/`)** | **Umgesetzt** | `no_std`-Crate `mr60bha2-dsp` (`#![deny(unsafe_code)]`, nur `libm`), `riscv32imac-unknown-none-elf` Cross-Compile (`12,2 KiB` `.text+.rodata`, `6.960 B` RAM vs. C++ `7.032 B`), **0-Diff C++/Rust-Konformitäts-Suite**, C++-`staticlib`-FFI-Linktest & `mr60bha2-cli replay` |
+| **Paket 2 – Custom ESPHome-Firmware (`esphome/components/checkbaby_mr60bha2/`)** | **Umgesetzt & gehärtet** | C++17-Unit-Tests (`g++ -Wall -Wextra -Werror` + ASan/UBSan, in CI integriert), 4 ESPHome-Build-Konfigurationen + **echter ESP32-C6 ESP-IDF 5.5.6 Firmware-Build mit ESPHome 2026.11.2 (0 Fehler, 0 Warnungen)**; Protokoll-Härtung (`0x0A16` m/cm + 4-Byte-Legacy, `0x0A17`, `(0,0)`-Slot-Filter, 256-Byte-`0x0A08`-Drain), drehbare 2D-Bettzone (`bed_yaw_deg`) für Eckmontage & Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`, `UART Checksum Errors`) |
+| **Paket 2b – Paralleler Rust-DSP-Zweig (`firmware-rs/`)** | **Umgesetzt** | `no_std`-Crate `mr60bha2-dsp` (`#![deny(unsafe_code)]`, nur `libm`), `riscv32imac-unknown-none-elf` Cross-Compile (`12,6 KiB` `.text+.rodata`, `6.960 B` RAM vs. C++ `7.040 B`), **0-Diff C++/Rust-Konformitäts-Suite (31 Prüfpunkte)**, C++-`staticlib`-FFI-Linktest, `mr60bha2-cli replay` (inkl. `--bed-yaw`/`--bed-zone`) & 24-h-C++/Rust-Benchmark |
 | **Paket 3 – Benachrichtigungen, Frigate 0.17, KI-Benchmark, Beispiele & CI/Labor** | **Umgesetzt** | `push_image`-Toggle, Android-TTS-Fallback (`alarm_stream_max`), Cross-Modal-`no_breathing_ai`-Kontext, Frigate `status/audio` + `audio/state`, `scripts/benchmark_ai.py`, Dashboards/Beispiele, Labor-Fix (`ubuntu-24.04` + Mosquitto-Stderr), lokal gegen reales HA 2026.12.1 + Mosquitto verifiziert |
 | **Phase C – Echte Hardware- & 14-Tage-Dauerlauf-Validierung** | Offen | Schreibtisch-Test an Erwachsenem (`Adult (Desk Test)`), echte Handy-Pushs (iOS/Android DND & TTS), Puppen-Nachtbilder (`scripts/benchmark_ai.py`), Dead-Man-Summer, Prüfung der neuen Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`) |
 | **Phase D – Schattenbetrieb am Neugeborenen (≥ 14 Nächte)** | Offen | Auswertung von `usable_percent`, Aussetzern und `breathing_hints_shadow` vor Freigabe des Live-Alarms |
@@ -127,19 +127,49 @@ Eine Quellcode- und Community-Prüfung zu `Seeed-Projects/Seeed-mmWave-library`,
 - **Stand des Community-Reverse-Engineerings:**
   - `SergeyZh/hlk-ld6002-adt6101p-internals`: dokumentiert UART1-Bootloader, Boot-Pins (`boot0`/`boot1`), Flash-Layout und JTAG/SWD-Zugang.
   - `akkauppi/mr60bha2-internals` & `pit711/mr60bha2-radar-console`: analysierten Stock-Firmware `v1.6.12` (120 Range-Rows à ~5,74 cm, 32 Doppler-Bins à 17,28 cm/s, 4 kohärente komplexe Kanäle A/B/C/D). Bereits die **unmodifizierte Stock-Firmware v1.6.10/v1.6.12** besitzt einen Datensammelmodus (`0x0A32` RX1 / `0x0A34` RX2, zwei 8×32 komplexe Range-Doppler-Kacheln). Reproduzierbare Binärpatches auf Basis des offiziellen Seeed-`.bin` (Flash via TinyFrame `0x3000` + XMODEM-CRC) legen alle 4 Kanäle frei, bergen aber ein **echtes Brick-Risiko**, bei dem das Modul nur per J-Link/SWD-Adapter auf winzigen Lötpads wiederhergestellt werden kann (`Radar_Firmware_Recovery_Method-Jlink.zip`).
-- **Daraus abgeleitete 3-Stufen-Strategie:**
-  1. **Stufe 1 (Sicherer Eltern-Standard, umgesetzt):** Passiver Stock-UART (`0x0A13`/`0x0A04`/`0x0A16`/`0x0A17`/`0x0F09`/`0xFFFF`), null Brick-Risiko.
-  2. **Stufe 2 (Optionales R&D auf einem Zweitmodul):** Stock-Datensammelmodus (`0x0A32`/`0x0A34`) bzw. `mr60bha2-internals`, falls sich in Phase D zeigt, dass der ADT6101P-interne Range-Bin-Lock für 0,5–2 mm Neugeborenen-Hub nicht ausreicht.
-  3. **Stufe 3 (Langfristige offene Hardware-Alternative):** **Acconeer A121** (z. B. LilyGO T-Radar) mit offiziellem offenem SDK und dokumentiertem I/Q-Zugriff.
+- **Daraus abgeleitete 4-Stufen-Radar-Strategie:**
+  1. **Stufe 1 (Sicherer Eltern-Standard, umgesetzt):** Passiver Stock-UART (`0x0A13`/`0x0A04`/`0x0A16`/`0x0A17`/`0x0F09`/`0xFFFF`), drehbare 2D-Bettzone (`bed_yaw_deg`) für Mittel- und Eckmontage, null Brick-Risiko.
+  2. **Stufe 2 (Erweiterte Rohdaten ohne Risiko):** Stock-Datensammelmodus der unmodifizierten `v1.6.10`/`v1.6.12` (`0x0A32`/`0x0A34`, zwei 8×32 komplexe Range-Doppler-Kacheln) auf dem ESP32-C6 testen, falls der ADT6101P-interne Range-Bin-Lock für 0,5–2 mm Neugeborenen-Hub nicht ausreicht.
+  3. **Stufe 3 (Optionales R&D auf separatem Zweitmodul):** Reproduzierbarer Binärpatch-Pfad á la `akkauppi/mr60bha2-internals` für alle 4 komplexen Kanäle — **niemals** geschützte Hersteller-`.bin`-Dateien im Repo committen und nur mit vorhandenem J-Link/SWD-Recovery-Adapter testen.
+  4. **Stufe 4 (Langfristige offene Hardware-Alternative für v2.0):** **Acconeer A121** (z. B. LilyGO T-Radar) mit offiziellem offenem SDK und dokumentiertem I/Q-Zugriff ohne Closed-Source-Blackbox.
 
-### Paralleler Rust-DSP-Zweig (`firmware-rs/`)
+### Faktencheck: Hi-Link `HLK-LD6002H` (Säuglings-Modul) vs. `HLK-LD6002` (MR60BHA2) & „Baby Rolling“
+
+Die Prüfung der offiziellen Hi-Link-Produktseite (`hlktech.net/index.php?id=1293`), der chinesischen Hi-Link-Produktvorstellung (Oktober 2024, `eetrend.com`), mehrerer Datenblätter (`MR60BHA2_Breathing_and_Heartbeat_Module.pdf`, `HLK-LD6002` / `HLK-LD6002H` Manuals) sowie von `SergeyZh/hlk-ld6002-adt6101p-internals` beantwortet die Frage **Hardware vs. Software** eindeutig:
+
+| Merkmal | `HLK-LD6002` / Seeed `MR60BHA2` | Hi-Link `HLK-LD6002H` (Infant) |
+|---|---|---|
+| **Platine & Bauform** | **25 × 31,5 mm**, 2,0-mm-Pinheader | **38 × 40 × 8,5 mm** (~2× Fläche), 4-Pin 1,5-mm `HC-ZH-4PWT` |
+| **Versorgung** | **3,3 V** (bis 600 mA Spitze; ≥ 1 A empfohlen) | **5 V DC** (typ. 150 mA, 100–200 mA, eigener Regler) |
+| **Chip / Antenne** | Offiziell **Andar ADT6101P** (57–64 GHz 2T2R, 4 dBi) | 58–62 GHz FMCW, 8 dBm TX, 4 dBi, ±60° H / ±60° V; SoC von Hi-Link nicht öffentlich benannt |
+| **Direktpreis (Hi-Link)** | ~$11,58 (nur Modul) | ~$25,98 (> 2× Preis) |
+| **Algorithmus / Einsatz** | Erwachsene (0,4–1,5 m; Atmung 9–48/min, Puls 60–150 bpm) | Auf Säuglings-Vitalwerte abgestimmt (0,8–1,5 m; 60 s Anlaufzeit; empfohlen 0,8 m Höhe / 30° Neigung) |
+| **Firmware-Kompatibilität / RE** | Gut erforscht (`akkauppi`, `SergeyZh`) | **Kein öffentliches Reverse Engineering oder Firmware-Dump** (`SergeyZh` warnt explizit vor Cross-Flashing → Brick!) |
+
+- **Ergebnis Hardware vs. Software:** Es ist **sowohl andere Hardware als auch angepasste Firmware** — eine einfache Firmware-Übertragung auf den `MR60BHA2` ist ausgeschlossen.
+- **Falsifizierung der „Baby Rolling“-Behauptung:** Auf Hi-Links eigener Produktseite (`hlktech.net/index.php?id=1293`) und in der offiziellen Funktionsbeschreibung listet der `HLK-LD6002H` ausschließlich drei Zustände/Ausgaben: *(1) unbesetzt, (2) Person erkannt, (3) Atem- und Herzfrequenz*. Die Begriffe „Baby Rolling“ / „Baby Sleep Rolling Monitor“ stammen aus Drittanbieter-Shoptexten (z. B. Newegg-Reseller), die Hi-Links allgemeine Einleitung zu Schlafunfällen (*Bauchlage / aus dem Bett rollen*) als Modul-Feature umgedeutet haben.
+- **Physikalische Realität:** Ein einzelnes 60-GHz-Weitwinkel-Radar (±60° FOV, ~3,75 cm Entfernungsauflösung bei 4 GHz Bandbreite) kann **Rücken- vs. Bauchlage (Gesicht nach unten)** bei einem eingewickelten Säugling nicht zuverlässig allein aus RF-Echos unterscheiden. Was Radar sauber erkennt, ist ein **Grobbewegungs-Impuls beim Drehen** — und genau das erkennt CheckBabys `mr60bha2_dsp` bereits über `GROSS_MOTION` (Doppler, Phasengeschwindigkeit, 2D-Sprung > 12 cm). Echte **Bauchlage- / Gesicht-verdeckt-Erkennung** bleibt die Aufgabe der **Kamera + Safe-Sleep-KI** (unter strikter Wahrung des Privatmodus).
+
+### Eckmontage am Kinderbett / Beistellbett (`bed_yaw_deg`)
+
+Statt einer schwierigen Decken- oder Mittelmontage erlaubt die drehbare 2D-Bettzone (`bed_yaw_deg` in C++, Rust, FFI, ESPHome-YAML und `mr60bha2-cli replay`) die Montage an einer **standardisierten Bettecke** (`60×120 cm`, `70×140 cm`, `50×90 cm` Beistellbett):
+
+- **Koordinaten-Drehung:** Sensorkoordinaten `(x, y)` werden über `(cx, cy) = (x cos θ + y sin θ, -x sin θ + y cos θ)` in bettparallele Koordinaten gedreht (`θ = +35°` linke Ecke nach rechts gedreht, `-35°` rechte Ecke nach links gedreht).
+- **3D-Schrägabstands-Invarianz der Trennlinie:** Da der MR60BHA2 in 2D (`0x0A04`/`0x0A17`) entlang seiner geneigten Strahlebene den 3D-Schrägabstand skaliert (`k = r_slant / r_horiz > 1`), bleiben `X Max` / `Y Max` mit ~10–15 cm Reserve sauber abgedeckt, während die kritische Trennkante **`cx = 0`** (Bettgitter zwischen Baby und Elternbett im Beistellbett) bei jeder Montagehöhe exakt erhalten bleibt.
+- **Physik- & Sicherheitsregeln:** Weiterhin **50–80 cm** über der Matratze und **35–45° nach unten** neigen (nicht flach auf Matratzenhöhe auflegen); Halterung starr außer Reichweite des Kindes (Wand/Himmelstange) und USB-Kabel strikt hinter Möbeln (≥ 1 m Abstand) verlegen.
+
+### Paralleler Rust-DSP-Zweig (`firmware-rs/`) & 24-Stunden-Benchmark
 
 - Warum nicht einfach `duramson/mr60bha2-rs` übernehmen? Dessen `mr60bha2-proto 0.1.0` ist auf Linux-Hosts ausgelegt, verwirft bei fehlerhafter Header-Prüfsumme 7 Bytes statt Embedded-SOF-Resync, normalisiert `0x0A16` (Meter / 4-Byte) nicht und enthält weder Phasen-DSP noch eine Baby-Safety-Zustandsmaschine.
 - Unser eigener Workspace [`firmware-rs/`](../../firmware-rs/README.de.md) bietet:
-  - `mr60bha2-dsp`: `#![no_std]`, `#![deny(unsafe_code)]`, nur `libm` als externe Abhängigkeit, sauber cross-kompiliert für den XIAO ESP32-C6 (`riscv32imac-unknown-none-elf`: **12,2 KiB** `.text+.rodata`, **6.960 B** RAM vs. C++ **7.032 B**).
+  - `mr60bha2-dsp`: `#![no_std]`, `#![deny(unsafe_code)]`, nur `libm` als externe Abhängigkeit, sauber cross-kompiliert für den XIAO ESP32-C6 (`riscv32imac-unknown-none-elf`: **12,6 KiB** `.text+.rodata`, **6.960 B** RAM vs. C++ **7.040 B**).
   - Optionale `extern "C"`-FFI-Brücke (`--features ffi` + [`checkbaby_mr60bha2_ffi.h`](../../firmware-rs/crates/mr60bha2-dsp/include/checkbaby_mr60bha2_ffi.h)), im echten C++-Linktest (`ffi_smoke.cpp`) gegen `libmr60bha2_dsp.a` verifiziert.
-  - Gemeinsame Konformitäts-Testsuite ([`esphome/tests/conformance_scenarios.txt`](../../esphome/tests/conformance_scenarios.txt)) über alle 8 Szenarien (26 `EVAL`-Prüfpunkte) mit **0 Diff-Zeilen** zwischen C++ und Rust (in CI automatisiert).
-  - `mr60bha2-cli replay` zur Offline-Analyse echter binärer oder Hex-UART-Mitschnitte direkt auf dem Laptop.
+  - Gemeinsame Konformitäts-Testsuite ([`esphome/tests/conformance_scenarios.txt`](../../esphome/tests/conformance_scenarios.txt)) über alle 9 Szenarien (**31 `EVAL`-Prüfpunkte**, inkl. Eckmontage-Eltern-Ausschluss) mit **0 Diff-Zeilen** zwischen C++ und Rust (in CI automatisiert).
+  - `mr60bha2-cli replay` zur Offline-Analyse echter binärer oder Hex-UART-Mitschnitte direkt auf dem Laptop (inkl. `--bed-yaw` und `--bed-zone`).
+- **Gemessener 24-Stunden-Benchmark (`23,16 MB` UART-Bytes + `43.200` volle Goertzel-Ticks, 3 Läufe, identische Werte `36,00/min` & `126,00 bpm`):**
+  - C++ `g++ -O2`: `feed 173,1 ms`, `eval 6.896 ms` (`159,6 µs/Tick`) | `g++ -O3`: `122,8 ms` / `6.858 ms` | `clang++ -O3`: `170,2 ms` / `6.265 ms` (`145,0 µs/Tick`)
+  - Rust `rustc --release` (LTO, `no_std` `libm`): `feed 163,8 ms`, `eval 7.855 ms` (`181,8 µs/Tick`)
+  - **Fazit:** Durchsatzseitig praktisch gleichauf (< 0,1 % ESP32-C6-CPU-Last); der Vorteil von Rust liegt in Speichersicherheit, 0-Diff-Gegenprüfung und Host-Tooling.
 
 ---
 

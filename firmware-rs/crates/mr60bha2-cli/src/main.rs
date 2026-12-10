@@ -152,6 +152,12 @@ fn run_conformance(path: &str, out_w: &mut impl io::Write) -> Result<(), String>
             "ENTER_DELAY" => {
                 proc.config_mut().enter_delay_s = p_f32(1)?;
             }
+            "BED_ZONE" => {
+                proc.set_bed_zone(p_f32(1)?, p_f32(2)?, p_f32(3)?, p_f32(4)?);
+            }
+            "BED_YAW" => {
+                proc.set_bed_yaw_deg(p_f32(1)?);
+            }
             "RAW_HEX" => {
                 let t_s = p_f64(1)?;
                 let hex = parts
@@ -357,10 +363,10 @@ fn split_hex_line(line: &str, format: ReplayFormat, line_no: usize) -> Result<(O
 
 fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String> {
     let path = args.first().ok_or_else(|| {
-        "usage: mr60bha2-cli replay <file> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--step-ms 10] [--eval-s 2.0]"
+        "usage: mr60bha2-cli replay <file> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--step-ms 10] [--eval-s 2.0] [--bed-yaw deg] [--bed-zone x_min,x_max,y_min,y_max]"
             .to_string()
     })?;
-    let mut profile = Profile::Infant;
+    let mut cfg = Config::default();
     let mut format = ReplayFormat::Auto;
     let mut step_ms: f64 = 10.0;
     let mut eval_s: f64 = 2.0;
@@ -370,7 +376,7 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
         match args[idx].as_str() {
             "--profile" => {
                 idx += 1;
-                profile = match args.get(idx).map(String::as_str) {
+                cfg.profile = match args.get(idx).map(String::as_str) {
                     Some("infant") => Profile::Infant,
                     Some("adult") => Profile::Adult,
                     other => return Err(format!("invalid --profile {other:?}")),
@@ -408,16 +414,43 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
                     return Err("--eval-s must be positive".to_string());
                 }
             }
+            "--bed-yaw" => {
+                idx += 1;
+                let yaw = args
+                    .get(idx)
+                    .ok_or("missing --bed-yaw value")?
+                    .parse::<f32>()
+                    .map_err(|e| e.to_string())?;
+                if !yaw.is_finite() || !(-90.0..=90.0).contains(&yaw) {
+                    return Err("--bed-yaw must be finite within [-90, 90]".to_string());
+                }
+                cfg.bed_yaw_deg = yaw;
+            }
+            "--bed-zone" => {
+                idx += 1;
+                let raw_zone = args.get(idx).ok_or("missing --bed-zone value")?;
+                let vals: Result<Vec<f32>, _> =
+                    raw_zone.split(',').map(|s| s.trim().parse::<f32>()).collect();
+                let vals = vals.map_err(|e| format!("invalid --bed-zone: {e}"))?;
+                if vals.len() != 4 || vals.iter().any(|v| !v.is_finite()) {
+                    return Err("--bed-zone expects x_min,x_max,y_min,y_max (4 finite numbers)".to_string());
+                }
+                if vals[0] > vals[1] || vals[2] < 0.0 || vals[2] > vals[3] {
+                    return Err("--bed-zone requires x_min <= x_max and 0 <= y_min <= y_max".to_string());
+                }
+                cfg.bed_x_min_cm = vals[0];
+                cfg.bed_x_max_cm = vals[1];
+                cfg.bed_y_min_cm = vals[2];
+                cfg.bed_y_max_cm = vals[3];
+                cfg.bed_distance_min_cm = vals[2];
+                cfg.bed_distance_max_cm = vals[3];
+            }
             other => return Err(format!("unknown flag '{other}'")),
         }
         idx += 1;
     }
 
     let raw = fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
-    let cfg = Config {
-        profile,
-        ..Default::default()
-    };
     let mut proc = Mr60bha2Processor::new(cfg);
     let mut counts: BTreeMap<u16, u32> = BTreeMap::new();
     let mut next_eval: Option<f64> = None;
@@ -545,7 +578,7 @@ fn main() -> ExitCode {
         },
         Some("replay") => run_replay(&args[1..], &mut stdout),
         _ => Err(
-            "usage:\n  mr60bha2-cli conformance <scenarios.txt>\n  mr60bha2-cli replay <capture.bin|hex> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--step-ms 10] [--eval-s 2.0]"
+            "usage:\n  mr60bha2-cli conformance <scenarios.txt>\n  mr60bha2-cli replay <capture.bin|hex> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--step-ms 10] [--eval-s 2.0] [--bed-yaw deg] [--bed-zone x_min,x_max,y_min,y_max]"
                 .to_string(),
         ),
     };
@@ -597,7 +630,7 @@ mod tests {
         run_conformance(scenarios.to_str().unwrap(), &mut out).unwrap();
         let text = String::from_utf8(out).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 26);
+        assert_eq!(lines.len(), 31);
         assert!(lines.iter().any(|l| {
             l.contains("SCENARIO=infant_phase_and_breath_hold")
                 && l.contains("status=periodic")
@@ -629,6 +662,23 @@ mod tests {
             l.contains("SCENARIO=alt_position_gross_motion_clears_breathing_evidence")
                 && l.contains("t=7.50")
                 && l.contains("status=unusable")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=corner_mount_rotated_crib_zone_rejects_parent")
+                && l.contains("t=1.50")
+                && l.contains("targets=2 in_bed_targets=1")
+                && l.contains("status=periodic")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=corner_mount_rotated_crib_zone_rejects_parent")
+                && l.contains("t=14.50")
+                && l.contains("status=bed_empty")
+        }));
+        assert!(lines.iter().any(|l| {
+            l.contains("SCENARIO=corner_mount_rotated_crib_zone_rejects_parent")
+                && l.contains("t=26.50")
+                && l.contains("in_bed=1")
+                && l.contains("status=periodic")
         }));
     }
 
@@ -782,15 +832,53 @@ mod tests {
         assert!(text_resync.contains("FRAME 0xFFFF (0xFFFF Firmware) = 1"));
         assert!(text_resync.contains("FRAME 0x0A14 (0x0A14 BreathRate) = 1"));
 
-        // Reject invalid flags / non-positive intervals.
-        let bad_args = vec![
-            bin_path.to_string_lossy().into_owned(),
-            "--eval-s".to_string(),
-            "0".to_string(),
-        ];
-        assert!(run_replay(&bad_args, &mut Vec::new()).is_err());
+        // 6) Corner-mount replay flags (--bed-yaw + --bed-zone) apply rotated crib zone and reject invalid values.
+        let mut t_payload = Vec::with_capacity(4 + 32);
+        t_payload.extend_from_slice(&2u32.to_le_bytes());
+        // Parent outside left crib rail: sensor (-0.467, 0.406) -> crib (-15, 60) -> rejected
+        t_payload.extend_from_slice(&(-0.467f32).to_le_bytes());
+        t_payload.extend_from_slice(&0.406f32.to_le_bytes());
+        t_payload.extend_from_slice(&0i32.to_le_bytes());
+        t_payload.extend_from_slice(&1i32.to_le_bytes());
+        // Baby straight ahead of boresight: sensor (0.00, 0.90) -> crib (+51.6, +73.7) -> accepted
+        t_payload.extend_from_slice(&0.00f32.to_le_bytes());
+        t_payload.extend_from_slice(&0.90f32.to_le_bytes());
+        t_payload.extend_from_slice(&0i32.to_le_bytes());
+        t_payload.extend_from_slice(&2i32.to_le_bytes());
+        let corner_path = tmp.join("checkbaby_test_corner.hex");
+        let corner_content = format!(
+            "1.00 {}\n1.00 {}\n",
+            hex_str(&encode_vec(FRAME_TARGET_INFO, &t_payload)),
+            hex_str(&breath_frame),
+        );
+        fs::write(&corner_path, corner_content).unwrap();
+        let mut out_corner = Vec::new();
+        run_replay(
+            &[
+                corner_path.to_string_lossy().into_owned(),
+                "--bed-yaw".to_string(),
+                "35".to_string(),
+                "--bed-zone".to_string(),
+                "0,75,20,135".to_string(),
+            ],
+            &mut out_corner,
+        )
+        .unwrap();
+        let text_corner = String::from_utf8(out_corner).unwrap();
+        assert!(text_corner.contains("targets=2 in_bed_targets=1"));
+        assert!(text_corner.contains("status=periodic"));
 
-        for p in [hex_path, bin_path, epoch_path, spaced_path, gap_path, resync_path] {
+        // Reject invalid flags / non-positive intervals / out-of-range yaw or bed-zone.
+        for bad_args in [
+            vec![bin_path.to_string_lossy().into_owned(), "--eval-s".to_string(), "0".to_string()],
+            vec![bin_path.to_string_lossy().into_owned(), "--bed-yaw".to_string(), "120".to_string()],
+            vec![bin_path.to_string_lossy().into_owned(), "--bed-zone".to_string(), "50,10,20,120".to_string()],
+            vec![bin_path.to_string_lossy().into_owned(), "--bed-zone".to_string(), "0,60,-5,120".to_string()],
+        ] {
+            assert!(run_replay(&bad_args, &mut Vec::new()).is_err());
+        }
+
+        for p in [hex_path, bin_path, epoch_path, spaced_path, gap_path, resync_path, corner_path] {
             let _ = fs::remove_file(p);
         }
     }

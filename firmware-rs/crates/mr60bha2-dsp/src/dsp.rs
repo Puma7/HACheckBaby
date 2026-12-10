@@ -48,11 +48,16 @@ impl VitalStatus {
 pub struct Config {
     pub profile: Profile,
     pub use_2d_zone: bool,
-    /// 2D crib zone in sensor coordinates (centimetres): x = left/right, y = forward.
+    /// 2D crib zone in crib-aligned coordinates (centimetres): x = left/right, y = forward.
+    /// When `bed_yaw_deg == 0.0`, crib coordinates match sensor coordinates.
+    /// When mounted in a crib corner and angled diagonally toward the mattress center, set
+    /// `bed_yaw_deg` to the horizontal angle the sensor boresight is turned clockwise from crib +Y
+    /// (e.g. +35 deg for a left-corner mount aimed right, -35 deg for a right-corner mount aimed left).
     pub bed_x_min_cm: f32,
     pub bed_x_max_cm: f32,
     pub bed_y_min_cm: f32,
     pub bed_y_max_cm: f32,
+    pub bed_yaw_deg: f32,
     /// 1D distance fallback window (`0x0A16`) when `0x0A04` is absent or loses a still target <1.5 m.
     pub bed_distance_min_cm: f32,
     pub bed_distance_max_cm: f32,
@@ -81,6 +86,7 @@ impl Default for Config {
             bed_x_max_cm: 45.0,
             bed_y_min_cm: 25.0,
             bed_y_max_cm: 120.0,
+            bed_yaw_deg: 0.0,
             bed_distance_min_cm: 25.0,
             bed_distance_max_cm: 120.0,
             enter_delay_s: 10.0,
@@ -382,6 +388,10 @@ impl Mr60bha2Processor {
         self.cfg.bed_y_max_cm = y_max_cm;
     }
 
+    pub fn set_bed_yaw_deg(&mut self, yaw_deg: f32) {
+        self.cfg.bed_yaw_deg = yaw_deg;
+    }
+
     pub fn set_distance_window(&mut self, min_cm: f32, max_cm: f32) {
         self.cfg.bed_distance_min_cm = min_cm;
         self.cfg.bed_distance_max_cm = max_cm;
@@ -647,6 +657,21 @@ impl Mr60bha2Processor {
         }
     }
 
+    fn in_2d_bed_zone(&self, x_cm: f32, y_cm: f32) -> bool {
+        let (cx, cy) = if self.cfg.bed_yaw_deg != 0.0 {
+            let rad = self.cfg.bed_yaw_deg * (core::f32::consts::PI / 180.0);
+            let c = libm::cosf(rad);
+            let s = libm::sinf(rad);
+            (x_cm * c + y_cm * s, -x_cm * s + y_cm * c)
+        } else {
+            (x_cm, y_cm)
+        };
+        cx >= self.cfg.bed_x_min_cm
+            && cx <= self.cfg.bed_x_max_cm
+            && cy >= self.cfg.bed_y_min_cm
+            && cy <= self.cfg.bed_y_max_cm
+    }
+
     fn phase_rate_hz(&self, now_s: f64) -> f32 {
         let cutoff = now_s - 5.0;
         let oldest = (self.phase_ts_head + PHASE_TS_CAP - self.phase_ts_count) % PHASE_TS_CAP;
@@ -787,10 +812,7 @@ impl Mr60bha2Processor {
                     };
                     self.alt_pos_in_bed = self.alt_pos_valid_target
                         && if self.cfg.use_2d_zone {
-                            x_cm >= self.cfg.bed_x_min_cm
-                                && x_cm <= self.cfg.bed_x_max_cm
-                                && y_cm >= self.cfg.bed_y_min_cm
-                                && y_cm <= self.cfg.bed_y_max_cm
+                            self.in_2d_bed_zone(x_cm, y_cm)
                         } else {
                             dist_cm >= self.cfg.bed_distance_min_cm
                                 && dist_cm <= self.cfg.bed_distance_max_cm
@@ -856,10 +878,7 @@ impl Mr60bha2Processor {
                         self.closest_any_2d_cm = dist_cm;
                         have_any = true;
                     }
-                    let inside = x_cm >= self.cfg.bed_x_min_cm
-                        && x_cm <= self.cfg.bed_x_max_cm
-                        && y_cm >= self.cfg.bed_y_min_cm
-                        && y_cm <= self.cfg.bed_y_max_cm;
+                    let inside = self.in_2d_bed_zone(x_cm, y_cm);
                     if inside {
                         self.targets_in_bed += 1;
                         if !have_in_bed || dist_cm < self.best_2d_distance_cm {

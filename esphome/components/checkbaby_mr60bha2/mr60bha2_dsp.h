@@ -74,11 +74,16 @@ inline const char *vital_status_str(VitalStatus s) {
 struct Config {
   Profile profile = Profile::INFANT;
   bool use_2d_zone = true;
-  // 2D crib zone in sensor coordinates (centimetres): x = left/right, y = forward.
+  // 2D crib zone in crib-aligned coordinates (centimetres): x = left/right, y = forward.
+  // When bed_yaw_deg == 0, crib coordinates match sensor coordinates.
+  // When mounted in a crib corner and angled diagonally toward the mattress center, set
+  // bed_yaw_deg to the horizontal angle the sensor boresight is turned clockwise from crib +Y
+  // (e.g. +35 deg for a left-corner mount aimed right, -35 deg for a right-corner mount aimed left).
   float bed_x_min_cm = -45.0f;
   float bed_x_max_cm = 45.0f;
   float bed_y_min_cm = 25.0f;
   float bed_y_max_cm = 120.0f;
+  float bed_yaw_deg = 0.0f;
   // 1D distance fallback window (0x0A16) when 0x0A04 is absent or loses a still target <1.5 m.
   float bed_distance_min_cm = 25.0f;
   float bed_distance_max_cm = 120.0f;
@@ -217,6 +222,8 @@ class Mr60bha2Processor {
     cfg_.bed_y_min_cm = y_min_cm;
     cfg_.bed_y_max_cm = y_max_cm;
   }
+
+  void set_bed_yaw_deg(float yaw_deg) { cfg_.bed_yaw_deg = yaw_deg; }
 
   void set_distance_window(float min_cm, float max_cm) {
     cfg_.bed_distance_min_cm = min_cm;
@@ -459,6 +466,22 @@ class Mr60bha2Processor {
     }
   }
 
+  /// Transform sensor-frame (x_cm, y_cm) into crib-aligned coordinates via `bed_yaw_deg`
+  /// and test whether the point falls inside the configured 2D crib rectangle.
+  bool in_2d_bed_zone_(float x_cm, float y_cm) const {
+    float cx = x_cm;
+    float cy = y_cm;
+    if (cfg_.bed_yaw_deg != 0.0f) {
+      const float rad = cfg_.bed_yaw_deg * (kPi / 180.0f);
+      const float c = std::cos(rad);
+      const float s = std::sin(rad);
+      cx = x_cm * c + y_cm * s;
+      cy = -x_cm * s + y_cm * c;
+    }
+    return cx >= cfg_.bed_x_min_cm && cx <= cfg_.bed_x_max_cm &&
+           cy >= cfg_.bed_y_min_cm && cy <= cfg_.bed_y_max_cm;
+  }
+
   float phase_rate_hz_(double now_s) const {
     const double cutoff = now_s - 5.0;
     const size_t oldest = (phase_ts_head_ + PHASE_TS_CAP - phase_ts_count_) % PHASE_TS_CAP;
@@ -582,8 +605,7 @@ class Mr60bha2Processor {
           alt_pos_dist_cm_ = alt_pos_valid_target_ ? dist_cm : 0.0f;
           alt_pos_in_bed_ = alt_pos_valid_target_ &&
                             (cfg_.use_2d_zone
-                                 ? (x_cm >= cfg_.bed_x_min_cm && x_cm <= cfg_.bed_x_max_cm &&
-                                    y_cm >= cfg_.bed_y_min_cm && y_cm <= cfg_.bed_y_max_cm)
+                                 ? in_2d_bed_zone_(x_cm, y_cm)
                                  : (dist_cm >= cfg_.bed_distance_min_cm && dist_cm <= cfg_.bed_distance_max_cm));
           if (alt_pos_valid_target_) {
             const double dt = now_s - prev_s;
@@ -637,8 +659,7 @@ class Mr60bha2Processor {
             closest_any_2d_cm_ = dist_cm;
             have_any = true;
           }
-          const bool inside = (x_cm >= cfg_.bed_x_min_cm && x_cm <= cfg_.bed_x_max_cm &&
-                               y_cm >= cfg_.bed_y_min_cm && y_cm <= cfg_.bed_y_max_cm);
+          const bool inside = in_2d_bed_zone_(x_cm, y_cm);
           if (inside) {
             ++targets_in_bed_;
             if (!have_in_bed || dist_cm < best_2d_distance_cm_) {

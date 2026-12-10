@@ -110,6 +110,8 @@ checkbaby_mr60bha2:
   bed_x_max_cm: 45
   bed_y_min_cm: 25
   bed_y_max_cm: 120
+  # 0 deg = centered straight ahead; +/-30..40 deg = corner mount aimed diagonally into the crib.
+  bed_yaw_deg: 0
   bed_distance_min_cm: 25
   bed_distance_max_cm: 120
   enter_delay: 10s
@@ -202,7 +204,7 @@ number:
     entity_category: config
     unit_of_measurement: cm
     min_value: -150
-    max_value: 0
+    max_value: 100
     step: 5
     initial_value: -45
     optimistic: true
@@ -214,7 +216,7 @@ number:
     name: "Bed Zone X Max"
     entity_category: config
     unit_of_measurement: cm
-    min_value: 0
+    min_value: -100
     max_value: 150
     step: 5
     initial_value: 45
@@ -251,6 +253,20 @@ number:
       then:
         - lambda: "id(radar_hub).set_bed_y_max_cm(x);"
         - lambda: "id(radar_hub).set_bed_distance_max_cm(x);"
+  - platform: template
+    name: "Bed Zone Yaw"
+    icon: mdi:angle-acute
+    entity_category: config
+    unit_of_measurement: "°"
+    min_value: -60
+    max_value: 60
+    step: 5
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+    on_value:
+      then:
+        - lambda: "id(radar_hub).set_bed_yaw_deg(x);"
   - platform: template
     name: "Leave Bed Delay"
     entity_category: config

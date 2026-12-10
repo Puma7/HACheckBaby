@@ -16,6 +16,7 @@ CONF_BED_X_MIN_CM = "bed_x_min_cm"
 CONF_BED_X_MAX_CM = "bed_x_max_cm"
 CONF_BED_Y_MIN_CM = "bed_y_min_cm"
 CONF_BED_Y_MAX_CM = "bed_y_max_cm"
+CONF_BED_YAW_DEG = "bed_yaw_deg"
 CONF_BED_DISTANCE_MIN_CM = "bed_distance_min_cm"
 CONF_BED_DISTANCE_MAX_CM = "bed_distance_max_cm"
 CONF_ENTER_DELAY = "enter_delay"
@@ -37,6 +38,7 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_BED_X_MAX_CM, default=45.0): cv.float_,
             cv.Optional(CONF_BED_Y_MIN_CM, default=25.0): cv.float_,
             cv.Optional(CONF_BED_Y_MAX_CM, default=120.0): cv.float_,
+            cv.Optional(CONF_BED_YAW_DEG, default=0.0): cv.float_range(min=-90.0, max=90.0),
             cv.Optional(CONF_BED_DISTANCE_MIN_CM, default=25.0): cv.float_,
             cv.Optional(CONF_BED_DISTANCE_MAX_CM, default=120.0): cv.float_,
             cv.Optional(CONF_ENTER_DELAY, default="10s"): cv.positive_time_period_seconds,
@@ -68,6 +70,7 @@ async def to_code(config):
     cg.add(var.set_bed_x_max_cm(config[CONF_BED_X_MAX_CM]))
     cg.add(var.set_bed_y_min_cm(config[CONF_BED_Y_MIN_CM]))
     cg.add(var.set_bed_y_max_cm(config[CONF_BED_Y_MAX_CM]))
+    cg.add(var.set_bed_yaw_deg(config[CONF_BED_YAW_DEG]))
     cg.add(var.set_bed_distance_min_cm(config[CONF_BED_DISTANCE_MIN_CM]))
     cg.add(var.set_bed_distance_max_cm(config[CONF_BED_DISTANCE_MAX_CM]))
     cg.add(var.set_enter_delay_s(config[CONF_ENTER_DELAY].total_seconds))

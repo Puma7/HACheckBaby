@@ -115,4 +115,36 @@ ALT 11.0 0.0 0.95
 BREATH 11.0 0.0
 EVAL 11.5
 
+SCENARIO corner_mount_rotated_crib_zone_rejects_parent
+# Left-corner mount on a 60x120 cm crib (60 cm elevation): sensor turned +35 deg clockwise into crib.
+# Rotated crib bounds X=[0, 75] cm, Y=[20, 135] cm exclude a parent sleeping 15 cm outside the left rail.
+LEAVE_DELAY 10.0
+BED_ZONE 0.0 75.0 20.0 135.0
+BED_YAW 35.0
+# Baby straight ahead along sensor boresight at (0.00, 0.90) m -> crib (cx=+51.6, cy=+73.7) cm -> INSIDE.
+# Parent 15 cm past left crib rail at crib (-15, 60) -> sensor (-0.467, 0.406) m -> REJECTED!
+TARGETS 1.0 2 -0.467 0.406 0 1 0.00 0.90 0 2
+BREATH 1.0 38.0
+EVAL 1.5
+# Only parent present beside the crib -> targets_in_bed=0 -> pending UNUSABLE then BED_EMPTY.
+TARGETS 3.0 1 -0.467 0.406 0 1
+BREATH 3.0 16.0
+EVAL 3.5
+TARGETS 14.0 1 -0.467 0.406 0 1
+BREATH 14.0 16.0
+EVAL 14.5
+# Far crib corner baby via 0x0A17 fallback: crib (5, 115) cm -> sensor (-0.619, 0.971) m -> INSIDE after enter_delay!
+TARGETS 15.0 0
+ALT 15.0 -0.619 0.971
+BREATH 15.0 36.0
+EVAL 15.5
+TARGETS 20.0 0
+ALT 20.0 -0.619 0.971
+BREATH 20.0 36.0
+TARGETS 26.0 0
+ALT 26.0 -0.619 0.971
+BREATH 26.0 36.0
+EVAL 26.5
+
+
 
