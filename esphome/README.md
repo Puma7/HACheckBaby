@@ -16,9 +16,9 @@ Seeed's stock ESPHome component (`seeed_mr60bha2`) has four limitations that hur
 - Parses raw **`0x0A13` phase frames** (`total_phase`, `breath_phase`, `heart_phase`, ~144° per mm of chest movement at 60 GHz) using an ESP32-C6-optimized single-pass Goertzel spectral scan (dual-channel `total_phase` + `breath_phase`) in two live-switchable bands:
   - **`Infant (20-90/min)`**: breathing 20–90/min, heart 90–200 bpm.
   - **`Adult (Desk Test)`**: breathing 9–36/min, heart 48–120 bpm — so you can validate breath-hold, leave-zone and rate tracking on yourself right on your desk.
-- Uses **`0x0A04` 2D crib coordinates `(x, y)`** (with automatic `0x0A16` distance-window fallback when the radar lowers 2D tracking sensitivity inside `< 1.5 m` vital mode) and asymmetric debounce (**10 s** enter / **60 s** leave), ignoring parents standing outside the crib zone.
+- Uses **`0x0A04` 2D crib coordinates `(x, y)`** (filtering empty `(0, 0)` target slots, with automatic `0x0A16` distance-window fallback supporting both meters and cm as well as legacy 4-byte float payloads, plus `0x0A17` fallback) and asymmetric debounce (**10 s** enter / **60 s** leave), ignoring parents standing outside the crib zone.
 - Detects **gross body movement** via phase velocity and Doppler (`dop_index`) so rolling or lifting the baby never triggers a false no-breathing alert.
-- Publishes every **2 s** without deduplication, uses a wrap-safe 64-bit monotonic clock, and clears rates to `unknown` (`NAN`) as soon as the bed is empty or the radar is unusable.
+- Publishes every **2 s** without deduplication, uses a wrap-safe 64-bit monotonic clock, drains large `0x0A08` point-cloud frames cleanly (up to 256-byte payloads), and clears rates to `unknown` (`NAN`) as soon as the bed is empty or the radar is unusable.
 - Automatically turns **off** the bright onboard WS2812 RGB LED on boot for nursery use, and includes `captive_portal:` plus `Restart` / `Safe Mode` buttons for recovery.
 
 ## Flashing onto the MR60BHA2 Kit (XIAO ESP32-C6)
@@ -60,9 +60,17 @@ In CheckBaby (**Sleep place** settings — works both with Frigate camera/audio 
 | **Presence sensor for the bed** | `binary_sensor.checkbaby_radar_crib_in_bed` |
 | **Motion sensor** *(optional, for Radar-Only)* | `binary_sensor.checkbaby_radar_crib_motion` |
 
+### Diagnostic Entities (Hardware Verification)
+
+Three diagnostic entities help verify your physical MR60BHA2 module right from Home Assistant:
+
+- **`text_sensor.checkbaby_radar_crib_radar_firmware`**: passive radar module firmware version from `0xFFFF` (e.g. `1.6.10` or `1.6.12`, `unknown` until received).
+- **`sensor.checkbaby_radar_crib_phase_frame_rate`**: measured arrival rate of raw `0x0A13` phase frames in Hz (typically ~10 Hz on v1.6.4+ or ~25 Hz on v1.6.3; `0 Hz` indicates `0x0A13` is absent and the component is falling back to built-in rates).
+- **`sensor.checkbaby_radar_crib_uart_checksum_errors`**: cumulative TinyFrame checksum errors (should remain `0` after boot).
+
 Leave **Breathing-movement alert** switched **off** (shadow mode) for the first 1–2 weeks of real nights and review the nightly vital-coverage report before enabling live alerts.
 
-## Running the C++ DSP Unit Tests
+## Running the C++ DSP Unit Tests & Parallel Rust Conformance Suite
 
 ```bash
 g++ -std=c++17 -Wall -Wextra -Werror -O2 \
@@ -70,3 +78,6 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
   esphome/tests/test_mr60bha2_dsp.cpp -o /tmp/test_mr60bha2_dsp
 /tmp/test_mr60bha2_dsp
 ```
+
+A parallel `no_std` Rust implementation of the exact same UART parser and DSP core (with `riscv32imac-unknown-none-elf` cross-compilation, C FFI bridge, UART capture replay CLI, and a shared C++/Rust conformance check) lives in [`firmware-rs/`](../firmware-rs/README.md).
+

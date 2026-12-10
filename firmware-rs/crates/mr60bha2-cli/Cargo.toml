@@ -1,0 +1,11 @@
+[package]
+name = "mr60bha2-cli"
+description = "Host UART replay, diagnostic inspector, and C++/Rust conformance verifier for CheckBaby MR60BHA2 DSP."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mr60bha2-dsp = { path = "../mr60bha2-dsp" }
+libm = "0.2"

@@ -47,6 +47,44 @@ jobs:
           esphome/tests/test_mr60bha2_dsp.cpp
           -o /tmp/test_mr60bha2_dsp
           && /tmp/test_mr60bha2_dsp
+  rust-dsp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: riscv32imac-unknown-none-elf
+      - name: Rust unit tests (workspace + FFI)
+        run: |
+          cargo test --manifest-path firmware-rs/Cargo.toml --workspace --locked
+          cargo test --manifest-path firmware-rs/Cargo.toml -p mr60bha2-dsp --features ffi --locked
+      - name: Rust Clippy (deny warnings)
+        run: |
+          cargo clippy --manifest-path firmware-rs/Cargo.toml --workspace --all-targets --locked -- -D warnings
+          cargo clippy --manifest-path firmware-rs/Cargo.toml -p mr60bha2-dsp --features ffi --locked -- -D warnings
+      - name: Cross-compile no_std DSP for ESP32-C6 (riscv32imac-unknown-none-elf)
+        run: |
+          cargo build --manifest-path firmware-rs/Cargo.toml --release -p mr60bha2-dsp --target riscv32imac-unknown-none-elf --locked
+          cargo build --manifest-path firmware-rs/Cargo.toml --release -p mr60bha2-dsp --features ffi --target riscv32imac-unknown-none-elf --locked
+      - name: Shared C++ vs Rust conformance diff
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 \
+            -I esphome/components/checkbaby_mr60bha2 \
+            esphome/tests/conformance_runner.cpp -o /tmp/conformance_runner
+          /tmp/conformance_runner esphome/tests/conformance_scenarios.txt > /tmp/cpp_conformance.txt
+          cargo run --quiet --manifest-path firmware-rs/Cargo.toml -p mr60bha2-cli --locked -- \
+            conformance esphome/tests/conformance_scenarios.txt > /tmp/rs_conformance.txt
+          diff -u /tmp/cpp_conformance.txt /tmp/rs_conformance.txt
+      - name: C++ staticlib FFI link smoke test
+        run: |
+          cargo rustc --manifest-path firmware-rs/Cargo.toml --release -p mr60bha2-dsp --features std,ffi --locked --crate-type staticlib
+          g++ -std=c++17 -Wall -Wextra -Werror -O2 \
+            -I firmware-rs/crates/mr60bha2-dsp/include \
+            firmware-rs/crates/mr60bha2-dsp/tests/ffi_smoke.cpp \
+            firmware-rs/target/release/libmr60bha2_dsp.a -lpthread -ldl -lm \
+            -o /tmp/ffi_smoke
+          /tmp/ffi_smoke
   hassfest:
     runs-on: ubuntu-latest
     steps:
@@ -62,3 +100,4 @@ jobs:
           # Brand images, repository description and topics matter for the HACS
           # default list only; they follow before v1.0 (see docs/MASTERPLAN.md).
           ignore: brands description topics
+

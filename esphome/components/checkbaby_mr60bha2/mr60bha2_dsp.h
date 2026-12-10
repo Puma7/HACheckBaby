@@ -27,13 +27,16 @@ constexpr uint16_t FRAME_PHASE = 0x0A13;
 constexpr uint16_t FRAME_BREATH_RATE = 0x0A14;
 constexpr uint16_t FRAME_HEART_RATE = 0x0A15;
 constexpr uint16_t FRAME_DISTANCE = 0x0A16;
+constexpr uint16_t FRAME_ALT_POSITION = 0x0A17;
+constexpr uint16_t FRAME_STATUS_CODE = 0x0A29;
 constexpr uint16_t FRAME_HUMAN_EXIST = 0x0F09;
 constexpr uint16_t FRAME_FIRMWARE = 0xFFFF;
 
-constexpr size_t MAX_PAYLOAD_LEN = 128;
+constexpr size_t MAX_PAYLOAD_LEN = 256;
 constexpr size_t MAX_FRAME_LEN = 8 + MAX_PAYLOAD_LEN + 1;
 constexpr size_t MAX_TARGETS = 6;
 constexpr size_t PHASE_RING_CAP = 256;
+constexpr size_t PHASE_TS_CAP = 32;
 constexpr size_t DSP_GRID_CAP = 128;
 constexpr size_t SPECTRUM_BIN_CAP = 128;
 constexpr float kPi = 3.14159265358979323846f;
@@ -113,10 +116,14 @@ struct Output {
   float distance_cm = NAN;
   float phase_amplitude = 0.0f;
   float phase_snr = 0.0f;
+  float phase_rate_hz = 0.0f;
   uint32_t target_count = 0;
   uint32_t targets_in_bed = 0;
   uint32_t frames_ok = 0;
+  uint32_t phase_frames_ok = 0;
   uint32_t checksum_errors = 0;
+  uint16_t status_code = 0;
+  bool has_status_code = false;
   uint8_t fw_major = 0;
   uint8_t fw_sub = 0;
   uint8_t fw_modified = 0;
@@ -184,6 +191,15 @@ inline float read_f32_le(const uint8_t *p) {
 
 inline float wrap_pi(float d) {
   return std::remainder(d, kTwoPi);
+}
+
+/// Normalize 0x0A16 distance readings: some MR60BHA2 firmwares report metres (< 10.0)
+/// while others report centimetres (>= 10.0).
+inline float normalize_range_cm(float value) {
+  if (std::isfinite(value) && value > 0.0f && value < 10.0f) {
+    return value * 100.0f;
+  }
+  return value;
 }
 
 class Mr60bha2Processor {
@@ -261,7 +277,10 @@ class Mr60bha2Processor {
   Output evaluate(double now_s) {
     Output out{};
     out.frames_ok = frames_ok_;
+    out.phase_frames_ok = phase_frames_ok_;
     out.checksum_errors = checksum_errors_;
+    out.status_code = status_code_;
+    out.has_status_code = has_status_code_;
     out.fw_major = fw_major_;
     out.fw_sub = fw_sub_;
     out.fw_modified = fw_modified_;
@@ -271,6 +290,8 @@ class Mr60bha2Processor {
       presence_valid_ = false;
       presence_in_bed_ = false;
       cand_valid_ = false;
+      phase_ts_count_ = 0;
+      phase_ts_head_ = 0;
       clear_breathing_evidence_();
       out.status = VitalStatus::UNUSABLE;
       out.in_bed_valid = false;
@@ -279,6 +300,8 @@ class Mr60bha2Processor {
       return out;
     }
 
+    out.phase_rate_hz = phase_rate_hz_(now_s);
+
     const bool fresh_2d = has_2d_ && (now_s - last_2d_s_) <= cfg_.uart_timeout_s;
     out.target_count = fresh_2d ? target_count_ : 0;
     out.targets_in_bed = fresh_2d ? targets_in_bed_ : 0;
@@ -286,6 +309,7 @@ class Mr60bha2Processor {
     const bool dist_valid_target = fresh_dist && last_range_flag_ != 0 && std::isfinite(last_distance_cm_);
     const bool dist_in_bed = dist_valid_target && last_distance_cm_ >= cfg_.bed_distance_min_cm &&
                              last_distance_cm_ <= cfg_.bed_distance_max_cm;
+    const bool fresh_alt = has_alt_pos_ && (now_s - last_alt_pos_s_) <= cfg_.uart_timeout_s;
 
     // Distance output (best available fresh estimate).
     if (fresh_2d && targets_in_bed_ > 0) {
@@ -294,16 +318,18 @@ class Mr60bha2Processor {
       out.distance_cm = last_distance_cm_;
     } else if (fresh_2d && target_count_ > 0) {
       out.distance_cm = closest_any_2d_cm_;
-    } else if (fresh_2d || fresh_dist) {
+    } else if (fresh_alt && alt_pos_valid_target_) {
+      out.distance_cm = alt_pos_dist_cm_;
+    } else if (fresh_2d || fresh_dist || fresh_alt) {
       out.distance_cm = 0.0f;
     }
 
     // Determine raw bed presence:
     // - When 0x0A04 reports >=1 tracked target, the 2D crib zone decides (rejects parents beside crib).
-    // - When 0x0A04 reports 0 targets, check 0x0A16 distance window too: Seeed documents that MR60BHA2
-    //   reduces human-tracking sensitivity inside <1.5 m vital mode, so a still sleeping child may
-    //   drop out of 0x0A04 while 0x0A16 still reports a valid in-crib range.
-    // - Fall back to 0x0A16 alone, then 0x0F09 if neither 0x0A04 nor 0x0A16 is present.
+    // - When 0x0A04 reports 0 targets, check 0x0A16 distance window too (or 0x0A17 if 0x0A16 is absent):
+    //   Seeed documents reduced human-tracking sensitivity inside <1.5 m vital mode, so a still sleeping
+    //   child may drop out of 0x0A04 while 0x0A16/0x0A17 still reports a valid in-crib target.
+    // - Fall back to 0x0A16 alone, then 0x0A17, then 0x0F09 if higher-fidelity frames are absent.
     bool raw_valid = false;
     bool raw_in_bed = false;
     if (cfg_.use_2d_zone && fresh_2d) {
@@ -311,11 +337,14 @@ class Mr60bha2Processor {
       if (target_count_ > 0) {
         raw_in_bed = (targets_in_bed_ > 0);
       } else {
-        raw_in_bed = dist_in_bed;
+        raw_in_bed = dist_in_bed || (!fresh_dist && fresh_alt && alt_pos_in_bed_);
       }
     } else if (fresh_dist) {
       raw_valid = true;
       raw_in_bed = dist_in_bed;
+    } else if (fresh_alt) {
+      raw_valid = true;
+      raw_in_bed = alt_pos_in_bed_;
     } else if (has_human_exist_ && (now_s - last_human_exist_s_) <= cfg_.uart_timeout_s) {
       raw_valid = true;
       raw_in_bed = raw_human_exist_;
@@ -395,6 +424,44 @@ class Mr60bha2Processor {
     expected_payload_len_ = 0;
   }
 
+  void record_distance_cm_(float range_cm, uint32_t range_flag, double now_s) {
+    if (std::isfinite(range_cm) && range_cm > 0.0f) {
+      if (has_distance_ && last_range_flag_ != 0 && (now_s - last_distance_s_) <= 2.0 &&
+          std::fabs(range_cm - last_distance_cm_) > 12.0f && range_cm >= cfg_.bed_distance_min_cm &&
+          range_cm <= cfg_.bed_distance_max_cm) {
+        mark_gross_motion_(now_s);
+      }
+      last_range_flag_ = range_flag;
+      last_distance_cm_ = range_cm;
+    } else {
+      last_range_flag_ = 0;
+      last_distance_cm_ = 0.0f;
+    }
+  }
+
+  float phase_rate_hz_(double now_s) const {
+    const double cutoff = now_s - 5.0;
+    const size_t oldest = (phase_ts_head_ + PHASE_TS_CAP - phase_ts_count_) % PHASE_TS_CAP;
+    double first = 0.0;
+    double last = 0.0;
+    size_t cnt = 0;
+    for (size_t i = 0; i < phase_ts_count_; ++i) {
+      const double ts = phase_ts_ring_[(oldest + i) % PHASE_TS_CAP];
+      if (ts >= cutoff && ts <= now_s) {
+        if (cnt == 0) {
+          first = ts;
+        }
+        last = ts;
+        ++cnt;
+      }
+    }
+    const double span = last - first;
+    if (cnt < 2 || span < 0.25) {
+      return 0.0f;
+    }
+    return static_cast<float>(static_cast<double>(cnt - 1) / span);
+  }
+
   void process_frame_(uint16_t frame_type, const uint8_t *data, size_t len, double now_s) {
     has_any_frame_ = true;
     last_frame_s_ = now_s;
@@ -407,6 +474,12 @@ class Mr60bha2Processor {
         const float breath = read_f32_le(data + 4);
         const float heart = read_f32_le(data + 8);
         if (!std::isfinite(total) || !std::isfinite(breath) || !std::isfinite(heart)) return;
+        ++phase_frames_ok_;
+        phase_ts_ring_[phase_ts_head_] = now_s;
+        phase_ts_head_ = (phase_ts_head_ + 1) % PHASE_TS_CAP;
+        if (phase_ts_count_ < PHASE_TS_CAP) {
+          ++phase_ts_count_;
+        }
         push_phase_(total, breath, heart, now_s);
         break;
       }
@@ -430,22 +503,29 @@ class Mr60bha2Processor {
       }
       case FRAME_DISTANCE: {
         if (len < 1) return;
-        const uint32_t range_flag = (len >= 4) ? read_u32_le(data) : static_cast<uint32_t>(data[0]);
-        if (range_flag != 0 && len >= 8) {
-          const float range_cm = read_f32_le(data + 4);
-          if (std::isfinite(range_cm) && range_cm > 0.0f) {
-            if (has_distance_ && last_range_flag_ != 0 && (now_s - last_distance_s_) <= 2.0 &&
-                std::fabs(range_cm - last_distance_cm_) > 12.0f &&
-                range_cm >= cfg_.bed_distance_min_cm && range_cm <= cfg_.bed_distance_max_cm) {
-              mark_gross_motion_(now_s);
-            }
-            last_range_flag_ = range_flag;
-            last_distance_cm_ = range_cm;
+        if (len >= 8) {
+          const uint32_t range_flag = read_u32_le(data);
+          if (range_flag != 0) {
+            record_distance_cm_(normalize_range_cm(read_f32_le(data + 4)), range_flag, now_s);
           } else {
             last_range_flag_ = 0;
             last_distance_cm_ = 0.0f;
           }
-        } else if (range_flag == 0) {
+        } else if (len >= 4) {
+          const uint32_t raw_u32 = read_u32_le(data);
+          if (raw_u32 == 0) {
+            last_range_flag_ = 0;
+            last_distance_cm_ = 0.0f;
+          } else {
+            // Some v1.6.4 frames send a bare 4-byte float distance (metres or cm).
+            // Guard against small integer flags (e.g. raw_u32 == 1 -> subnormal float).
+            const float raw_f = read_f32_le(data);
+            if (!std::isfinite(raw_f) || raw_f < 0.05f || raw_f > 1000.0f) {
+              return;
+            }
+            record_distance_cm_(normalize_range_cm(raw_f), 1U, now_s);
+          }
+        } else if (data[0] == 0) {
           last_range_flag_ = 0;
           last_distance_cm_ = 0.0f;
         } else {
@@ -455,6 +535,37 @@ class Mr60bha2Processor {
         last_distance_s_ = now_s;
         break;
       }
+      case FRAME_ALT_POSITION: {
+        if (len < 8) return;
+        const float x_m = read_f32_le(data);
+        const float y_m = read_f32_le(data + 4);
+        if (!std::isfinite(x_m) || !std::isfinite(y_m)) return;
+        has_alt_pos_ = true;
+        last_alt_pos_s_ = now_s;
+        if (x_m == 0.0f && y_m == 0.0f) {
+          alt_pos_valid_target_ = false;
+          alt_pos_in_bed_ = false;
+          alt_pos_dist_cm_ = 0.0f;
+        } else {
+          const float x_cm = x_m * 100.0f;
+          const float y_cm = y_m * 100.0f;
+          const float dist_cm = std::sqrt(x_cm * x_cm + y_cm * y_cm);
+          alt_pos_valid_target_ = (dist_cm >= 5.0f && dist_cm <= 650.0f);
+          alt_pos_dist_cm_ = alt_pos_valid_target_ ? dist_cm : 0.0f;
+          alt_pos_in_bed_ = alt_pos_valid_target_ &&
+                            (cfg_.use_2d_zone
+                                 ? (x_cm >= cfg_.bed_x_min_cm && x_cm <= cfg_.bed_x_max_cm &&
+                                    y_cm >= cfg_.bed_y_min_cm && y_cm <= cfg_.bed_y_max_cm)
+                                 : (dist_cm >= cfg_.bed_distance_min_cm && dist_cm <= cfg_.bed_distance_max_cm));
+        }
+        break;
+      }
+      case FRAME_STATUS_CODE: {
+        if (len < 2) return;
+        status_code_ = read_u16_le(data);
+        has_status_code_ = true;
+        break;
+      }
       case FRAME_TARGET_INFO: {
         // Tracked targets only (0x0A04). Do NOT merge 0x0A08 raw point-cloud frames here:
         // Seeed documents that 0x0A08 is frequently empty and would zero out tracked targets.
@@ -462,7 +573,7 @@ class Mr60bha2Processor {
         const uint32_t n = read_u32_le(data);
         const size_t max_possible = (len - 4) / 16;
         const size_t count = std::min<size_t>(std::min<size_t>(n, max_possible), MAX_TARGETS);
-        target_count_ = static_cast<uint32_t>(count);
+        uint32_t active_targets = 0;
         targets_in_bed_ = 0;
         best_2d_distance_cm_ = 0.0f;
         closest_any_2d_cm_ = 0.0f;
@@ -473,7 +584,8 @@ class Mr60bha2Processor {
           const float x_m = read_f32_le(tp);
           const float y_m = read_f32_le(tp + 4);
           const int32_t dop = read_i32_le(tp + 8);
-          if (!std::isfinite(x_m) || !std::isfinite(y_m)) continue;
+          if (!std::isfinite(x_m) || !std::isfinite(y_m) || (x_m == 0.0f && y_m == 0.0f)) continue;
+          ++active_targets;
           const float x_cm = x_m * 100.0f;
           const float y_cm = y_m * 100.0f;
           const float dist_cm = std::sqrt(x_cm * x_cm + y_cm * y_cm);
@@ -494,6 +606,7 @@ class Mr60bha2Processor {
             }
           }
         }
+        target_count_ = active_targets;
         has_2d_ = true;
         last_2d_s_ = now_s;
         break;
@@ -956,15 +1069,18 @@ class Mr60bha2Processor {
   size_t rx_len_ = 0;
   uint16_t expected_payload_len_ = 0;
   uint32_t frames_ok_ = 0;
+  uint32_t phase_frames_ok_ = 0;
   uint32_t checksum_errors_ = 0;
   bool has_any_frame_ = false;
   double last_frame_s_ = 0.0;
 
-  // Firmware version
+  // Firmware version (0xFFFF) & status code (0x0A29)
   bool has_firmware_ = false;
   uint8_t fw_major_ = 0;
   uint8_t fw_sub_ = 0;
   uint8_t fw_modified_ = 0;
+  bool has_status_code_ = false;
+  uint16_t status_code_ = 0;
 
   // 2D targets (0x0A04)
   bool has_2d_ = false;
@@ -979,6 +1095,13 @@ class Mr60bha2Processor {
   double last_distance_s_ = 0.0;
   uint32_t last_range_flag_ = 0;
   float last_distance_cm_ = 0.0f;
+
+  // Unfiltered alternate position fallback (0x0A17)
+  bool has_alt_pos_ = false;
+  double last_alt_pos_s_ = 0.0;
+  bool alt_pos_valid_target_ = false;
+  bool alt_pos_in_bed_ = false;
+  float alt_pos_dist_cm_ = 0.0f;
 
   // Binary human presence (0x0F09)
   bool has_human_exist_ = false;
@@ -1006,10 +1129,13 @@ class Mr60bha2Processor {
   double last_raw_heart_s_ = 0.0;
   float raw_heart_rate_ = 0.0f;
 
-  // Phase ring buffer (0x0A13)
+  // Phase ring buffer (0x0A13) + independent arrival-rate window
   PhaseSample phase_ring_[PHASE_RING_CAP]{};
   size_t phase_head_ = 0;
   size_t phase_count_ = 0;
+  double phase_ts_ring_[PHASE_TS_CAP]{};
+  size_t phase_ts_head_ = 0;
+  size_t phase_ts_count_ = 0;
   bool has_phase_ = false;
   double last_phase_s_ = 0.0;
   float unwrapped_phase_ = 0.0f;

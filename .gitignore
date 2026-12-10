@@ -6,3 +6,4 @@
 __pycache__/
 .venv314/
 .venv-lab/
+firmware-rs/target/

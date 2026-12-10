@@ -51,10 +51,13 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   SUB_SENSOR(num_targets)
   SUB_SENSOR(phase_amplitude)
   SUB_SENSOR(phase_snr)
+  SUB_SENSOR(phase_rate)
+  SUB_SENSOR(checksum_errors)
   SUB_SENSOR(heartbeat)
 #endif
 #ifdef USE_TEXT_SENSOR
   SUB_TEXT_SENSOR(vital_status)
+  SUB_TEXT_SENSOR(firmware_version)
 #endif
 
  protected:
@@ -63,6 +66,8 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   uint32_t publish_interval_ms_{2000};
   uint32_t last_publish_ms_{0};
   uint32_t heartbeat_counter_{0};
+  bool firmware_published_{false};
+  bool firmware_known_published_{false};
 };
 
 }  // namespace checkbaby_mr60bha2

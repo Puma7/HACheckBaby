@@ -16,9 +16,9 @@ Die Standard-Komponente von Seeed (`seeed_mr60bha2`) hat vier bekannte Schwäche
 - Wertet die rohen **`0x0A13`-Phasenframes** (`total_phase`, `breath_phase`, `heart_phase`, ~144° pro mm Brustkorbbewegung bei 60 GHz) mit einem für den ESP32-C6 (ohne FPU) optimierten Single-Pass-Goertzel-Spektrum (zweikanalig `total_phase` + `breath_phase`) direkt auf dem Gerät aus – mit zwei live umschaltbaren Profilen:
   - **`Infant (20-90/min)`**: Atmung 20–90/min, Puls 90–200 bpm.
   - **`Adult (Desk Test)`**: Atmung 9–36/min, Puls 48–120 bpm – damit du Luftanhalten, Aufstehen und Raten direkt am Schreibtisch an dir selbst testen kannst.
-- Nutzt die **2D-Bettzone `(x, y)` aus `0x0A04`** (mit automatischem Fallback auf das 1D-Abstandsfenster `0x0A16`, falls das Radar im `< 1,5 m`-Vitalmodus die 2D-Empfindlichkeit absenkt) und asymmetrischer Entprellung (**10 s** rein / **60 s** raus), sodass Eltern neben dem Gitterbett ignoriert werden.
+- Nutzt die **2D-Bettzone `(x, y)` aus `0x0A04`** (filtert leere `(0, 0)`-Zielslots, mit automatischem Fallback auf das 1D-Abstandsfenster `0x0A16` inkl. Meter-/cm-Normalisierung und 4-Byte-Legacy-Float sowie `0x0A17`-Fallback) und asymmetrischer Entprellung (**10 s** rein / **60 s** raus), sodass Eltern neben dem Gitterbett ignoriert werden.
 - Erkennt **grobe Körperbewegung** über Phasengeschwindigkeit und Doppler (`dop_index`), damit Umdrehen oder Herausheben keinen Fehlalarm auslöst.
-- Sendet alle **2 s** ohne Deduplizierung, nutzt eine überlaufsichere 64-Bit-Uhr und setzt Atem- und Herzfrequenz bei leerem Bett oder Störung sauber auf `unknown` (`NAN`).
+- Sendet alle **2 s** ohne Deduplizierung, nutzt eine überlaufsichere 64-Bit-Uhr, verarbeitet große `0x0A08`-Point-Cloud-Frames sauber (bis 256 Bytes Payload) und setzt Atem- und Herzfrequenz bei leerem Bett oder Störung sauber auf `unknown` (`NAN`).
 - Schaltet die helle WS2812-RGB-LED beim Start automatisch **aus** und bringt `captive_portal:` sowie `Restart`-/`Safe Mode`-Buttons zur sicheren Wiederherstellung mit.
 
 ## Auf das MR60BHA2-Kit (XIAO ESP32-C6) flashen
@@ -60,9 +60,17 @@ In den **Schlafplatz**-Einstellungen von CheckBaby (funktioniert sowohl mit Frig
 | **Präsenzsensor für das Bett** | `binary_sensor.checkbaby_radar_crib_in_bed` |
 | **Bewegungssensor** *(optional, für Radar-Only)* | `binary_sensor.checkbaby_radar_crib_motion` |
 
+### Diagnose-Entitäten (Hardware-Prüfung)
+
+Drei Diagnose-Entitäten helfen dir direkt in Home Assistant bei der Verifikation deiner echten MR60BHA2-Hardware:
+
+- **`text_sensor.checkbaby_radar_crib_radar_firmware`**: passiv empfangene Radar-Firmware-Version aus `0xFFFF` (z. B. `1.6.10` oder `1.6.12`, `unknown` bis zum ersten Empfang).
+- **`sensor.checkbaby_radar_crib_phase_frame_rate`**: gemessene Empfangsrate der rohen `0x0A13`-Phasenframes in Hz (typischerweise ~10 Hz ab v1.6.4 bzw. ~25 Hz bei v1.6.3; `0 Hz` zeigt an, dass keine `0x0A13`-Frames ankommen und der Fallback auf die internen Raten greift).
+- **`sensor.checkbaby_radar_crib_uart_checksum_errors`**: kumulierte TinyFrame-Prüfsummenfehler (sollte nach dem Boot auf `0` bleiben).
+
 Lass den Schalter **Atembewegungs-Alarm** die ersten 1–2 Wochen im Schattenmodus (**aus**) laufen und prüfe jeden Morgen im Nachtbericht die Vital-Abdeckung und eventuelle Aussetzer, bevor du den Live-Alarm einschaltest.
 
-## C++-DSP-Unit-Tests ausführen
+## C++-DSP-Unit-Tests & parallele Rust-Konformitätssuite ausführen
 
 ```bash
 g++ -std=c++17 -Wall -Wextra -Werror -O2 \
@@ -70,3 +78,6 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
   esphome/tests/test_mr60bha2_dsp.cpp -o /tmp/test_mr60bha2_dsp
 /tmp/test_mr60bha2_dsp
 ```
+
+Eine parallele `no_std`-Rust-Implementierung exakt desselben UART-Parsers und DSP-Kerns (mit `riscv32imac-unknown-none-elf`-Cross-Compile, C-FFI-Brücke, UART-Replay-CLI und gemeinsamem C++/Rust-Konformitäts-Diff) liegt unter [`firmware-rs/`](../firmware-rs/README.de.md).
+

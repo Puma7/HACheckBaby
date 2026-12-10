@@ -1,0 +1,88 @@
+# Shared deterministic conformance scenarios for C++ (mr60bha2_dsp.h) and Rust (mr60bha2-dsp).
+# Both runners must produce identical canonical EVAL output lines.
+
+SCENARIO infant_phase_and_breath_hold
+PROFILE infant
+PHASE_SINE 0.0 141 0.1 0.60 0.60 0.08 2.10 0.0 0.65
+FW 14.0 1 1 6 12
+STATUS 14.0 2
+POINTCLOUD 14.0 12
+EVAL 14.0
+# Flat phase for 6 s -> NO_MOTION after valid breathing was established
+PHASE_SINE 14.1 60 0.1 0.0 0.0 0.0 0.0 0.0 0.65
+EVAL 20.0
+# UART silence > 10 s -> UNUSABLE and phase_hz resets to 0
+EVAL 35.0
+
+SCENARIO adult_desk_mode_breath_hold
+PROFILE adult
+PHASE_SINE 0.0 141 0.1 0.90 0.2666667 0.08 1.20 0.0 0.60
+EVAL 14.0
+PHASE_SINE 14.1 60 0.1 0.0 0.0 0.0 0.0 0.0 0.60
+EVAL 20.0
+
+SCENARIO pending_empty_bed_never_no_motion
+LEAVE_DELAY 60.0
+TARGETS 1.0 1 0.0 0.60 0 1
+BREATH 1.0 34.0
+HEART 1.0 130.0
+EVAL 1.5
+# Target disappears -> pending leave_delay_s debounce must stay UNUSABLE (never NO_MOTION)
+TARGETS 5.0 0
+DIST 5.0 0 0.0
+BREATH 5.0 0.0
+EVAL 5.5
+TARGETS 30.0 0
+DIST 30.0 0 0.0
+BREATH 30.0 0.0
+EVAL 30.5
+# After leave_delay_s elapses -> BED_EMPTY
+TARGETS 66.0 0
+DIST 66.0 0 0.0
+EVAL 66.5
+
+SCENARIO gross_motion_requires_fresh_post_motion_breathing
+TARGETS 1.9 1 0.0 0.60 0 1
+BREATH 1.9 32.0
+EVAL 1.9
+TARGETS 2.0 1 0.0 0.60 3 1
+EVAL 2.5
+# Lingering breath frame inside 4 s hold must NOT re-arm breathing
+TARGETS 3.0 1 0.0 0.60 0 1
+BREATH 3.0 32.0
+TARGETS 10.0 1 0.0 0.60 0 1
+EVAL 10.5
+TARGETS 18.0 1 0.0 0.60 0 1
+BREATH 18.0 0.0
+EVAL 18.5
+# Genuine post-hold breathing re-establishes PERIODIC, then 0.0 triggers NO_MOTION
+TARGETS 22.0 1 0.0 0.60 0 1
+BREATH 22.0 34.0
+EVAL 22.5
+TARGETS 24.0 1 0.0 0.60 0 1
+BREATH 24.0 0.0
+EVAL 24.5
+
+SCENARIO distance_meters_legacy4_alt_position_and_resync
+LEAVE_DELAY 10.0
+# Boot garbage with embedded 0x01 followed by valid frames
+RAW_HEX 1.0 AA01000100040A1400
+DIST 1.0 1 0.72
+BREATH 1.0 36.0
+EVAL 1.5
+DIST4 2.0 0.68
+EVAL 2.5
+# Empty (0,0) slot in 0x0A04 is ignored; 0x0A17 inside crib keeps occupancy
+SCENARIO alt_position_crib_zone
+LEAVE_DELAY 10.0
+TARGETS 1.0 1 0.0 0.0 0 0
+ALT 1.0 0.10 0.65
+BREATH 1.0 36.0
+EVAL 1.5
+# 0x0A17 parent outside crib -> pending UNUSABLE then BED_EMPTY
+TARGETS 3.0 0
+ALT 3.0 1.20 0.80
+EVAL 3.5
+TARGETS 14.0 0
+ALT 14.0 1.20 0.80
+EVAL 14.5

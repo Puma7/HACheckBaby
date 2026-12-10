@@ -1,0 +1,20 @@
+[package]
+name = "mr60bha2-dsp"
+description = "Zero-allocation no_std UART parser, 2D bed-zone filter, and phase-domain breathing-movement hint DSP for the Seeed Studio MR60BHA2 60 GHz mmWave radar (NOT A MEDICAL DEVICE)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = []
+# Enable std on host builds (e.g. host staticlib FFI tests). Default builds stay strictly no_std.
+std = []
+# Expose a C ABI (extern "C") so C/C++ hosts (e.g. ESP-IDF / ESPHome) can link against the Rust DSP core.
+ffi = []
+
+[dependencies]
+libm = "0.2"

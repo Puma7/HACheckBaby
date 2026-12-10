@@ -573,6 +573,102 @@ void test_raw_fallback_requires_new_breathing_after_gross_motion() {
   CHECK(out.status == VitalStatus::NO_MOTION);
 }
 
+void test_distance_meters_legacy_4byte_alt_position_and_diagnostics() {
+  // 1) 0x0A16 in metres (< 10.0) and legacy 4-byte float payload (v1.6.4).
+  {
+    Mr60bha2Processor proc;
+    feed_frame(proc, distance_frame(1, 0.72f), 1.0);  // 0.72 m -> 72.0 cm
+    feed_frame(proc, breath_frame(34.0f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+    CHECK(std::fabs(out.distance_cm - 72.0f) < 0.1f);
+
+    // Legacy 4-byte float in metres (0.68 m -> 68.0 cm).
+    std::vector<uint8_t> legacy_m;
+    append_f32_le(legacy_m, 0.68f);
+    feed_frame(proc, make_frame(FRAME_DISTANCE, legacy_m), 2.0);
+    out = proc.evaluate(2.5);
+    CHECK(out.in_bed_valid && out.in_bed);
+    CHECK(std::fabs(out.distance_cm - 68.0f) < 0.1f);
+
+    // Legacy 4-byte float in cm (75.0 cm).
+    std::vector<uint8_t> legacy_cm;
+    append_f32_le(legacy_cm, 75.0f);
+    feed_frame(proc, make_frame(FRAME_DISTANCE, legacy_cm), 3.0);
+    out = proc.evaluate(3.5);
+    CHECK(std::fabs(out.distance_cm - 75.0f) < 0.1f);
+
+    // 4-byte integer flag {1,0,0,0} must NOT be misparsed as a subnormal float distance.
+    std::vector<uint8_t> bad_flag;
+    append_u32_le(bad_flag, 1U);
+    feed_frame(proc, make_frame(FRAME_DISTANCE, bad_flag), 4.0);
+    out = proc.evaluate(4.5);
+    CHECK(std::fabs(out.distance_cm - 75.0f) < 0.1f);
+  }
+
+  // 2) 0x0A04 all-zero empty slots are skipped; 0x0A17 fallback respects 2D crib zone.
+  {
+    Config cfg;
+    cfg.leave_delay_s = 10.0f;
+    Mr60bha2Processor proc(cfg);
+    // 0x0A04 with 1 empty (0,0) slot should count 0 active targets.
+    feed_frame(proc, targets_frame({{0.0f, 0.0f, 0, 0}}), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.target_count == 0 && out.targets_in_bed == 0);
+
+    // 0x0A17 inside crib (x=0.10 m, y=0.65 m) -> occupied fallback when 0x0A04 has 0 targets & 0x0A16 absent.
+    std::vector<uint8_t> alt_in;
+    append_f32_le(alt_in, 0.10f);
+    append_f32_le(alt_in, 0.65f);
+    feed_frame(proc, make_frame(FRAME_ALT_POSITION, alt_in), 2.0);
+    feed_frame(proc, breath_frame(36.0f), 2.0);
+    out = proc.evaluate(2.5);
+    CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+    CHECK(std::fabs(out.distance_cm - std::sqrt(10.0f * 10.0f + 65.0f * 65.0f)) < 0.2f);
+
+    // 0x0A17 outside crib (parent at x=1.20 m, y=0.80 m) -> leaves bed after leave_delay_s.
+    std::vector<uint8_t> alt_out;
+    append_f32_le(alt_out, 1.20f);
+    append_f32_le(alt_out, 0.80f);
+    for (int s = 3; s <= 15; ++s) {
+      feed_frame(proc, make_frame(FRAME_ALT_POSITION, alt_out), static_cast<double>(s));
+      out = proc.evaluate(static_cast<double>(s));
+    }
+    CHECK(out.in_bed_valid && !out.in_bed && out.status == VitalStatus::BED_EMPTY);
+  }
+
+  // 3) Phase arrival rate (Hz), 0x0A29 status code, 0xFFFF firmware version, and >128-byte 0x0A08 drain.
+  {
+    Mr60bha2Processor proc;
+    // 10 Hz phase frames for 3 seconds (31 frames from 0.0 to 3.0 s).
+    for (int i = 0; i <= 30; ++i) {
+      feed_frame(proc, phase_frame(0.1f * std::sin(static_cast<float>(i)), 0.0f, 0.0f), i * 0.1);
+    }
+    feed_frame(proc, make_frame(FRAME_STATUS_CODE, {0x02, 0x00}), 3.0);
+    feed_frame(proc, make_frame(FRAME_FIRMWARE, {0x01, 0x01, 0x06, 0x0C}), 3.0);  // 1.6.12
+    // Large 196-byte 0x0A08 point-cloud payload (12 targets) must parse with 0 checksum errors.
+    std::vector<uint8_t> big_pc;
+    append_u32_le(big_pc, 12U);
+    for (int i = 0; i < 12; ++i) {
+      append_f32_le(big_pc, 0.5f);
+      append_f32_le(big_pc, 1.0f);
+      append_u32_le(big_pc, 0U);
+      append_u32_le(big_pc, 1U);
+    }
+    feed_frame(proc, make_frame(FRAME_POINT_CLOUD, big_pc), 3.0);
+    auto out = proc.evaluate(3.0);
+    CHECK(std::fabs(out.phase_rate_hz - 10.0f) < 0.2f);
+    CHECK(out.phase_frames_ok == 31);
+    CHECK(out.checksum_errors == 0);
+    CHECK(out.has_status_code && out.status_code == 2);
+    CHECK(out.has_firmware && out.fw_major == 1 && out.fw_sub == 6 && out.fw_modified == 12);
+
+    // After UART timeout, phase_rate_hz resets to 0.
+    out = proc.evaluate(20.0);
+    CHECK(out.phase_rate_hz == 0.0f);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -589,6 +685,7 @@ int main() {
   test_missing_breathing_frames_report_unusable();
   test_pending_empty_bed_suppresses_no_motion_and_clears_breathing_evidence();
   test_raw_fallback_requires_new_breathing_after_gross_motion();
+  test_distance_meters_legacy_4byte_alt_position_and_diagnostics();
 
   if (g_failures == 0) {
     std::printf("ALL MR60BHA2 DSP TESTS PASSED\n");
