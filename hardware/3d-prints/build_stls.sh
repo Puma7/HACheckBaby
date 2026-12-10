@@ -65,34 +65,71 @@ build_one() {
     exit 1
   fi
 
-  # Verify binary/ASCII STL has valid triangles and reasonable bounding box via Python
+  # Verify binary/ASCII STL topology (watertight, orientable 2-manifold) and bounding box via Python
   python3 - "$stl" "$name" << 'PY'
+from collections import Counter
 import struct, sys
+
 path, name = sys.argv[1], sys.argv[2]
-data = open(path, "rb").read()
+with open(path, "rb") as fh:
+    data = fh.read()
+faces = []
 if data[:5] == b"solid" and b"facet normal" in data[:1024]:
-    # ASCII STL
-    tris = data.count(b"endfacet")
-    xs, ys, zs = [], [], []
+    verts = []
     for line in data.decode("ascii", errors="ignore").splitlines():
         s = line.strip()
         if s.startswith("vertex "):
             _, x, y, z = s.split()
-            xs.append(float(x)); ys.append(float(y)); zs.append(float(z))
+            verts.append((round(float(x), 5), round(float(y), 5), round(float(z), 5)))
+            if len(verts) == 3:
+                faces.append(tuple(verts))
+                verts = []
+    assert not verts, f"{name}: truncated ASCII STL facet"
 else:
+    assert len(data) >= 84, f"{name}: truncated binary STL header"
     tris = struct.unpack("<I", data[80:84])[0]
-    xs, ys, zs = [], [], []
+    assert len(data) >= 84 + tris * 50, f"{name}: truncated binary STL"
     off = 84
     for _ in range(tris):
-        floats = struct.unpack("<12f", data[off:off+48])
-        for v in (3, 6, 9):
-            xs.append(floats[v]); ys.append(floats[v+1]); zs.append(floats[v+2])
+        f = struct.unpack("<12f", data[off:off+48])
+        faces.append((
+            (round(f[3], 5), round(f[4], 5), round(f[5], 5)),
+            (round(f[6], 5), round(f[7], 5), round(f[8], 5)),
+            (round(f[9], 5), round(f[10], 5), round(f[11], 5)),
+        ))
         off += 50
-assert tris >= 100, f"{name}: unexpectedly low triangle count ({tris})"
+
+assert len(faces) >= 100, f"{name}: unexpectedly low triangle count ({len(faces)})"
+
+xs, ys, zs = [], [], []
+directed_edges = Counter()
+undirected_edges = Counter()
+seen_faces = set()
+for a, b, c in faces:
+    for v in (a, b, c):
+        xs.append(v[0]); ys.append(v[1]); zs.append(v[2])
+    # Reject degenerate (zero-area or collapsed-vertex) and duplicate triangles
+    assert a != b and b != c and c != a, f"{name}: degenerate face with repeated vertex"
+    ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+    vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+    cx, cy, cz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    assert (cx * cx + cy * cy + cz * cz) > 1e-14, f"{name}: zero-area degenerate triangle"
+    canon_face = tuple(sorted((a, b, c)))
+    assert canon_face not in seen_faces, f"{name}: duplicate triangle face"
+    seen_faces.add(canon_face)
+    for u, v in ((a, b), (b, c), (c, a)):
+        directed_edges[(u, v)] += 1
+        undirected_edges[(u, v) if u < v else (v, u)] += 1
+
+bad_undirected = sum(1 for cnt in undirected_edges.values() if cnt != 2)
+assert bad_undirected == 0, f"{name}: non-manifold or open mesh ({bad_undirected} edges with count != 2)"
+bad_directed = sum(1 for (u, v), cnt in directed_edges.items() if cnt != 1 or directed_edges.get((v, u), 0) != 1)
+assert bad_directed == 0, f"{name}: inconsistent face winding ({bad_directed} unpaired directed half-edges)"
+
 dx, dy, dz = max(xs)-min(xs), max(ys)-min(ys), max(zs)-min(zs)
 assert min(zs) >= -0.05, f"{name}: geometry dips below build plate Z=0 (min_z={min(zs):.2f})"
 assert dx <= 200 and dy <= 200 and dz <= 180, f"{name}: exceeds small-bed print envelope ({dx:.1f}x{dy:.1f}x{dz:.1f})"
-print(f"  OK {name}: {tris} triangles, bbox={dx:.1f} x {dy:.1f} x {dz:.1f} mm, min_z={min(zs):.2f} mm")
+print(f"  OK {name}: {len(faces)} triangles (watertight 2-manifold), bbox={dx:.1f} x {dy:.1f} x {dz:.1f} mm, min_z={min(zs):.2f} mm")
 PY
 
   if [[ -n "$RENDER_DIR" ]]; then

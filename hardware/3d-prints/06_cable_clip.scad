@@ -42,12 +42,12 @@ module cable_clip() {
         translate([0, 0, -0.5])
             cylinder(d = rod_id, h = clip_height_mm + 1.0);
 
-        // Front snap opening (~72% of rod diameter for crisp spring retention)
+        // Front snap opening (~68% of rod diameter) cutting cleanly through full clip height
         hull() {
-            translate([0, rod_id * 0.28, -0.5])
-                cube([rod_id * 0.68, 1.0, clip_height_mm + 1.0], center = true);
-            translate([0, rod_od / 2 + 4.0, -0.5])
-                cube([rod_id * 0.85, 1.0, clip_height_mm + 1.0], center = true);
+            translate([0, rod_id * 0.28, clip_height_mm / 2])
+                cube([rod_id * 0.68, 1.0, clip_height_mm + 2.0], center = true);
+            translate([0, rod_od / 2 + 4.0, clip_height_mm / 2])
+                cube([rod_id * 0.85, 1.0, clip_height_mm + 2.0], center = true);
         }
 
         // Rear cable pocket + narrow snap-in entry slot (holds USB cables securely without falling out)

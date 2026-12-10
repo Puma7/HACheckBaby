@@ -87,23 +87,27 @@ module outer_body() {
             // Full-height rod socket cylinder extending above clamp_height_mm
             translate([socket_cx, socket_cy, 0])
                 cylinder(d = rod_od, h = socket_height_mm);
-            // Outer boss on rod socket for captive M5 rod-locking screw
-            translate([socket_cx - rod_od / 2 - 3.5, socket_cy - 8.5, clamp_height_mm / 2 - 9.0])
-                cube([rod_od / 2 + 3.5, 17.0, 18.0]);
+            // Outer boss on rod socket for top-loading captive M5 rod-locking nut & screw (sits flat on Z=0 -> zero overhang!)
+            translate([socket_cx - rod_od / 2 - 9.0, socket_cy - 8.5, 0])
+                cube([rod_od / 2 + 9.0, 17.0, clamp_height_mm / 2 + 9.0]);
         }
 
         // Rod socket bore (4 mm solid floor at Z = 0..4 so rod seats positively)
         translate([socket_cx, socket_cy, 4.0])
             cylinder(d = rod_id, h = socket_height_mm);
 
-        // Horizontal M5 set-screw hole + captive hex nut pocket in rod socket outer boss
-        translate([socket_cx - rod_od / 2 - 5.0, socket_cy, clamp_height_mm / 2])
+        // Horizontal M5 set-screw hole + top-loading captive M5 nut slot in rod socket outer boss.
+        // Nut slot sits completely outside rod_od (100% unobstructed from above) with 3.5 mm solid
+        // outer (-X) bearing wall so tightening an M5x20 bolt pulls the nut firmly against the boss.
+        translate([socket_cx - rod_od / 2 - 10.0, socket_cy, clamp_height_mm / 2])
             rotate([0, 90, 0])
-                cylinder(d = M5_HOLE_D, h = rod_od / 2 + 8.0);
-        translate([socket_cx - rod_id / 2 - 5.5, socket_cy, clamp_height_mm / 2])
+                cylinder(d = M5_HOLE_D, h = rod_od / 2 + 12.0);
+        // Hex seat (vertical flat walls along Y) + open vertical drop-in slot through boss top
+        translate([socket_cx - rod_od / 2 - 5.5, socket_cy, clamp_height_mm / 2])
             rotate([0, 90, 0])
-                rotate([0, 0, 30])
-                    hex_nut_pocket(M5_NUT_AF, M5_NUT_H);
+                hex_nut_pocket(M5_NUT_AF, M5_NUT_H);
+        translate([socket_cx - rod_od / 2 - 5.5, socket_cy - M5_NUT_AF / 2, clamp_height_mm / 2])
+            cube([M5_NUT_H, M5_NUT_AF, 11.0]);
 
         // Two M5 through-bolt holes on +X and +Y clamping ears
         for (bz = [bolt_z1, bolt_z2]) {
