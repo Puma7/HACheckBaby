@@ -182,3 +182,53 @@ def test_http_error_is_recorded_cleanly(monkeypatch: pytest.MonkeyPatch) -> None
     assert data is None
     assert latency_ms >= 0.0
     assert err is not None and "connection refused" in err
+
+
+def test_standalone_cli_without_homeassistant(tmp_path: Path) -> None:
+    """Running benchmark_ai.py standalone with -S (no site-packages / no HA) must work."""
+    import subprocess
+    import sys
+
+    repo_root = Path(__file__).resolve().parent.parent
+    script = repo_root / "scripts" / "benchmark_ai.py"
+
+    help_proc = subprocess.run(
+        [sys.executable, "-S", str(script), "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert help_proc.returncode == 0, help_proc.stderr
+    assert "--manifest" in help_proc.stdout
+
+    manifest_path = tmp_path / "cases.json"
+    responses_path = tmp_path / "responses.json"
+    manifest_path.write_text(json.dumps(MANIFEST), encoding="utf-8")
+    responses_path.write_text(
+        json.dumps(
+            {
+                "ai_task.good": {
+                    "doll_supine": {"data": GOOD_SUPINE, "latency_ms": 300.0, "error": None},
+                    "doll_prone_covered": {"data": GOOD_PRONE, "latency_ms": 400.0, "error": None},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    score_proc = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            str(script),
+            "--manifest",
+            str(manifest_path),
+            "--responses",
+            str(responses_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert score_proc.returncode == 0, score_proc.stderr
+    assert "| `ai_task.good` | 2/2 (100%) | 8/8 (100%) | 0 | 0 |" in score_proc.stdout
+

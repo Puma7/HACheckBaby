@@ -183,9 +183,7 @@ inline float read_f32_le(const uint8_t *p) {
 }
 
 inline float wrap_pi(float d) {
-  while (d > kPi) d -= kTwoPi;
-  while (d < -kPi) d += kTwoPi;
-  return d;
+  return std::remainder(d, kTwoPi);
 }
 
 class Mr60bha2Processor {
@@ -264,14 +262,16 @@ class Mr60bha2Processor {
     Output out{};
     out.frames_ok = frames_ok_;
     out.checksum_errors = checksum_errors_;
-    out.target_count = target_count_;
-    out.targets_in_bed = targets_in_bed_;
     out.fw_major = fw_major_;
     out.fw_sub = fw_sub_;
     out.fw_modified = fw_modified_;
     out.has_firmware = has_firmware_;
 
     if (!has_any_frame_ || (now_s - last_frame_s_) > cfg_.uart_timeout_s) {
+      presence_valid_ = false;
+      presence_in_bed_ = false;
+      cand_valid_ = false;
+      saw_valid_raw_breath_ = false;
       out.status = VitalStatus::UNUSABLE;
       out.in_bed_valid = false;
       out.in_bed = false;
@@ -280,6 +280,8 @@ class Mr60bha2Processor {
     }
 
     const bool fresh_2d = has_2d_ && (now_s - last_2d_s_) <= cfg_.uart_timeout_s;
+    out.target_count = fresh_2d ? target_count_ : 0;
+    out.targets_in_bed = fresh_2d ? targets_in_bed_ : 0;
     const bool fresh_dist = has_distance_ && (now_s - last_distance_s_) <= cfg_.uart_timeout_s;
     const bool dist_valid_target = fresh_dist && last_range_flag_ != 0 && std::isfinite(last_distance_cm_);
     const bool dist_in_bed = dist_valid_target && last_distance_cm_ >= cfg_.bed_distance_min_cm &&
@@ -509,6 +511,7 @@ class Mr60bha2Processor {
   void mark_gross_motion_(double now_s) {
     has_gross_motion_ = true;
     last_gross_motion_s_ = now_s;
+    saw_valid_raw_breath_ = false;
   }
 
   void push_phase_(float total, float breath, float heart, double now_s) {
@@ -542,7 +545,10 @@ class Mr60bha2Processor {
 
   void update_presence_(bool raw_valid, bool raw_in_bed, double now_s) {
     if (!raw_valid) {
+      presence_valid_ = false;
+      presence_in_bed_ = false;
       cand_valid_ = false;
+      saw_valid_raw_breath_ = false;
       return;
     }
     if (!presence_valid_) {
@@ -888,20 +894,16 @@ class Mr60bha2Processor {
         }
         return;
       }
-      // Raw 0.0 or 1.0 artefact while occupied.
-      if (saw_valid_raw_breath_) {
+      // Fresh raw 0.0 or 1.0 artefact while occupied after valid breathing was seen.
+      if (raw_breath_rate_ < 5.0f && saw_valid_raw_breath_) {
         out.status = VitalStatus::NO_MOTION;
         out.breath_rate = 0.0f;
         out.heart_rate = NAN;
         return;
       }
-    } else if (saw_valid_raw_breath_ && has_raw_breath_) {
-      // Radar stopped publishing breath frames while still online & occupied.
-      out.status = VitalStatus::NO_MOTION;
-      out.breath_rate = 0.0f;
-      out.heart_rate = NAN;
-      return;
     }
+    // Missing/expired breathing frames or implausible rates (> 95/min) must report
+    // UNUSABLE so CheckBaby flags the vital source instead of raising a false alert.
     out.status = VitalStatus::UNUSABLE;
   }
 

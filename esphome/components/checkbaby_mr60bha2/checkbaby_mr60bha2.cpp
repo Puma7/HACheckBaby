@@ -36,6 +36,22 @@ void CheckBabyMR60BHA2Component::dump_config() {
 #endif
 }
 
+#ifdef USE_BINARY_SENSOR
+namespace {
+template<typename T>
+auto invalidate_binary_sensor_impl(T *sensor, int) -> decltype(sensor->invalidate_state(), void()) {
+  if (sensor->has_state()) {
+    sensor->invalidate_state();
+  }
+}
+
+template<typename T>
+void invalidate_binary_sensor_impl(T *sensor, long) {
+  (void) sensor;
+}
+}  // namespace
+#endif
+
 void CheckBabyMR60BHA2Component::loop() {
   const uint32_t now_ms = millis();
   const double now_s = this->clock_.update(now_ms);
@@ -62,8 +78,12 @@ void CheckBabyMR60BHA2Component::loop() {
   }
 #endif
 #ifdef USE_BINARY_SENSOR
-  if (this->in_bed_binary_sensor_ != nullptr && out.in_bed_valid) {
-    this->in_bed_binary_sensor_->publish_state(out.in_bed);
+  if (this->in_bed_binary_sensor_ != nullptr) {
+    if (out.in_bed_valid) {
+      this->in_bed_binary_sensor_->publish_state(out.in_bed);
+    } else {
+      invalidate_binary_sensor_impl(this->in_bed_binary_sensor_, 0);
+    }
   }
   if (this->motion_binary_sensor_ != nullptr) {
     this->motion_binary_sensor_->publish_state(out.motion);

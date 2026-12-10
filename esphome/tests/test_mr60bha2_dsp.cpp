@@ -356,6 +356,102 @@ void test_human_exist_2byte_and_monotonic_millis_wrap() {
   CHECK(std::fabs((t2 - t1) - 0.512) < 1e-6);
 }
 
+void test_stale_occupancy_invalidates_presence() {
+  // 1) Last occupancy was occupied, then occupancy frames stop while breathing frames continue.
+  {
+    Mr60bha2Processor proc;
+    feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+    feed_frame(proc, breath_frame(32.0f), 1.0);
+    auto out = proc.evaluate(1.5);
+    CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+    // 39 seconds of breathing-only frames (no distance/2D/human_exist frames).
+    for (int s = 2; s <= 40; ++s) {
+      feed_frame(proc, breath_frame(32.0f), static_cast<double>(s));
+      out = proc.evaluate(static_cast<double>(s));
+    }
+    CHECK(!out.in_bed_valid);
+    CHECK(!out.in_bed);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+
+    // Once occupancy resumes inside the crib, presence becomes valid again.
+    feed_frame(proc, distance_frame(1, 70.0f), 41.0);
+    feed_frame(proc, breath_frame(32.0f), 41.0);
+    out = proc.evaluate(41.5);
+    CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+  }
+
+  // 2) Last occupancy was bed_empty, then occupancy frames stop while breathing/phase frames continue.
+  {
+    Config cfg;
+    cfg.leave_delay_s = 10.0f;
+    Mr60bha2Processor proc(cfg);
+    for (int s = 0; s <= 12; ++s) {
+      feed_frame(proc, distance_frame(0, 0.0f), static_cast<double>(s));
+      proc.evaluate(static_cast<double>(s));
+    }
+    auto out = proc.evaluate(12.0);
+    CHECK(out.in_bed_valid && !out.in_bed && out.status == VitalStatus::BED_EMPTY);
+
+    // Occupancy frames stop while phase frames continue for 20 s -> must invalidate BED_EMPTY.
+    for (int s = 13; s <= 33; ++s) {
+      feed_frame(proc, phase_frame(0.1f, 0.0f, 0.0f), static_cast<double>(s));
+      out = proc.evaluate(static_cast<double>(s));
+    }
+    CHECK(!out.in_bed_valid);
+    CHECK(out.status == VitalStatus::UNUSABLE);
+  }
+
+  // 3) Full UART timeout must also invalidate cached occupancy if only breath frames return later.
+  {
+    Mr60bha2Processor proc;
+    feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+    feed_frame(proc, breath_frame(32.0f), 1.0);
+    auto out = proc.evaluate(2.0);
+    CHECK(out.in_bed_valid && out.in_bed);
+    out = proc.evaluate(20.0);
+    CHECK(!out.in_bed_valid && out.status == VitalStatus::UNUSABLE);
+    feed_frame(proc, breath_frame(32.0f), 21.0);
+    out = proc.evaluate(21.5);
+    CHECK(!out.in_bed_valid && out.status == VitalStatus::UNUSABLE);
+  }
+}
+
+void test_missing_breathing_frames_report_unusable() {
+  Mr60bha2Processor proc;
+  feed_frame(proc, distance_frame(1, 70.0f), 1.0);
+  feed_frame(proc, breath_frame(32.0f), 1.0);
+  auto out = proc.evaluate(1.5);
+  CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+
+  // 39 seconds of distance-only frames (no breathing frames): must report UNUSABLE, never NO_MOTION!
+  for (int s = 2; s <= 40; ++s) {
+    feed_frame(proc, distance_frame(1, 70.0f), static_cast<double>(s));
+    out = proc.evaluate(static_cast<double>(s));
+  }
+  CHECK(out.in_bed_valid && out.in_bed);
+  CHECK(out.status == VitalStatus::UNUSABLE);
+  CHECK(std::isnan(out.breath_rate));
+  CHECK(std::isnan(out.heart_rate));
+
+  // Implausibly high raw breathing rate (> 95/min) must also report UNUSABLE, never NO_MOTION.
+  feed_frame(proc, distance_frame(1, 70.0f), 42.0);
+  feed_frame(proc, breath_frame(120.0f), 42.0);
+  out = proc.evaluate(42.5);
+  CHECK(out.status == VitalStatus::UNUSABLE);
+
+  // Fresh 1.0 artefact while breathing frames are actively arriving still reports NO_MOTION.
+  feed_frame(proc, distance_frame(1, 70.0f), 44.0);
+  feed_frame(proc, breath_frame(1.0f), 44.0);
+  out = proc.evaluate(44.5);
+  CHECK(out.status == VitalStatus::NO_MOTION);
+  CHECK(out.breath_rate == 0.0f);
+
+  // wrap_pi must terminate in O(1) even on extreme finite floats.
+  const float wrapped = wrap_pi(1e30f);
+  CHECK(std::isfinite(wrapped) && std::fabs(wrapped) <= kPi + 1e-4f);
+}
+
 }  // namespace
 
 int main() {
@@ -368,6 +464,8 @@ int main() {
   test_vital_mode_zero_2d_targets_falls_back_to_0x0a16_distance();
   test_1d_distance_fallback_and_raw_0x0a14_fallback();
   test_human_exist_2byte_and_monotonic_millis_wrap();
+  test_stale_occupancy_invalidates_presence();
+  test_missing_breathing_frames_report_unusable();
 
   if (g_failures == 0) {
     std::printf("ALL MR60BHA2 DSP TESTS PASSED\n");

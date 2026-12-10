@@ -50,23 +50,44 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from importlib import import_module, machinery
 import json
 import mimetypes
 import os
 from pathlib import Path
 import sys
 import time
-from typing import Any
+import types
+from typing import TYPE_CHECKING, Any
 from urllib import error as url_error, request as url_request
 
 ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+CORE_PKG = "_checkbaby_core"
+CORE_DIR = ROOT / "custom_components" / "checkbaby"
 
-from custom_components.checkbaby.ai_policy import evaluate_assessment  # noqa: E402
-from custom_components.checkbaby.ai_schema import INSTRUCTIONS, STRUCTURE, parse_assessment  # noqa: E402
-from custom_components.checkbaby.profiles import AgeProfile  # noqa: E402
-from custom_components.checkbaby.types import AlertLevel  # noqa: E402
+if TYPE_CHECKING:
+    from custom_components.checkbaby.ai_policy import evaluate_assessment
+    from custom_components.checkbaby.ai_schema import INSTRUCTIONS, STRUCTURE, parse_assessment
+    from custom_components.checkbaby.profiles import AgeProfile
+    from custom_components.checkbaby.types import AlertLevel
+else:
+    if CORE_PKG not in sys.modules:
+        _pkg = types.ModuleType(CORE_PKG)
+        _pkg.__path__ = [str(CORE_DIR)]
+        _pkg.__package__ = CORE_PKG
+        _pkg.__spec__ = machinery.ModuleSpec(CORE_PKG, loader=None, is_package=True)
+        _pkg.__spec__.submodule_search_locations = [str(CORE_DIR)]
+        sys.modules[CORE_PKG] = _pkg
+    _ai_policy = import_module(f"{CORE_PKG}.ai_policy")
+    _ai_schema = import_module(f"{CORE_PKG}.ai_schema")
+    _profiles = import_module(f"{CORE_PKG}.profiles")
+    _types = import_module(f"{CORE_PKG}.types")
+    evaluate_assessment = _ai_policy.evaluate_assessment
+    INSTRUCTIONS = _ai_schema.INSTRUCTIONS
+    STRUCTURE = _ai_schema.STRUCTURE
+    parse_assessment = _ai_schema.parse_assessment
+    AgeProfile = _profiles.AgeProfile
+    AlertLevel = _types.AlertLevel
 
 LANGUAGE_NAMES = {"en": "English", "de": "German"}
 CHECKED_FIELDS = ("presence", "position", "airway_risk", "view_ok")
