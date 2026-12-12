@@ -1,6 +1,7 @@
 """HA input contracts, including events that never arrive."""
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
@@ -9,7 +10,8 @@ from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from custom_components.checkbaby.const import (
-    CONF_CRY_ENTITY, CONF_ENGINE_ID, CONF_FRIGATE_CAMERA, CONF_HEART_RATE_ENTITY, CONF_LEVEL_ENTITY,
+    CONF_BREATH_RATE_ENTITY, CONF_CRY_ENTITY, CONF_ENGINE_ID, CONF_FRIGATE_CAMERA, CONF_HEART_RATE_ENTITY,
+    CONF_LEVEL_ENTITY, CONF_MOTION_ENTITY,
     CONF_PERSON_IS_CAREGIVER, CONF_PRESENCE_ENTITY, CONF_VITAL_HEARTBEAT_ENTITY, CONF_VITAL_STATUS_ENTITY,
 )
 from custom_components.checkbaby.types import AlertKind, ChildState
@@ -123,6 +125,13 @@ async def test_retained_and_synthetic_frames_never_arm_the_engine(
     async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
     await advance(hass, freezer, 16)
     assert "engine" in co.data.problems and co.data.state is ChildState.UNKNOWN
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
+    await advance(hass, freezer, 2)
+    assert co.data.breathing
+    with patch.object(co, "_mqtt_connected", return_value=False):
+        await advance(hass, freezer, 2)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None and co.data.state is ChildState.UNKNOWN
 
 
 async def test_lost_frigate_resets_do_not_pause_crying(
@@ -164,3 +173,24 @@ async def test_level_entity_must_still_report(
     hass.states.async_set("sensor.level", "-50", force_update=True)
     await advance(hass, freezer, 2)
     assert "audio_level" not in co.data.problems
+
+
+async def test_initial_raw_dip_and_unchanged_motion_are_not_new_evidence(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_MOTION_ENTITY: "binary_sensor.motion", CONF_BREATH_RATE_ENTITY: "sensor.rate"})
+    hass.states.async_set("binary_sensor.motion", "on")
+    hass.states.async_set("sensor.rate", "1")
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    movement_at = co.monitor.signals.last_gross
+    await advance(hass, freezer, 4)
+    assert co.data.state is ChildState.UNKNOWN and not co.monitor.watchdog.ready(co._now())
+    assert "vital_sensor" not in co.data.problems
+    await advance(hass, freezer, 1800, step=1800)
+    hass.states.async_set("sensor.rate", "36")
+    await advance(hass, freezer, 2)
+    assert "motion_stale" in co.data.problems and co.monitor.signals.last_gross == movement_at
+    hass.states.async_set("binary_sensor.motion", "off")
+    await advance(hass, freezer, 2)
+    assert "motion_stale" not in co.data.problems and co.data.breathing

@@ -893,7 +893,7 @@ async def test_test_alert_says_where_it_went(
 
     coordinator.test_alert()
     # Each destination has an independent task. Let the delivery report join them.
-    await _sound(hass, freezer, 4)
+    await hass.async_block_till_done(wait_background_tasks=True)
 
     assert [push["message"] for push in _real(delivered)][-1] == "Test alert. Tap “Seen” to end it."
     shown = notices(hass)

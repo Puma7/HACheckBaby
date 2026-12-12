@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.checkbaby.config_flow import validate_place
@@ -44,6 +45,13 @@ async def test_two_children_reconcile_the_same_alarm_and_heartbeat():
     states = {SIREN: SimpleNamespace(state="off")}
     hass = SimpleNamespace(data={}, states=states, services=SimpleNamespace(async_call=AsyncMock()))
     a, b = owner(hass, "one"), owner(hass, "two")
+    with patch("custom_components.checkbaby.notifier.time") as clock:
+        clock.monotonic.return_value = 10
+        assert b.heartbeat_targets(True, True)
+        assert a.heartbeat_targets(True, True)
+        clock.monotonic.return_value = 20
+        assert not a.heartbeat_targets(True, True)
+        assert b.heartbeat_targets(True, True)
     assert a.heartbeat_targets(True, False) == []
     assert b.heartbeat_targets(True, True) == []
     assert a.heartbeat_targets(True, True) == ["input_button.deadman"]
@@ -106,9 +114,11 @@ async def test_local_only_and_inaccessible_phone_paths(hass, freezer, local_alar
     c = entry.runtime_data.coordinator
     c.test_alert()
     await advance(hass, freezer, 2)
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert c.notifier.local_on and len(local_alarm["on"]) == 1
     c.acknowledge()
     await advance(hass, freezer, 2)
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert not c.notifier.local_on
 
 
@@ -122,6 +132,7 @@ async def test_critical_push_failure_requests_local_without_waiting(hass, freeze
     c = entry.runtime_data.coordinator
     c.test_alert()
     await advance(hass, freezer, 4)
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert c.notifier.local_on and local_alarm["on"]
 
 
@@ -186,16 +197,16 @@ async def test_privacy_invalidates_inflight_assessment(hass, outcome, pushes):
     c = entry.runtime_data.coordinator
     calls = []
 
-    async def ask(domain, service, data, **kwargs):
-        calls.append(data["entity_id"])
+    async def ask(call):
+        calls.append(call.data["entity_id"])
         await c.async_set_setting("privacy", True)
         await c.async_set_setting("privacy", False)
         if outcome != "answer":
             raise TimeoutError
         return {"data": GOOD_ANSWER}
 
-    with patch.object(hass.services, "async_call", side_effect=ask):
-        assert await c.async_assess("manual", manual=True) is None
+    hass.services.async_register("ai_task", "generate_data", ask, supports_response=SupportsResponse.ONLY)
+    assert await c.async_assess("manual", manual=True) is None
     assert calls == ["ai_task.a"]
     assert c.quick_check()["assessment"] is None
     assert c.monitor.assessment is None

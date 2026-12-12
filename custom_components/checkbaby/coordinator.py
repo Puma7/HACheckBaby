@@ -233,6 +233,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._unsubs.append(self.hass.bus.async_listen("mobile_app_notification_action", self._handle_action))
         self._unsubs.append(self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._handle_stop))
         self._update_issues()
+        self.notifier.detach()
         self.async_refresh_now()
 
     async def async_stop(self) -> None:
@@ -684,6 +685,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if not connected:
                 if place and place.frigate_camera:
                     self._forget_suppressors(now)
+                    self._health(SOURCE_FRIGATE, False, now)
+                    self._health(SOURCE_AUDIO, False, now)
+                if place and place.engine_id:
+                    self._health(SOURCE_ENGINE, False, now)
                 signals.vitals.pop(VITAL_VIDEO, None)
         if place is None:
             return
@@ -750,7 +755,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             dip = self._low_rate_since is not None and now - self._low_rate_since < LOW_RATE_GRACE_S
             # A radar that sees nobody is expected while another source says the bed is empty.
             # The reading stays unknown all the same; only the problem is not raised.
-            self._health(SOURCE_VITAL_SENSOR, rate is not None or dip or signals.presence is False, now)
+            usable = rate is not None or signals.presence is False
+            self._health(SOURCE_VITAL_SENSOR, usable or dip, now, pending=dip and not usable)
         self._sync_vital_motion(place, now)
         # A radar keeps showing its last heart rate once the person is out of range.
         self.heart_rate = (

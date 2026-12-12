@@ -24,6 +24,7 @@ from .const import (
     CONF_NOTIFY_SERVICES,
     CONF_PUSH_IMAGE,
     DEFAULT_DASHBOARD_PATH,
+    TICK_SECONDS,
 )
 from .push import build_clear, build_critical_tts, build_push, notification_tag
 from .texts import alert_message, alert_title, delivery_report
@@ -59,7 +60,15 @@ class _Channel:
 @dataclass
 class _Outputs:
     channels: dict[str, _Channel] = field(default_factory=dict[str, _Channel])
-    heartbeats: dict[str, dict[str, bool]] = field(default_factory=dict[str, dict[str, bool]])
+    heartbeats: dict[str, dict[str, float]] = field(default_factory=dict[str, dict[str, float]])
+
+
+def detach_outputs(hass: HomeAssistant, key: str) -> None:
+    """Release a removed entry even after Home Assistant dropped its runtime data."""
+    bus: _Outputs = hass.data.setdefault(f"{DOMAIN}_outputs", _Outputs())
+    for channel in bus.channels.values():
+        channel.owners.discard(key)
+    bus.heartbeats.pop(key, None)
 
 
 class Notifier:
@@ -78,10 +87,7 @@ class Notifier:
 
     def detach(self) -> None:
         """Forget a removed owner. An unloaded armed entry withholds heartbeat until reload."""
-        key = self._coordinator.config_entry.entry_id
-        for channel in self._bus.channels.values():
-            channel.owners.discard(key)
-        self._bus.heartbeats.pop(key, None)
+        detach_outputs(self._hass, self._coordinator.config_entry.entry_id)
 
     @property
     def _options(self) -> dict[str, Any]:
@@ -249,10 +255,15 @@ class Notifier:
         """Every armed child using a given outage buzzer must still be healthy."""
         key = self._coordinator.config_entry.entry_id
         configured = as_list(self._options.get(CONF_HEARTBEAT_BUTTONS))
-        self._bus.heartbeats[key] = dict.fromkeys(configured, healthy) if armed else {}
+        now = time.monotonic()
+        # A sibling which stops ticking must not give permission indefinitely.
+        self._bus.heartbeats[key] = dict.fromkeys(configured, now if healthy else -float("inf")) if armed else {}
         return [
             name for name in configured if armed
-            and all(states.get(name, True) for states in self._bus.heartbeats.values())
+            and all(
+                name not in states or 0 <= now - states[name] <= 3 * TICK_SECONDS
+                for states in self._bus.heartbeats.values()
+            )
         ]
 
     def _confirmed(self, entity: str, on: bool) -> bool:

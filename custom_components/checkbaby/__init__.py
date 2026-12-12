@@ -13,6 +13,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import CONF_BIRTH_DATE, CONF_CHILD_NAME, DOMAIN, PLATFORMS
 from .coordinator import CheckBabyCoordinator
 from .models import CheckBabyConfigEntry, CheckBabyData
+from .notifier import detach_outputs
 from .services import async_register_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -34,7 +35,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: CheckBabyConfigEntry) ->
 
     child_name = entry.data[CONF_CHILD_NAME]
     coordinator = CheckBabyCoordinator(hass, entry, child_name, birth_date)
-    coordinator.notifier.detach()
     entry.runtime_data = CheckBabyData(child_name=child_name, birth_date=birth_date, coordinator=coordinator)
     await coordinator.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -57,8 +57,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: CheckBabyConfigEntry) -
 
 async def async_remove_entry(hass: HomeAssistant, entry: CheckBabyConfigEntry) -> None:
     """Delete what the entry stored."""
-    if hasattr(entry, "runtime_data"):
-        entry.runtime_data.coordinator.notifier.detach()
+    detach_outputs(hass, entry.entry_id)
     await Store[dict[str, object]](hass, 1, f"{DOMAIN}.{entry.entry_id}").async_remove()
     for key in ("no_alert_target", "no_sleep_place", "mqtt_missing", "function_test_due"):
         ir.async_delete_issue(hass, DOMAIN, f"{key}_{entry.entry_id}")
