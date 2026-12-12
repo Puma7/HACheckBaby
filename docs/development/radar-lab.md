@@ -32,9 +32,13 @@ A and B use the regular window. For C to E you can select its most recent part. 
 | Lab Search Radius | 0.01–0.04 Hz | 0.02 Hz | Radius around A, multiplied by 4.25 and capped at 0.12 Hz for each half of E |
 | Lab Minimum Fit | 0.25–0.95 | 0.50 | Minimum fraction of detrended energy explained, the weaker half for E |
 
+The controller rounds in-range inputs to steps of 0.5 s, 0.005 Hz and 0.05. It rejects invalid inputs. The record contains the applied settings.
+
 Fit quality cannot establish the probability of correct attribution. Short windows, too few cycles or an ill-defined maximum can prevent a reading. Lower errors accompanied by substantially lower coverage may reflect selection bias.
 
 ## Records
+
+Export a single-entity **Lab Record** history CSV. From the repository root run `python research/records.py trial.csv`. The [offline reader](../../research/README.md) separates settings and compares paired results with A. Measuring absolute accuracy requires an independent reference.
 
 **Lab Record** contains `off`, `waiting` or a record. A formatting error gives `invalid`. Fields are comma-separated with decimal points.
 
@@ -48,6 +52,8 @@ v1,id,end_s,profile,mask,window_s,radius_hz,min_fit,n,span_s,A,B,C,D,E,fit_C,fit
 - Loss of validity or a missed deadline discards the comparison. The last completed record may remain visible during the next calculation. Pair only by the recorded ID. A history of state transitions cannot by itself count every dropped window or measure outage duration.
 
 ## How to decide
+
+Include a target leaving between two reports, or a stale position stream while phase data continues. Once position evidence lapses, the processor must discard prior movement before qualifying a returning target.
 
 Repeat the same script with lab off, single variants and all variants under heavy Wi-Fi traffic. Prespecify intervals of constant motion, ramps, abrupt stop, weak residual motion, interference, empty fixture and link failure. Record coverage and errors against the independent reference, false outputs without a target, time to withdrawal, UART discards, missed deadlines, worst slice time and minimum stack headroom. Stop on resets, data loss, delayed regular reports or unstable timestamps. Keep personal information out of public data.
 

@@ -32,9 +32,13 @@ A und B nutzen das reguläre Fenster. Für C bis E lässt sich der jüngste Auss
 | Lab Search Radius | 0,01–0,04 Hz | 0,02 Hz | Radius um A, für E je Hälfte das 4,25-Fache bis höchstens 0,12 Hz |
 | Lab Minimum Fit | 0,25–0,95 | 0,50 | Mindestanteil erklärter Energie nach Abzug des Trends, bei E der schlechtere Teilwert |
 
+Der Controller rundet Eingaben im gültigen Bereich auf Schritte von 0,5 s, 0,005 Hz und 0,05. Er verwirft ungültige Eingaben. Das Protokoll enthält die tatsächlich verwendeten Parameter.
+
 Ein hoher Fit ist keine Wahrscheinlichkeit einer korrekten Zuordnung. Kurze Fenster, zu wenige Perioden oder ein unzureichend bestimmtes Maximum können eine Ausgabe verhindern. Ergebnisse mit kleinerem Fehler bei deutlich mehr Ausfällen sind nicht automatisch besser.
 
 ## Messprotokoll
+
+Exportiere den Verlauf von **Lab Record** als CSV einer einzelnen Entität. Starte im Projektordner `python research/records.py messung.csv`. Die [lokale Auswertung](../../research/README.de.md) trennt Parametergruppen und vergleicht gepaarte Werte mit A. Für die absolute Genauigkeit brauchst du zusätzlich eine unabhängige Referenz.
 
 **Lab Record** enthält `off`, `waiting` oder einen Datensatz. Bei einem Formatfehler steht dort `invalid`. Die 19 Felder sind durch Kommas getrennt, Dezimaltrennzeichen ist der Punkt.
 
@@ -48,6 +52,8 @@ v1,id,end_s,profile,mask,window_s,radius_hz,min_fit,n,span_s,A,B,C,D,E,fit_C,fit
 - Bei verlorener Gültigkeit oder verpasster Frist wird die Vergleichsmessung verworfen. Der letzte abgeschlossene Datensatz kann während der nächsten Berechnung sichtbar bleiben. Paare nur über die gespeicherte ID. Ein Verlauf mit einzelnen Statuswechseln zählt weder alle ausgefallenen Fenster noch die Dauer von Ausfällen.
 
 ## Welche Entscheidung folgt aus dem Versuch?
+
+Nimm auch den Fall auf, dass das Ziel zwischen zwei Meldungen verschwindet oder seine Position veraltet und die Phase weiterläuft. Sobald die Positionsgrundlage wegfällt, darf die Auswertung frühere Bewegung nicht auf ein zurückgekehrtes Ziel übertragen.
 
 Wiederhole denselben Ablauf mit Labor aus, einzelnen Varianten und allen Varianten unter hoher WLAN-Last. Prüfe vorab festgelegte Zeitpunkte mit konstantem Signal, Rampen, abruptem Stopp, schwachem Restsignal, Fremdbewegung, leerem Aufbau und Verbindungsabbruch. Erfasse Abdeckung und Fehler gegenüber der unabhängigen Referenz, falsche Ausgaben ohne Ziel, Zeit bis zur Rücknahme, UART-Verwerfungen, verpasste Fristen, größte Rechenscheibe und kleinste Stackreserve. Brich bei Neustarts, Datenverlust, verzögerten regulären Meldungen oder instabilen Zeitstempeln ab. Veröffentliche keine personenbezogenen Daten.
 
