@@ -290,6 +290,40 @@ async def test_clear_cannot_overtake_a_critical_push(hass, pushes, speech):
         assert tagged[-1] == "clear_notification"
 
 
+async def test_clear_skips_queued_repeats_but_waits_for_inflight_push(hass, pushes):
+    entry = make_entry(place=PLACE, options={
+        CONF_NOTIFY_SERVICES: [PARENT_A], CONF_CRITICAL_TTS_SERVICES: [PARENT_A],
+    })
+    await setup(hass, entry)
+    notifier = entry.runtime_data.coordinator.notifier
+    started, release = asyncio.Event(), asyncio.Event()
+    tagged = []
+
+    async def blocked(call):
+        if call.data["message"] != "TTS":
+            tagged.append(call.data["message"])
+            started.set()
+            await release.wait()
+
+    hass.services.async_register("notify", PARENT_A, blocked)
+
+    def send(stage):
+        return notifier.async_handle(Notification(K.NO_BREATHING, L.CRITICAL, stage, Audience.ALL))
+
+    first = asyncio.create_task(send(Stage.FIRST))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        following = asyncio.gather(*(send(Stage.REPEAT) for _ in range(4)), send(Stage.ACKNOWLEDGED))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert len(tagged) == 1 and not following.done()
+    finally:
+        release.set()
+        await first
+    await following
+    assert len(tagged) == 2 and tagged[-1] == "clear_notification"
+
+
 async def test_same_tag_queue_has_a_shared_time_budget(hass, pushes, monkeypatch):
     entry = make_entry(place=PLACE)
     await setup(hass, entry)

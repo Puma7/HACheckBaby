@@ -47,6 +47,14 @@ def as_list(value: Any) -> list[str]:
 
 
 @dataclass
+class _Delivery:
+    """Keep the current send ordered, discard queued sends superseded by a clear."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    generation: int = 0
+
+
+@dataclass
 class _Channel:
     """One command stream per physical entity, shared by every child."""
 
@@ -82,7 +90,7 @@ class Notifier:
         # Remembered across restarts, so that an alarm left on can still be switched off.
         self.local_on = False
         self._bus: _Outputs = hass.data.setdefault(f"{DOMAIN}_outputs", _Outputs())
-        self._sending: dict[tuple[str, str], asyncio.Lock] = {}
+        self._sending: dict[tuple[str, str], _Delivery] = {}
         self._switching = False
         self._wanted = False
 
@@ -236,13 +244,18 @@ class Notifier:
                 _LOGGER.warning("Notify service notify.%s does not exist", name)
                 return False
             tag = str(message["data"].get("tag", "tts"))
-            lock = self._sending.setdefault((name, tag), asyncio.Lock())
+            delivery = self._sending.setdefault((name, tag), _Delivery())
+            if message["message"] == "clear_notification":
+                delivery.generation += 1
+            generation = delivery.generation
             try:
                 # A clear must follow its push on this phone. Other phones,
                 # persistent notices and TTS never wait behind this lock.
                 # Bound the entire wait as well as each service call. Allow
                 # one stalled predecessor to time out before sending a clear.
-                async with asyncio.timeout(2 * _DELIVERY_SECONDS), lock, asyncio.timeout(_DELIVERY_SECONDS):
+                async with asyncio.timeout(2 * _DELIVERY_SECONDS), delivery.lock, asyncio.timeout(_DELIVERY_SECONDS):
+                    if generation != delivery.generation:
+                        return False
                     data = dict(message["data"])
                     if self._coordinator.settings.privacy:
                         data.pop("image", None)

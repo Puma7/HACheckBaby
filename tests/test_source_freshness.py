@@ -148,6 +148,13 @@ async def test_new_occupancy_requires_current_status_and_independent_rates(
     await advance(hass, freezer, 2)
     assert co.data.breathing is None and co.heart_rate is None
     if counter:
+        # A missing counter cannot assign a fresh poll time to cached status.
+        hass.states.async_set("binary_sensor.bed", "off")
+        hass.states.async_set("sensor.frame", "unavailable")
+        await advance(hass, freezer, 2)
+        hass.states.async_set("binary_sensor.bed", "on")
+        await advance(hass, freezer, 2)
+        assert co.data.breathing is None and co.heart_rate is None
         hass.states.async_set("sensor.frame", "2")
     else:
         hass.states.async_set("sensor.status", "periodic", force_update=True)

@@ -77,6 +77,21 @@ def test_restart_separates_offline_time_from_observed_sleep_across_midnight() ->
         }
 
 
+def test_rollback_does_not_replay_future_events_when_time_catches_up() -> None:
+    m = _monitor(500)
+    m.restore({
+        "last_observation": 600,
+        "sleep_log": {"wakeups": [490, 500, 530], "coughs": [495, 540]},
+        "vital_log": {"hints": [[492, True], [500, False], [530, True], ["nan", False]]},
+    })
+    assert m.sleep_log.wakeups_between(480, 500) == 2
+    assert m.sleep_log.coughs_between(480, 500) == 1
+    assert m.vital_log.summary(480, 500)["breathing_hints"] == 2
+    assert m.sleep_log.wakeups_between(501, 600) == 0
+    assert m.sleep_log.coughs_between(501, 600) == 0
+    assert m.vital_log.summary(501, 600)["breathing_hints"] == 0
+
+
 def test_old_overlaps_and_unbounded_history_do_not_create_sleep() -> None:
     m = _monitor(500)
     m.restore({

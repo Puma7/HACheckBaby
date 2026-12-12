@@ -76,6 +76,8 @@ class SleepLog:
         observed = last if isinstance(last, (float, int)) and math.isfinite(last) else None
         self.sessions = _past(self.sessions, observed, resumed_at)
         self.crying = _past(self.crying, observed, resumed_at)
+        self.wakeups = [t for t in self.wakeups if math.isfinite(t) and t <= resumed_at]
+        self.coughs = [t for t in self.coughs if math.isfinite(t) and t <= resumed_at]
 
     @property
     def current(self) -> SleepSession | None:

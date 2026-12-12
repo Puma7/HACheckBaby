@@ -201,6 +201,8 @@ class VitalLog:
         for entry in hints if isinstance(hints, list) else []:
             try:
                 moment, shadow = entry
-                self.hints.append((float(moment), bool(shadow)))
+                stamp = float(moment)
+                if math.isfinite(stamp) and (resumed_at is None or stamp <= resumed_at):
+                    self.hints.append((stamp, bool(shadow)))
             except (TypeError, ValueError):
                 continue
