@@ -55,7 +55,7 @@ liegt auch in `lab/reports/latest.json`. Jeder Lauf beginnt in einem leeren, tem
 | Broker-Neustart | MQTT-Störung wird gemeldet, nach dem Neustart läuft alles von selbst weiter |
 | KI-Bewertung | Echter `ai_task`-Aufruf mit Kamerabild, Warnung, zweiter Blick, kritisch, Entwarnung, Fehler, Privatmodus |
 | Atembewegung | Herausheben löst nichts aus, Stillstand nach gesehener Atmung wird kritisch, Radar ohne Wert ist eine Störung |
-| Vital-Engine | Echter Engine-Prozess meldet das Testmuster, Absturz wird gemeldet |
+| Vital-Engine | Ein eigener Prozess sendet markierte Testwerte auf einem getrennten Topic. Am privaten Broker prüfen wir das Live-Format, doppelte Messungen und die Trennung von Test- und Live-Daten bei Ausfällen. |
 | Rauch und Internet | Rauch trotz ausgeschalteter Überwachung, lokaler Alarm sofort ohne Internet |
 | Berichte | Schnell-Check, KI-Check und Testalarm zeigen ihr Ergebnis in den Benachrichtigungen von Home Assistant; Zustellbericht; nicht erreichbarer lokaler Alarm; Nachtbericht, Herzschlag, Diagnose ohne Namen des Kindes |
 | Neustart | Zustand auf der Platte, Einstellungen und Schlafprotokoll nach dem Neustart, keine falsche Störungswarnung beim Hochfahren |

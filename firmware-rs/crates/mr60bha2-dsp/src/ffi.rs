@@ -108,49 +108,7 @@ impl TryFrom<FfiConfig> for Config {
             1 => Profile::Adult,
             _ => return Err(()),
         };
-        let floats = [
-            c.bed_x_min_cm,
-            c.bed_x_max_cm,
-            c.bed_y_min_cm,
-            c.bed_y_max_cm,
-            c.bed_yaw_deg,
-            c.bed_distance_min_cm,
-            c.bed_distance_max_cm,
-            c.enter_delay_s,
-            c.leave_delay_s,
-            c.phase_window_s,
-            c.recent_quiet_s,
-            c.gross_motion_rad_s,
-            c.gross_motion_hold_s,
-            c.uart_timeout_s,
-            c.min_breath_amp_rad,
-            c.min_breath_snr,
-            c.min_heart_amp_rad,
-            c.min_heart_snr,
-        ];
-        if floats.iter().any(|v| !v.is_finite()) {
-            return Err(());
-        }
-        if c.bed_x_min_cm > c.bed_x_max_cm
-            || c.bed_y_min_cm > c.bed_y_max_cm
-            || !(-90.0..=90.0).contains(&c.bed_yaw_deg)
-            || c.bed_distance_min_cm > c.bed_distance_max_cm
-            || c.enter_delay_s < 0.0
-            || c.leave_delay_s < 0.0
-            || c.phase_window_s <= 0.0
-            || c.recent_quiet_s < 0.0
-            || c.gross_motion_rad_s <= 0.0
-            || c.gross_motion_hold_s < 0.0
-            || c.uart_timeout_s <= 0.0
-            || c.min_breath_amp_rad < 0.0
-            || c.min_breath_snr < 0.0
-            || c.min_heart_amp_rad < 0.0
-            || c.min_heart_snr < 0.0
-            || c.gross_motion_doppler <= 0
-        {
-            return Err(());
-        }
-        Ok(Self {
+        let cfg = Self {
             profile,
             use_2d_zone: c.use_2d_zone != 0,
             bed_x_min_cm: c.bed_x_min_cm,
@@ -172,7 +130,8 @@ impl TryFrom<FfiConfig> for Config {
             min_heart_amp_rad: c.min_heart_amp_rad,
             min_heart_snr: c.min_heart_snr,
             gross_motion_doppler: c.gross_motion_doppler,
-        })
+        };
+        cfg.valid().then_some(cfg).ok_or(())
     }
 }
 

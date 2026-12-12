@@ -71,6 +71,27 @@ BASE = f"frigate/{CAMERA}"
 Pushes = dict[str, list[ServiceCall]]
 
 
+def _engine_frame(status: str, rate: float | None = None) -> str:
+    """One current, live video-engine observation."""
+    return json.dumps({
+        "ts": dt_util.utcnow().timestamp(), "status": status, "rate": rate,
+        "confidence": 0.8, "motion": 0.4, "synthetic": False,
+    })
+
+
+async def _radar_reports(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, entity: str, value: str, seconds: int,
+    *, audio: bool = True,
+) -> None:
+    """Simulate repeated actual reports, including unchanging values."""
+    for _ in range(0, seconds, 2):
+        hass.states.async_set(entity, value, force_update=True)
+        if audio:
+            await _sound(hass, freezer, 2)
+        else:
+            await advance(hass, freezer, 2)
+
+
 async def _start(
     hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory, *, armed: bool = True
 ) -> None:
@@ -138,7 +159,7 @@ async def test_crying_from_warning_to_acknowledgement(
 
     # A parent taps "Seen" on the notification.
     before = len(_real(pushes[PARENT_A]))
-    hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_ACK_{config_entry.entry_id}"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": critical["data"]["actions"][0]["action"]})
     await hass.async_block_till_done()
     await _sound(hass, freezer, 90)
 
@@ -173,7 +194,7 @@ async def test_warning_goes_to_who_is_on_duty_and_snooze_action_holds_it_back(
     assert _real(pushes[PARENT_A]) == []
     assert len(_real(pushes[PARENT_B])) == 1
 
-    hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_SNOOZE_{config_entry.entry_id}"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": _real(pushes[PARENT_B])[-1]["data"]["actions"][1]["action"]})
     hass.bus.async_fire("mobile_app_notification_action", {"action": "SOMETHING_ELSE"})
     await hass.async_block_till_done()
     await _sound(hass, freezer, 100)
@@ -318,8 +339,10 @@ async def test_radar_and_engine_feed_the_breathing_hint(
 
     async def engine(status: str, seconds: int) -> None:
         for _ in range(seconds // 2):
-            payload = {"status": status, "rate": 40.0 if status == "periodic" else None, "confidence": 0.8}
-            async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps(payload))
+            hass.states.async_set("sensor.radar_breath", "42" if status == "periodic" else "0" if status == "no_motion" else "unavailable", force_update=True)
+            hass.states.async_set("sensor.radar_heart", "128", force_update=True)
+            payload = _engine_frame(status, 40.0 if status == "periodic" else None)
+            async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", payload)
             await _sound(hass, freezer, 2)
 
     await engine("periodic", 20)
@@ -343,10 +366,10 @@ async def test_radar_and_engine_feed_the_breathing_hint(
     assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
     assert _real(pushes[PARENT_B])[-1]["data"]["push"]["sound"]["critical"] == 1
 
-    # An unusable engine and an unavailable radar are a monitoring problem, not an alarm.
+    # Loss of both sources must not clear an unresolved critical incident.
     hass.states.async_set("sensor.radar_breath", "unavailable")
     await engine("unusable", 6)
-    assert state_of(hass, entry, "sensor", "alert_reason") == "monitoring_failure"
+    assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
     async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "offline")
     await _sound(hass, freezer, 2)
@@ -639,7 +662,7 @@ async def test_local_alarm_goes_off_when_a_snoozed_alert_ends(
     await _sound(hass, freezer, 80)
     assert len(local_alarm["on"]) == 1
 
-    hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_SNOOZE_{config_entry.entry_id}"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": _real(pushes[PARENT_B])[-1]["data"]["actions"][1]["action"]})
     await hass.async_block_till_done()
     await _sound(hass, freezer, 2)
     assert len(local_alarm["off"]) == 1  # quiet means quiet
@@ -688,7 +711,9 @@ async def test_constant_level_from_an_entity_is_not_a_dead_microphone(
     hass.states.async_set("sensor.cam_level", "-40")
     await setup(hass, entry)
     await turn_on(hass, entry, "monitoring")
-    await advance(hass, freezer, 700, step=10)
+    for _ in range(14):
+        hass.states.async_set("sensor.cam_level", "-40", force_update=True)
+        await advance(hass, freezer, 50, step=10)
     assert entry.runtime_data.coordinator.monitor.problems == []
 
 
@@ -698,10 +723,10 @@ async def test_radar_that_stops_reporting_is_a_problem_not_continued_breathing(
     entry = make_entry(place={CONF_FRIGATE_CAMERA: CAMERA, CONF_BREATH_RATE_ENTITY: "sensor.radar_breath"})
     hass.states.async_set("sensor.radar_breath", "42")
     await _start(hass, entry, freezer)
-    await _sound(hass, freezer, 60)
+    await _sound(hass, freezer, 10)
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
 
-    await _sound(hass, freezer, 64)  # the sensor still shows 42 but has not reported for two minutes
+    await _sound(hass, freezer, 6)  # a cached value is not a new report
 
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
     assert entry.runtime_data.coordinator.monitor.problems == ["vital_sensor"]
@@ -921,11 +946,11 @@ async def test_implausibly_slow_radar_rate_is_not_breathing(
     entry = make_entry(place={CONF_FRIGATE_CAMERA: CAMERA, CONF_BREATH_RATE_ENTITY: "sensor.radar_breath"})
     hass.states.async_set("sensor.radar_breath", "42")
     await _start(hass, entry, freezer)
-    await _sound(hass, freezer, 20)
+    await _radar_reports(hass, freezer, "sensor.radar_breath", "20", 20)
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
 
     hass.states.async_set("sensor.radar_breath", "1.0")
-    await _sound(hass, freezer, 20)
+    await _radar_reports(hass, freezer, "sensor.radar_breath", "1.0", 20)
 
     # It dips to 1.0 for some seconds while someone breathes: no reading, but no fault.
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
@@ -933,7 +958,7 @@ async def test_implausibly_slow_radar_rate_is_not_breathing(
 
     # A minute of 1.0 is the radar that lost the chest.
     hass.states.async_set("sensor.radar_breath", "1.0", force_update=True)
-    await _sound(hass, freezer, 42)
+    await _radar_reports(hass, freezer, "sensor.radar_breath", "1.0", 42)
     assert entry.runtime_data.coordinator.monitor.problems == ["vital_sensor"]
 
     hass.states.async_set("sensor.radar_breath", "38")
@@ -957,7 +982,7 @@ async def test_radar_rate_of_one_can_count_as_no_breathing(
     hass.states.async_set("sensor.radar_breath", "20")
     await _start(hass, entry, freezer)
     await turn_on(hass, entry, "radar_low_rate")
-    await _sound(hass, freezer, 20)
+    await _radar_reports(hass, freezer, "sensor.radar_breath", "20", 20)
     monitor = entry.runtime_data.coordinator.monitor
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
 
@@ -976,7 +1001,7 @@ async def test_radar_rate_of_one_can_count_as_no_breathing(
 
     # 1.0 for the time until the alarm (20 s) is no breathing movement.
     hass.states.async_set("sensor.radar_breath", "1.0")
-    await _sound(hass, freezer, 22)
+    await _radar_reports(hass, freezer, "sensor.radar_breath", "1.0", 22)
     assert no_breathing()
     assert monitor.problems == []
 
@@ -1006,7 +1031,7 @@ async def test_heart_rate_follows_the_radar_and_expires(
     hass.states.async_set("sensor.radar_breath", "42")
     hass.states.async_set("sensor.radar_heart", "120")
     await _start(hass, entry, freezer)
-    await _sound(hass, freezer, 70)
+    await _sound(hass, freezer, 10)
     assert state_of(hass, entry, "sensor", "heart_rate") == "120.0"
 
     # A new heart rate shows within a tick, not only with the next minute's refresh.
@@ -1027,7 +1052,7 @@ async def test_radar_rate_of_zero_means_nobody_in_range(
     hass.states.async_set("sensor.radar_breath", "42")
     await _start(hass, entry, freezer)
     await turn_on(hass, entry, "breathing_alert")
-    await _sound(hass, freezer, 20)
+    await _radar_reports(hass, freezer, "sensor.radar_breath", "20", 20)
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "on"
 
     # The child is lifted out and the room is empty.
@@ -1450,13 +1475,13 @@ async def test_radar_only_vital_status_entity_end_to_end(
     # Back to periodic breathing, then no_motion triggers NO_BREATHING critical alert.
     hass.states.async_set("sensor.radar_vital_status", "periodic")
     hass.states.async_set("sensor.radar_breath", "34", force_update=True)
-    await advance(hass, freezer, 15)
-    hass.states.async_set("sensor.radar_vital_status", "no_motion")
-    await advance(hass, freezer, 25)
+    await _radar_reports(hass, freezer, "sensor.radar_vital_status", "periodic", 16, audio=False)
+    await _radar_reports(hass, freezer, "sensor.radar_vital_status", "no_motion", 26, audio=False)
     assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
     assert state_of(hass, entry, "sensor", "alert_level") == "critical"
 
     # bed_empty keeps radar healthy (no monitoring problem) without claiming breathing.
+    hass.states.async_set("binary_sensor.radar_in_bed", "off")
     hass.states.async_set("sensor.radar_vital_status", "bed_empty")
     await advance(hass, freezer, 5)
     prob_state = hass.states.get(entity_id(hass, entry, "sensor", "monitoring_problems"))
@@ -1471,7 +1496,8 @@ async def test_radar_only_vital_status_entity_end_to_end(
     assert prob_state is not None
     assert "vital_sensor" in prob_state.attributes["problems"]
 
-    # Recovery, then staleness (> 120s without update) also fails safe to unknown.
+    # Recovery, then staleness also fails safe to unknown.
+    hass.states.async_set("binary_sensor.radar_in_bed", "on")
     hass.states.async_set("sensor.radar_vital_status", "periodic")
     await advance(hass, freezer, 5)
     assert state_of(hass, entry, "sensor", "state") == "asleep"
@@ -1480,7 +1506,7 @@ async def test_radar_only_vital_status_entity_end_to_end(
     button = entity_id(hass, entry, "button", "function_test")
     await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
     await advance(hass, freezer, 2)
-    hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_ACK_{entry.entry_id}"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": _real(pushes[PARENT_A])[-1]["data"]["actions"][0]["action"]})
     await advance(hass, freezer, 2)
     assert state_of(hass, entry, "sensor", "last_function_test") not in ("unknown", "unavailable")
 
@@ -1594,13 +1620,13 @@ async def test_vital_heartbeat_and_paired_sensor_keep_steady_vital_status_fresh(
     hass.states.async_set("sensor.radar_heartbeat", "1")
     await setup(hass, entry)
     await turn_on(hass, entry, "monitoring")
-    await advance(hass, freezer, 15)
+    await advance(hass, freezer, 2)
     assert state_of(hass, entry, "sensor", "state") == "asleep"
 
     # Never touch sensor.radar_vital_status again (simulating HA ESPHome text_sensor deduplication);
     # ticking the heartbeat counter keeps the radar healthy past 120 s.
-    for tick in range(2, 10):
-        await advance(hass, freezer, 25)
+    for tick in range(2, 65):
+        await advance(hass, freezer, 2)
         hass.states.async_set("sensor.radar_heartbeat", str(tick))
     await advance(hass, freezer, 5)
     assert state_of(hass, entry, "sensor", "state") == "asleep"
@@ -1613,7 +1639,7 @@ async def test_vital_heartbeat_and_paired_sensor_keep_steady_vital_status_fresh(
     assert prob_state is not None
     assert "vital_sensor" in prob_state.attributes["problems"]
 
-    # 2) Without vital_heartbeat_entity, a fresh paired breath_rate_entity still keeps steady periodic alive.
+    # 2) A second channel cannot keep an abandoned status alive.
     entry2 = make_entry(
         place={
             CONF_VITAL_STATUS_ENTITY: "sensor.radar2_status",
@@ -1629,8 +1655,8 @@ async def test_vital_heartbeat_and_paired_sensor_keep_steady_vital_status_fresh(
         await advance(hass, freezer, 30)
         hass.states.async_set("sensor.radar2_breath", str(34 + (tick % 2)))
     await advance(hass, freezer, 5)
-    assert state_of(hass, entry2, "sensor", "state") == "asleep"
-    assert state_of(hass, entry2, "binary_sensor", "monitoring_problem") == "off"
+    assert state_of(hass, entry2, "sensor", "state") == "unknown"
+    assert state_of(hass, entry2, "binary_sensor", "monitoring_problem") == "on"
 
 
 async def test_radar_only_vital_status_without_presence_propagates_empty_bed(
@@ -1656,8 +1682,8 @@ async def test_radar_only_vital_status_without_presence_propagates_empty_bed(
     await turn_on(hass, entry, "monitoring")
 
     # Bed empty for 60 s: must report empty, clear frozen HR, and log zero sleep.
-    for tick in range(2, 6):
-        await advance(hass, freezer, 15)
+    for tick in range(2, 32):
+        await advance(hass, freezer, 2)
         hass.states.async_set("sensor.radar_only_hb", str(tick))
     assert state_of(hass, entry, "sensor", "state") == "empty"
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
@@ -1669,19 +1695,19 @@ async def test_radar_only_vital_status_without_presence_propagates_empty_bed(
     # Child enters crib and breathes -> initially awake, then settles to asleep, heart rate visible.
     hass.states.async_set("sensor.radar_only_status", "periodic")
     hass.states.async_set("sensor.radar_only_hr", "130")
-    hass.states.async_set("sensor.radar_only_hb", "6")
-    await advance(hass, freezer, 15)
+    hass.states.async_set("sensor.radar_only_hb", "32")
+    await advance(hass, freezer, 2)
     assert state_of(hass, entry, "sensor", "state") == "awake"
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "on"
     assert state_of(hass, entry, "sensor", "heart_rate") == "130.0"
-    for tick in range(7, 17):
-        await advance(hass, freezer, 35)
+    for tick in range(33, 190):
+        await advance(hass, freezer, 2)
         hass.states.async_set("sensor.radar_only_hb", str(tick))
     assert state_of(hass, entry, "sensor", "state") == "asleep"
 
     # Unusable status clears presence to unknown and flags vital_sensor.
     hass.states.async_set("sensor.radar_only_status", "unusable")
-    hass.states.async_set("sensor.radar_only_hb", "17")
+    hass.states.async_set("sensor.radar_only_hb", "190")
     await advance(hass, freezer, 5)
     assert state_of(hass, entry, "sensor", "state") == "unknown"
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
@@ -1702,14 +1728,14 @@ async def test_radar_with_sound_level_only_passes_function_test_without_crying_s
     hass.states.async_set("sensor.nursery_db", "-55.0")
     await setup(hass, entry)
     await turn_on(hass, entry, "monitoring")
-    await advance(hass, freezer, 15)
+    await advance(hass, freezer, 4)
     assert state_of(hass, entry, "binary_sensor", "monitoring_problem") == "off"
 
     button = entity_id(hass, entry, "button", "function_test")
     await hass.services.async_call("button", "press", {"entity_id": button}, blocking=True)
     await advance(hass, freezer, 2)
     hass.states.async_set("sensor.nursery_db", "-48.0")
-    hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_ACK_{entry.entry_id}"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": _real(pushes[PARENT_A])[-1]["data"]["actions"][0]["action"]})
     await advance(hass, freezer, 5)
 
     last_test = hass.states.get(entity_id(hass, entry, "sensor", "last_function_test"))
@@ -1731,20 +1757,20 @@ async def test_engine_only_unusable_reports_monitoring_failure_not_asleep(
     # Online engine continuously publishing "unusable" must never satisfy the core watchdog.
     async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "online")
     for _ in range(10):
-        async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "unusable", "rate": None}))
+        async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", _engine_frame("unusable", None))
         await advance(hass, freezer, 5)
     assert state_of(hass, entry, "sensor", "state") == "unknown"
     assert "engine" in entry.runtime_data.coordinator.monitor.problems
 
     # Once usable periodic measurements arrive while online, engine becomes healthy and state recovers.
-    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0}))
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", _engine_frame("periodic", 38.0))
     await advance(hass, freezer, 5)
     assert state_of(hass, entry, "sensor", "state") == "asleep"
     assert state_of(hass, entry, "binary_sensor", "monitoring_problem") == "off"
 
     # Offline availability immediately marks engine unhealthy even if a stray periodic payload arrives.
     async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "offline")
-    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0}))
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", _engine_frame("periodic", 38.0))
     await advance(hass, freezer, 5)
     assert state_of(hass, entry, "sensor", "state") == "unknown"
     assert "engine" in entry.runtime_data.coordinator.monitor.problems
@@ -1758,18 +1784,18 @@ async def test_engine_only_gross_motion_transitions_state_from_asleep_to_awake(
     await turn_on(hass, entry, "monitoring")
 
     async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "online")
-    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0}))
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", _engine_frame("periodic", 38.0))
     await advance(hass, freezer, 5)
     assert state_of(hass, entry, "sensor", "state") == "asleep"
 
     # Sustained engine gross_motion every 2 s for 4 minutes must transition asleep -> restless -> awake.
     for _ in range(120):
-        async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "gross_motion", "rate": None}))
+        async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", _engine_frame("gross_motion", None))
         await advance(hass, freezer, 2)
     assert state_of(hass, entry, "sensor", "state") == "awake"
     assert entry.runtime_data.coordinator.monitor.signals.motion.active is True
 
     # Returning to periodic clears motion.
-    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0}))
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/state", _engine_frame("periodic", 38.0))
     await advance(hass, freezer, 2)
     assert entry.runtime_data.coordinator.monitor.signals.motion.active is False

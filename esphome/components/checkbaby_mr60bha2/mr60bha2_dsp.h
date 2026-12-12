@@ -53,10 +53,13 @@ enum class VitalStatus : uint8_t {
   GROSS_MOTION = 2,
   PERIODIC = 3,
   NO_MOTION = 4,
+  RAW_LOW = 5,
 };
 
 inline const char *vital_status_str(VitalStatus s) {
   switch (s) {
+    case VitalStatus::RAW_LOW:
+      return "raw_low";
     case VitalStatus::PERIODIC:
       return "periodic";
     case VitalStatus::GROSS_MOTION:
@@ -111,6 +114,10 @@ struct PhaseSample {
 };
 
 struct Output {
+  const char *source = "none";
+  const char *position_source = "none";
+  const char *quality = "unavailable";
+  uint32_t invalid_frames = 0;
   VitalStatus status = VitalStatus::UNUSABLE;
   bool in_bed_valid = false;
   bool in_bed = false;
@@ -209,7 +216,48 @@ inline float normalize_range_cm(float value) {
 
 class Mr60bha2Processor {
  public:
-  explicit Mr60bha2Processor(const Config &cfg = Config{}) : cfg_(cfg) {}
+  explicit Mr60bha2Processor(const Config &cfg = Config{}) : cfg_(cfg), applied_(cfg) {}
+
+  static bool valid_config(const Config &c) {
+    return std::isfinite(c.bed_x_min_cm) &&
+           std::isfinite(c.bed_x_max_cm) &&
+           std::isfinite(c.bed_y_min_cm) &&
+           std::isfinite(c.bed_y_max_cm) &&
+           std::isfinite(c.bed_yaw_deg) &&
+           std::isfinite(c.bed_distance_min_cm) &&
+           std::isfinite(c.bed_distance_max_cm) &&
+           std::isfinite(c.enter_delay_s) &&
+           std::isfinite(c.leave_delay_s) &&
+           std::isfinite(c.phase_window_s) &&
+           std::isfinite(c.recent_quiet_s) &&
+           std::isfinite(c.gross_motion_rad_s) &&
+           std::isfinite(c.gross_motion_hold_s) &&
+           std::isfinite(c.uart_timeout_s) &&
+           std::isfinite(c.min_breath_amp_rad) &&
+           std::isfinite(c.min_breath_snr) &&
+           std::isfinite(c.min_heart_amp_rad) &&
+           std::isfinite(c.min_heart_snr) &&
+           c.bed_x_min_cm < c.bed_x_max_cm && c.bed_y_min_cm < c.bed_y_max_cm &&
+           c.bed_distance_min_cm >= 0 && c.bed_distance_min_cm < c.bed_distance_max_cm &&
+           std::fabs(c.bed_yaw_deg) <= 90 && c.enter_delay_s >= 0 && c.leave_delay_s >= 0 &&
+           c.phase_window_s >= 5 && c.recent_quiet_s > 0 && c.recent_quiet_s <= c.phase_window_s &&
+           c.gross_motion_rad_s > 0 && c.gross_motion_hold_s >= 0 && c.uart_timeout_s > 0 &&
+           c.min_breath_amp_rad > 0 && c.min_breath_snr > 0 && c.min_heart_amp_rad > 0 &&
+           c.min_heart_snr > 0 && c.gross_motion_doppler > 0;
+  }
+
+  // Reset the acquisition epoch, preserving protocol diagnostics and counters.
+  void reset_tracking() {
+    rx_len_ = 0;
+    header_valid_ = false;
+    invalidate_tracking_();
+  }
+
+  bool reconfigure(const Config &cfg) {
+    cfg_ = cfg;
+    sync_config_();
+    return valid_config(cfg_);
+  }
 
   Config &config() { return cfg_; }
   const Config &config() const { return cfg_; }
@@ -310,7 +358,10 @@ class Mr60bha2Processor {
 
   /// Evaluate current vital status, presence, and rates at `now_s`.
   Output evaluate(double now_s) {
+    sync_config_();
     Output out{};
+    out.invalid_frames = invalid_frames_;
+    if (invalid_position_) out.quality = "invalid_frame";
     out.frames_ok = frames_ok_;
     out.phase_frames_ok = phase_frames_ok_;
     out.checksum_errors = checksum_errors_;
@@ -320,8 +371,12 @@ class Mr60bha2Processor {
     out.fw_sub = fw_sub_;
     out.fw_modified = fw_modified_;
     out.has_firmware = has_firmware_;
+    if (!valid_config(cfg_)) {
+      out.quality = "invalid_config";
+      return out;
+    }
 
-    if (!std::isfinite(now_s) || !has_any_frame_ || !((now_s - last_frame_s_) <= cfg_.uart_timeout_s)) {
+    if (!std::isfinite(now_s) || !has_any_frame_ || now_s < last_frame_s_ || !((now_s - last_frame_s_) <= cfg_.uart_timeout_s)) {
       presence_valid_ = false;
       presence_in_bed_ = false;
       cand_valid_ = false;
@@ -359,36 +414,34 @@ class Mr60bha2Processor {
       out.distance_cm = 0.0f;
     }
 
-    // Determine raw bed presence:
-    // - When 0x0A04 reports >=1 tracked target, the 2D crib zone decides (rejects parents beside crib).
-    // - When 0x0A04 reports 0 targets, check 0x0A16 distance window too (or 0x0A17 if 0x0A16 is absent):
-    //   Seeed documents reduced human-tracking sensitivity inside <1.5 m vital mode, so a still sleeping
-    //   child may drop out of 0x0A04 while 0x0A16/0x0A17 still reports a valid in-crib target.
-    // - Fall back to 0x0A16 alone, then 0x0A17, then 0x0F09 if higher-fidelity frames are absent.
-    bool raw_valid = false;
-    bool raw_in_bed = false;
-    if (cfg_.use_2d_zone && fresh_2d) {
-      raw_valid = true;
-      if (target_count_ > 0) {
-        raw_in_bed = (targets_in_bed_ > 0);
-      } else {
-        raw_in_bed = dist_in_bed || (!fresh_dist && fresh_alt && alt_pos_in_bed_);
-      }
-    } else if (fresh_dist) {
-      raw_valid = true;
-      raw_in_bed = dist_in_bed;
-    } else if (fresh_alt) {
-      raw_valid = true;
-      raw_in_bed = alt_pos_in_bed_;
-    } else if (has_human_exist_ && (now_s - last_human_exist_s_) <= cfg_.uart_timeout_s) {
-      raw_valid = true;
-      raw_in_bed = raw_human_exist_;
+    // A track can establish occupancy, but global phase packets carry no target ID.
+    const bool tracked = cfg_.use_2d_zone && fresh_2d && target_count_ > 0;
+    const bool room = has_human_exist_ && now_s - last_human_exist_s_ <= cfg_.uart_timeout_s;
+    out.position_source = tracked ? "2d" : fresh_dist ? "range" : fresh_alt ? "alt" :
+                          (cfg_.use_2d_zone && fresh_2d) ? "2d" : room ? "room" : "none";
+    const bool raw_valid = tracked || fresh_dist || fresh_alt || (cfg_.use_2d_zone && fresh_2d);
+    const bool raw_in_bed = tracked ? targets_in_bed_ > 0 : fresh_dist ? dist_in_bed :
+                            fresh_alt && alt_pos_in_bed_;
+    const bool conflict = (tracked && fresh_dist && (raw_in_bed != dist_in_bed ||
+        (raw_in_bed && std::fabs(best_2d_distance_cm_ - last_distance_cm_) > 12.0f))) ||
+        (fresh_alt && (tracked || fresh_dist) && (raw_in_bed != alt_pos_in_bed_ ||
+        (raw_in_bed && std::fabs(out.distance_cm - alt_pos_dist_cm_) > 12.0f)));
+    if (conflict || invalid_position_) {
+      update_presence_(false, false, now_s);
+      out.distance_cm = NAN;
+      out.quality = invalid_position_ ? "invalid_frame" : "position_conflict";
+      return out;
     }
-
+    if (!raw_valid && room) out.quality = "room_only";
     update_presence_(raw_valid, raw_in_bed, now_s);
     out.in_bed_valid = presence_valid_;
     out.in_bed = presence_in_bed_;
 
+    if (fresh_2d && target_count_ > 1) {
+      clear_breathing_evidence_();
+      out.quality = "ambiguous_target";
+      return out;
+    }
     if (!presence_valid_) {
       out.status = VitalStatus::UNUSABLE;
       return out;
@@ -398,6 +451,7 @@ class Mr60bha2Processor {
       if (!(cand_valid_ && cand_in_bed_)) {
         clear_breathing_evidence_();
       }
+      out.quality = "bed_empty";
       out.status = VitalStatus::BED_EMPTY;
       out.motion = false;
       out.breath_rate = NAN;
@@ -417,6 +471,7 @@ class Mr60bha2Processor {
 
     // Occupied bed: check gross motion first so movement never triggers false no_motion.
     if (has_gross_motion_ && (now_s - last_gross_motion_s_) <= cfg_.gross_motion_hold_s) {
+      out.quality = "gross_motion";
       out.status = VitalStatus::GROSS_MOTION;
       out.motion = true;
       out.breath_rate = NAN;
@@ -426,17 +481,88 @@ class Mr60bha2Processor {
 
     // Prefer 0x0A13 phase-domain DSP when fresh phase frames are arriving.
     if (has_phase_ && (now_s - last_phase_s_) <= 3.0) {
+      out.source = "phase";
       out.phase_dsp_active = true;
+      // A raw packet preceding this decision must never reverse it on dropout.
+      has_raw_breath_ = has_raw_heart_ = saw_valid_raw_breath_ = false;
+      if (now_s - last_phase_s_ > 0.3) {
+        out.quality = "timing";
+        return out;
+      }
       evaluate_phase_dsp_(now_s, out);
       return out;
     }
 
     // Fallback when firmware does not emit 0x0A13: use raw 0x0A14 / 0x0A15 safely.
+    out.source = "raw";
+    saw_valid_phase_breath_ = false;
     evaluate_raw_fallback_(now_s, out);
     return out;
   }
 
  private:
+  void invalidate_tracking_() {
+    has_any_frame_ = has_2d_ = has_distance_ = has_alt_pos_ = has_human_exist_ = false;
+    presence_valid_ = presence_in_bed_ = cand_valid_ = false;
+    invalid_position_ = has_gross_motion_ = has_phase_ = false;
+    phase_ts_count_ = phase_ts_head_ = 0;
+    clear_breathing_evidence_();
+  }
+
+  void sync_config_() {
+    if (cfg_.profile == applied_.profile &&
+        cfg_.use_2d_zone == applied_.use_2d_zone &&
+        cfg_.bed_x_min_cm == applied_.bed_x_min_cm &&
+        cfg_.bed_x_max_cm == applied_.bed_x_max_cm &&
+        cfg_.bed_y_min_cm == applied_.bed_y_min_cm &&
+        cfg_.bed_y_max_cm == applied_.bed_y_max_cm &&
+        cfg_.bed_yaw_deg == applied_.bed_yaw_deg &&
+        cfg_.bed_distance_min_cm == applied_.bed_distance_min_cm &&
+        cfg_.bed_distance_max_cm == applied_.bed_distance_max_cm &&
+        cfg_.enter_delay_s == applied_.enter_delay_s &&
+        cfg_.leave_delay_s == applied_.leave_delay_s &&
+        cfg_.phase_window_s == applied_.phase_window_s &&
+        cfg_.recent_quiet_s == applied_.recent_quiet_s &&
+        cfg_.gross_motion_rad_s == applied_.gross_motion_rad_s &&
+        cfg_.gross_motion_hold_s == applied_.gross_motion_hold_s &&
+        cfg_.uart_timeout_s == applied_.uart_timeout_s &&
+        cfg_.min_breath_amp_rad == applied_.min_breath_amp_rad &&
+        cfg_.min_breath_snr == applied_.min_breath_snr &&
+        cfg_.min_heart_amp_rad == applied_.min_heart_amp_rad &&
+        cfg_.min_heart_snr == applied_.min_heart_snr &&
+        cfg_.gross_motion_doppler == applied_.gross_motion_doppler) return;
+    applied_ = cfg_;
+    invalidate_tracking_();
+  }
+
+  // Validate complete layouts before mutating any occupancy timestamp or target.
+  static bool position_valid_(uint16_t type, const uint8_t *p, size_t len) {
+    if (type == FRAME_DISTANCE) {
+      if (len == 1) return *p == 0;
+      if (len != 4 && len != 8) return false;
+      if (read_u32_le(p) == 0) return true;
+      if (len == 8 && read_u32_le(p) != 1) return false;
+      const float range = normalize_range_cm(read_f32_le(p + len - 4));
+      return std::isfinite(range) && range >= 5.0f && range <= 1000.0f;
+    }
+    if (type == FRAME_ALT_POSITION) {
+      if (len != 8) return false;
+      const float x = read_f32_le(p), y = read_f32_le(p + 4);
+      const float r = x * x + y * y;
+      return (x == 0 && y == 0) || (r >= 0.0025f && r <= 42.25f);
+    }
+    if (len < 4) return false;
+    const uint32_t n = read_u32_le(p);
+    if (n > MAX_TARGETS || len != 4 + 16 * n) return false;
+    for (size_t i = 0; i < n; ++i) {
+      const uint8_t *tp = p + 4 + i * 16;
+      const float x = read_f32_le(tp), y = read_f32_le(tp + 4);
+      if (!std::isfinite(x) || !std::isfinite(y) || x*x + y*y > 100.0f) return false;
+      if (x == 0 && y == 0 && (read_u32_le(tp + 8) || read_u32_le(tp + 12))) return false;
+    }
+    return true;
+  }
+
   void shift_to_next_sof_(size_t start_idx) {
     for (size_t i = start_idx; i < rx_len_; ++i) {
       if (rx_buf_[i] == FRAME_SOF) {
@@ -453,7 +579,8 @@ class Mr60bha2Processor {
 
   void record_distance_cm_(float range_cm, uint32_t range_flag, double now_s) {
     if (std::isfinite(range_cm) && range_cm > 0.0f) {
-      if (has_distance_ && last_range_flag_ != 0 && (now_s - last_distance_s_) <= 2.0 &&
+      if (!(cfg_.use_2d_zone && has_2d_ && target_count_ && now_s - last_2d_s_ <= cfg_.uart_timeout_s) &&
+          has_distance_ && last_range_flag_ != 0 && (now_s - last_distance_s_) <= 2.0 &&
           std::fabs(range_cm - last_distance_cm_) > 12.0f && range_cm >= cfg_.bed_distance_min_cm &&
           range_cm <= cfg_.bed_distance_max_cm) {
         mark_gross_motion_(now_s);
@@ -506,6 +633,18 @@ class Mr60bha2Processor {
   }
 
   void process_frame_(uint16_t frame_type, const uint8_t *data, size_t len, double now_s) {
+    sync_config_();
+    if (has_any_frame_ && (now_s < last_frame_s_ || now_s - last_frame_s_ > cfg_.uart_timeout_s))
+      invalidate_tracking_();
+    if (frame_type == FRAME_TARGET_INFO || frame_type == FRAME_DISTANCE || frame_type == FRAME_ALT_POSITION) {
+      if (!position_valid_(frame_type, data, len)) {
+        ++invalid_frames_;
+        invalid_position_ = true;
+        update_presence_(false, false, now_s);
+        return;
+      }
+      invalid_position_ = false;
+    }
     has_any_frame_ = true;
     last_frame_s_ = now_s;
     ++frames_ok_;
@@ -530,6 +669,7 @@ class Mr60bha2Processor {
         if (len < 4) return;
         const float rate = read_f32_le(data);
         if (!std::isfinite(rate) || rate < 0.0f) return;
+        if (!has_raw_breath_ || now_s - last_raw_breath_s_ > 15.0) saw_valid_raw_breath_ = false;
         raw_breath_rate_ = rate;
         has_raw_breath_ = true;
         last_raw_breath_s_ = now_s;
@@ -609,7 +749,9 @@ class Mr60bha2Processor {
                                  : (dist_cm >= cfg_.bed_distance_min_cm && dist_cm <= cfg_.bed_distance_max_cm));
           if (alt_pos_valid_target_) {
             const double dt = now_s - prev_s;
-            if (prev_has_alt && prev_valid && dt >= 0.0 && dt <= 2.0 && (alt_pos_in_bed_ || prev_in_bed)) {
+            if (!(has_distance_ && now_s - last_distance_s_ <= cfg_.uart_timeout_s) &&
+                !(cfg_.use_2d_zone && has_2d_ && target_count_ && now_s - last_2d_s_ <= cfg_.uart_timeout_s) &&
+                prev_has_alt && prev_valid && dt >= 0.0 && dt <= 2.0 && (alt_pos_in_bed_ || prev_in_bed)) {
               const float dx = x_cm - prev_x_cm;
               const float dy = y_cm - prev_y_cm;
               if (std::sqrt(dx * dx + dy * dy) > 12.0f) {
@@ -672,6 +814,7 @@ class Mr60bha2Processor {
             }
           }
         }
+        if (active_targets > 1 || (has_2d_ && target_count_ > 1)) clear_breathing_evidence_();
         target_count_ = active_targets;
         has_2d_ = true;
         last_2d_s_ = now_s;
@@ -707,7 +850,11 @@ class Mr60bha2Processor {
   }
 
   void push_phase_(float total, float breath, float heart, double now_s) {
-    if (!has_phase_ || (now_s - last_phase_s_) > 2.0) {
+    // Arrival times are all the protocol gives us. Never interpolate a UART burst.
+    const double gap = now_s - last_phase_s_;
+    if (!has_phase_ || gap < 0.01 || gap > 0.15) {
+      timing_fault_ = has_phase_;
+      saw_valid_phase_breath_ = false;
       phase_count_ = 0;
       phase_head_ = 0;
       unwrapped_phase_ = total;
@@ -726,6 +873,7 @@ class Mr60bha2Processor {
       }
     }
 
+    has_raw_breath_ = has_raw_heart_ = saw_valid_raw_breath_ = false;
     phase_ring_[phase_head_] = PhaseSample{now_s, unwrapped_phase_, breath, heart};
     phase_head_ = (phase_head_ + 1) % PHASE_RING_CAP;
     if (phase_count_ < PHASE_RING_CAP) {
@@ -738,6 +886,7 @@ class Mr60bha2Processor {
   void clear_breathing_evidence_() {
     phase_count_ = 0;
     phase_head_ = 0;
+    has_phase_ = false;
     saw_valid_raw_breath_ = false;
     saw_valid_phase_breath_ = false;
     has_raw_breath_ = false;
@@ -805,6 +954,8 @@ class Mr60bha2Processor {
     float freq_hz = 0.0f;
     float amp = 0.0f;
     float snr = 0.0f;
+    bool stable = false;
+    float notch_hz = 0.0f;
   };
 
   /// Linearly resample unevenly-spaced `(t, x)` onto `m` uniform samples over `[t[0], t[n-1]]`.
@@ -831,7 +982,7 @@ class Mr60bha2Processor {
   }
 
   /// Single-pass Hann-windowed Goertzel spectrum scan on a uniform grid of `m` samples at `fs` Hz.
-  static SpectrumPeak scan_uniform_goertzel_(const float *x, size_t m, float fs, float f_min, float f_max,
+  SpectrumPeak scan_uniform_goertzel_(const float *x, size_t m, float fs, float f_min, float f_max,
                                              float f_step, float ref_min, float ref_max) {
     SpectrumPeak best{};
     if (m < 16 || fs <= 0.0f) return best;
@@ -852,7 +1003,7 @@ class Mr60bha2Processor {
     const float slope = s_kk > 1e-6f ? (s_kx / s_kk) : 0.0f;
 
     // Apply Hann window using 2-trig complex rotation instead of m cos() calls.
-    float xw[DSP_GRID_CAP];
+    auto &xw = window_;
     const float d_phi = kTwoPi / static_cast<float>(m - 1);
     const float cd = std::cos(d_phi);
     const float sd = std::sin(d_phi);
@@ -874,8 +1025,8 @@ class Mr60bha2Processor {
     // Evaluate every frequency bin ONCE across the union of target and reference bands.
     const float scan_min = std::min(f_min, ref_min);
     const float scan_max = std::min(std::max(f_max, ref_max), 0.49f * fs);
-    float freqs[SPECTRUM_BIN_CAP];
-    float amps[SPECTRUM_BIN_CAP];
+    auto &freqs = frequencies_;
+    auto &amps = amplitudes_;
     size_t num_bins = 0;
 
     for (float f = scan_min; f <= scan_max + 1e-5f && num_bins < SPECTRUM_BIN_CAP; f += f_step) {
@@ -910,6 +1061,37 @@ class Mr60bha2Processor {
     const float bg_mean = bg_bins > 0 ? (bg_power_sum / static_cast<float>(bg_bins)) : 1e-6f;
     const float peak_power = best.amp * best.amp;
     best.snr = peak_power / std::max(bg_mean, 1e-6f);
+    // A shoulder of a stronger adjacent peak is not an independent oscillator.
+    for (size_t j = 0; j < num_bins; ++j) {
+      if (std::fabs(freqs[j] - best.freq_hz) < 0.18f && amps[j] > best.amp) return best;
+    }
+    // Require energy concentrated in a persistent oscillation. The two half
+    // windows must independently correlate across one period. Synthetic gates,
+    // not calibrated probabilities or physiological thresholds.
+    if (!(best.freq_hz > 0) || best.freq_hz * (m-1) / fs < 2.5f ||
+        best.amp * best.amp < array_variance_(x,m)) return best;
+    const size_t lag = static_cast<size_t>(fs / best.freq_hz + 0.5f);
+    if (!lag || lag >= m/2) return best;
+    for (size_t half = 0; half < 2; ++half) {
+      float product = 0, power = 0;
+      for (size_t j = half*m/2 + lag; j < (half+1)*m/2; ++j) {
+        const float a = x[j] - mean_x;
+        const float b = x[j-lag] - mean_x;
+        product += a*b;
+        power += a*a + b*b;
+      }
+      if (!(power > 0 && 2*product > 0.55f * power)) return best;
+    }
+    // Sub-bin location for cancellation only. Subtracting the nearest bin
+    // leaves a strong off-grid respiratory residual in the heart channel.
+    best.notch_hz = best.freq_hz;
+    for (size_t j = 1; j + 1 < num_bins; ++j) {
+      if (freqs[j] != best.freq_hz) continue;
+      const float curve = 2 * amps[j] - amps[j-1] - amps[j+1];
+      if (curve > 1e-6f)
+        best.notch_hz += 0.5f * f_step * (amps[j+1] - amps[j-1]) / curve;
+    }
+    best.stable = true;
     return best;
   }
 
@@ -984,10 +1166,11 @@ class Mr60bha2Processor {
   }
 
   void evaluate_phase_dsp_(double now_s, Output &out) {
-    float t_arr[PHASE_RING_CAP];
-    float x_arr[PHASE_RING_CAP];
-    float b_arr[PHASE_RING_CAP];
-    float h_arr[PHASE_RING_CAP];
+    auto &t_arr = times_;
+    auto &x_arr = totals_;
+    auto &b_arr = breaths_;
+    auto &h_arr = hearts_;
+    out.quality = timing_fault_ ? "timing" : "warmup";
     size_t n = 0;
 
     // Extract chronologically ordered samples inside [now_s - phase_window_s, now_s].
@@ -995,7 +1178,7 @@ class Mr60bha2Processor {
     const double cutoff = now_s - static_cast<double>(cfg_.phase_window_s);
     for (size_t i = 0; i < phase_count_; ++i) {
       const PhaseSample &s = phase_ring_[(oldest + i) % PHASE_RING_CAP];
-      if (s.t_s >= cutoff && (!has_gross_motion_ || s.t_s > last_gross_motion_s_)) {
+      if (s.t_s >= cutoff && (!has_gross_motion_ || s.t_s > last_gross_motion_s_ + cfg_.gross_motion_hold_s)) {
         t_arr[n] = static_cast<float>(s.t_s - cutoff);
         x_arr[n] = s.unwrapped_total;
         b_arr[n] = s.breath_phase;
@@ -1010,6 +1193,12 @@ class Mr60bha2Processor {
       return;
     }
 
+    if (static_cast<float>(n-1) < 8.0f * span) {
+      out.quality = "timing";
+      return;
+    }
+    timing_fault_ = false;
+    out.quality = "low_confidence";
     const bool has_breath_channel = array_variance_(b_arr, n) > 1e-5f;
 
     // Short-window quietness check (last `recent_quiet_s` seconds): catches breath-hold quickly
@@ -1025,6 +1214,7 @@ class Mr60bha2Processor {
         out.phase_amplitude = best_recent;
         out.phase_snr = 0.0f;
         if (saw_valid_phase_breath_) {
+          out.quality = "quiet";
           out.status = VitalStatus::NO_MOTION;
           out.breath_rate = 0.0f;
           out.heart_rate = NAN;
@@ -1037,7 +1227,7 @@ class Mr60bha2Processor {
 
     const size_t m = std::min<size_t>(n, DSP_GRID_CAP);
     const float fs = static_cast<float>(m - 1) / span;
-    float x_grid[DSP_GRID_CAP];
+    auto &x_grid = total_grid_;
     resample_uniform_(t_arr, x_arr, n, x_grid, m);
 
     const float b_min = (cfg_.profile == Profile::INFANT) ? 0.33f : 0.15f;
@@ -1047,11 +1237,11 @@ class Mr60bha2Processor {
 
     SpectrumPeak b_peak = scan_uniform_goertzel_(x_grid, m, fs, b_min, b_max, 0.02f, 0.10f, 2.00f);
     if (has_breath_channel) {
-      float b_grid[DSP_GRID_CAP];
+      auto &b_grid = channel_grid_;
       resample_uniform_(t_arr, b_arr, n, b_grid, m);
       const SpectrumPeak bp_peak = scan_uniform_goertzel_(b_grid, m, fs, b_min, b_max, 0.02f, 0.10f, 2.00f);
-      const bool total_ok = (b_peak.amp >= cfg_.min_breath_amp_rad && b_peak.snr >= cfg_.min_breath_snr);
-      const bool bp_ok = (bp_peak.amp >= cfg_.min_breath_amp_rad && bp_peak.snr >= cfg_.min_breath_snr);
+      const bool total_ok = (b_peak.stable && b_peak.amp >= cfg_.min_breath_amp_rad && b_peak.snr >= cfg_.min_breath_snr);
+      const bool bp_ok = (bp_peak.stable && bp_peak.amp >= cfg_.min_breath_amp_rad && bp_peak.snr >= cfg_.min_breath_snr);
       if (bp_ok && (!total_ok || bp_peak.snr > b_peak.snr)) {
         b_peak = bp_peak;
       }
@@ -1059,42 +1249,30 @@ class Mr60bha2Processor {
     out.phase_amplitude = b_peak.amp;
     out.phase_snr = b_peak.snr;
 
-    if (b_peak.amp < cfg_.min_breath_amp_rad || b_peak.snr < cfg_.min_breath_snr) {
-      if (saw_valid_phase_breath_) {
-        out.status = VitalStatus::NO_MOTION;
-        out.breath_rate = 0.0f;
-        out.heart_rate = NAN;
-      } else {
-        out.status = VitalStatus::UNUSABLE;
-      }
-      return;
-    }
+    if (!b_peak.stable || b_peak.amp < cfg_.min_breath_amp_rad || b_peak.snr < cfg_.min_breath_snr ||
+        h_min - b_peak.freq_hz < 1.0f / span) return;
 
     saw_valid_phase_breath_ = true;
+    out.quality = "periodic";
     out.status = VitalStatus::PERIODIC;
     out.breath_rate = b_peak.freq_hz * 60.0f;
 
     // Heart rate: prefer dedicated heart_phase if active, else notch breathing fundamental + 2nd harmonic.
     SpectrumPeak h_peak{};
     if (array_variance_(h_arr, n) > 1e-5f) {
-      float h_grid[DSP_GRID_CAP];
+      auto &h_grid = channel_grid_;
       resample_uniform_(t_arr, h_arr, n, h_grid, m);
-      h_peak = scan_uniform_goertzel_(h_grid, m, fs, h_min, h_max, 0.03f, h_min, h_max);
+      h_peak = scan_uniform_goertzel_(h_grid, m, fs, h_min, h_max, 0.03f, h_min - 0.18f, h_max + 0.18f);
     } else {
-      float residual[DSP_GRID_CAP];
+      auto &residual = channel_grid_;
       std::memcpy(residual, x_grid, m * sizeof(float));
-      notch_uniform_(residual, m, fs, b_peak.freq_hz);
-      notch_uniform_(residual, m, fs, 2.0f * b_peak.freq_hz);
-      h_peak = scan_uniform_goertzel_(residual, m, fs, h_min, h_max, 0.03f, h_min, h_max);
+      notch_uniform_(residual, m, fs, b_peak.notch_hz);
+      notch_uniform_(residual, m, fs, 2.0f * b_peak.notch_hz);
+      h_peak = scan_uniform_goertzel_(residual, m, fs, h_min, h_max, 0.03f, h_min - 0.18f, h_max + 0.18f);
     }
 
-    if (h_peak.amp >= cfg_.min_heart_amp_rad && h_peak.snr >= cfg_.min_heart_snr) {
+    if (h_peak.stable && h_peak.freq_hz - b_peak.freq_hz >= 1.0f / span && h_peak.amp >= cfg_.min_heart_amp_rad && h_peak.snr >= cfg_.min_heart_snr) {
       out.heart_rate = h_peak.freq_hz * 60.0f;
-    } else if (has_raw_heart_ &&
-               (!has_gross_motion_ || last_raw_heart_s_ > last_gross_motion_s_ + cfg_.gross_motion_hold_s) &&
-               (now_s - last_raw_heart_s_) <= 10.0 && raw_heart_rate_ >= h_min * 60.0f &&
-               raw_heart_rate_ <= h_max * 60.0f) {
-      out.heart_rate = raw_heart_rate_;
     } else {
       out.heart_rate = NAN;
     }
@@ -1103,32 +1281,47 @@ class Mr60bha2Processor {
   void evaluate_raw_fallback_(double now_s, Output &out) {
     const double motion_clear_s = last_gross_motion_s_ + static_cast<double>(cfg_.gross_motion_hold_s);
     const bool post_motion_breath = !has_gross_motion_ || last_raw_breath_s_ > motion_clear_s;
+    const bool infant = cfg_.profile == Profile::INFANT;
+    if (has_phase_ && (!has_raw_breath_ || last_raw_breath_s_ <= last_phase_s_ + 3.0)) {
+      out.quality = "phase_lost";
+      return;
+    }
     if (has_raw_breath_ && post_motion_breath && (now_s - last_raw_breath_s_) <= 15.0) {
-      if (raw_breath_rate_ >= 5.0f && raw_breath_rate_ <= 95.0f) {
+      if (raw_breath_rate_ >= (infant ? 20.0f : 9.0f) && raw_breath_rate_ <= (infant ? 90.0f : 36.0f)) {
+        out.quality = "periodic";
         saw_valid_raw_breath_ = true;
         out.status = VitalStatus::PERIODIC;
         out.breath_rate = raw_breath_rate_;
         const bool post_motion_heart = !has_gross_motion_ || last_raw_heart_s_ > motion_clear_s;
         if (has_raw_heart_ && post_motion_heart && (now_s - last_raw_heart_s_) <= 15.0 &&
-            raw_heart_rate_ >= 30.0f && raw_heart_rate_ <= 220.0f) {
+            (!has_phase_ || last_raw_heart_s_ > last_phase_s_ + 3.0) &&
+            raw_heart_rate_ >= (infant ? 90.0f : 48.0f) && raw_heart_rate_ <= (infant ? 200.0f : 120.0f)) {
           out.heart_rate = raw_heart_rate_;
         }
         return;
       }
-      // Fresh raw 0.0 or 1.0 artefact while occupied after valid breathing was seen.
       if (raw_breath_rate_ < 5.0f && saw_valid_raw_breath_) {
-        out.status = VitalStatus::NO_MOTION;
-        out.breath_rate = 0.0f;
-        out.heart_rate = NAN;
+        // Preserve the module's non-zero low marker for HA's explicit opt-in.
+        out.status = raw_breath_rate_ == 0 ? VitalStatus::NO_MOTION : VitalStatus::RAW_LOW;
+        out.quality = raw_breath_rate_ == 0 ? "quiet" : "raw_low";
+        out.breath_rate = raw_breath_rate_;
         return;
       }
+      out.quality = "out_of_profile";
     }
-    // Missing/expired breathing frames or implausible rates (> 95/min) must report
-    // UNUSABLE so CheckBaby flags the vital source instead of raising a false alert.
     out.status = VitalStatus::UNUSABLE;
   }
 
+  // Reused per instance: keep large buffers off the ESPHome loop task stack.
+  float times_[PHASE_RING_CAP], totals_[PHASE_RING_CAP], breaths_[PHASE_RING_CAP], hearts_[PHASE_RING_CAP];
+  float total_grid_[DSP_GRID_CAP], channel_grid_[DSP_GRID_CAP], window_[DSP_GRID_CAP];
+  float frequencies_[SPECTRUM_BIN_CAP], amplitudes_[SPECTRUM_BIN_CAP];
+
   Config cfg_;
+  Config applied_;
+  uint32_t invalid_frames_ = 0;
+  bool invalid_position_ = false;
+  bool timing_fault_ = false;
 
   // RX state
   uint8_t rx_buf_[MAX_FRAME_LEN]{};

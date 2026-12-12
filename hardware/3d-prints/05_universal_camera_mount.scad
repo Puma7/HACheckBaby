@@ -1,22 +1,16 @@
-// CheckBaby 05 — Universal Camera Adapter Plate (UniFi G3/G4/G6 Instant, Tapo, Reolink & 1/4"-20)
-//
-// Mates with the exact same M5 3-prong knuckle on 02_wall_corner_bracket.scad or 03_rod_top_head.scad.
-// Supports nearly every compact nursery camera with zero proprietary lock-in:
-// - Ubiquiti UniFi Protect G4 Instant / G6 Instant: bolt the included 2-screw OEM wall mount plate
-//   onto the M3 slots using 2x M3x10 bolts + M3 nyloc nuts, then snap the camera in.
-// - Ubiquiti UniFi Protect G3 Instant / tripod cameras: use a standard 1/4"-20 bolt through the center hole.
-// - TP-Link Tapo C110 / C120 / C225 & Reolink E1 / E1 Pro: bolt the included OEM mounting plate onto the M3 slots.
-//
-// Print orientation: flat on camera-mounting face Z = 0, integral 2-prong M5 knuckle rises along +Z -> ZERO supports!
+// CheckBaby bench prototype only. Never mount to or over a cot or route cords on it.
+// Camera plate. Verify the exact camera, retention hardware and cable routing.
+// See README.md for limits and outstanding checks.
 
 include <lib_joints.scad>;
+echo("Bench prototype only. No cot use. Check fit on an unloaded fixture.");
 
 /* [Plate Dimensions] */
 plate_w = 58.0;            // [54:2:72]
 plate_h = 58.0;            // [54:2:72]
 plate_t = 6.0;             // [5:0.5:8]
 
-// Horizontal/vertical M3 slot span (fits OEM plates with 16 mm to 44 mm hole spacing)
+// Horizontal/vertical M3 slot span (horizontal hole spacing 16 to 44 mm at defaults)
 slot_min_r = 8.0;          // Half of 16 mm min spacing
 slot_max_r = 22.0;         // Half of 44 mm max spacing
 
@@ -44,7 +38,7 @@ module universal_camera_mount() {
             // Flat universal adapter plate on Z = 0..plate_t
             rounded_box([plate_w, plate_h, plate_t], r = 5.0);
 
-            // Rear 2-prong M5 knuckle offset slightly above center (length=22 clears pad & 0-60 deg tilt!)
+            // Rear 2-prong M5 knuckle offset slightly above center
             translate([0, 12.0, plate_t - 0.5])
                 rotate([90, 0, 0])
                     knuckle_2prong(length = 22.0);

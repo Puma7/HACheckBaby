@@ -96,3 +96,15 @@ class CheckBabyBinarySensor(CheckBabyEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         """Return the current value; None shows as unknown."""
         return self.entity_description.is_on_fn(self.snapshot, self.coordinator)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        """Expose current unanswered severity, independent of event ordering."""
+        if self.entity_description.key != "alert_active":
+            return None
+        levels = {
+            alert["level"]
+            for alert in self.snapshot.alerts
+            if not alert["acknowledged"] and not alert["shadow"]
+        }
+        return {"level": "critical" if "critical" in levels else "warning" if "warning" in levels else "none"}

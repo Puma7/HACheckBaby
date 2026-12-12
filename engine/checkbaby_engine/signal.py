@@ -62,12 +62,14 @@ class Result:
     confidence: float  # 0..1
     motion: float  # gross motion measure of the newest frame, % of mean brightness
     reason: str  # short cause for logs; not part of the MQTT contract
+    observed_at: float | None = None  # time of the latest accepted frame, never advanced by polling
 
 
 class Periodicity(NamedTuple):
     rate: float  # breaths per minute of the dominant in-band component
     confidence: float  # share of in-band power in that component above the noise floor, 0..1
     amplitude: float  # RMS of that component, in units of the input signal
+    uncertain: bool = False  # insufficient resolution or substantial motion that cannot be classified
 
 
 class _Sample(NamedTuple):
@@ -78,6 +80,7 @@ class _Sample(NamedTuple):
 
 
 _NOT_PERIODIC = Periodicity(0.0, 0.0, 0.0)
+_UNRESOLVED = Periodicity(0.0, 0.0, 0.0, uncertain=True)
 
 
 def estimate_periodicity(
@@ -103,7 +106,7 @@ def estimate_periodicity(
         x = x[:, None]
     n = t.size
     if n < 8 or x.shape[0] != n or not np.all(np.diff(t) > 0) or not np.all(np.isfinite(x)):
-        return _NOT_PERIODIC
+        return _UNRESOLVED
     span = float(t[-1] - t[0])
     grid = np.linspace(t[0], t[-1], n)
     u = np.column_stack([np.interp(grid, t, column) for column in x.T])
@@ -116,22 +119,45 @@ def estimate_periodicity(
     power = 2.0 * spectrum.mean(axis=1) / (n * float((window * window).sum()))
     freqs = np.fft.rfftfreq(n, d=span / (n - 1))
     band = np.flatnonzero((freqs >= config.band_low_hz) & (freqs <= config.band_high_hz))
-    if band.size < 3:
-        return _NOT_PERIODIC
+    if band.size < 3 or band[0] == 0 or band[-1] >= power.size - 1:
+        return _UNRESOLVED
+    # A dominant high-frequency vibration is not quiet evidence. Ignore slow
+    # baseline drift caused by settling after a movement. A resolved in-band
+    # peak can coexist with an unrelated high-frequency tone.
+    strongest = int(np.argmax(power[1:])) + 1
+    if (
+        strongest > band[-1] + 1
+        and power[strongest] > 40.0 * float(power[band].max())
+        and power[strongest] > max(0.2 * float(power[1:].sum()), config.min_amplitude ** 2)
+    ):
+        return _UNRESOLVED
     band_power = float(power[band].sum())
     k = int(band[np.argmax(power[band])])
     if band_power <= 0.0:
         return _NOT_PERIODIC
-    # A stronger neighbour outside the band means the in-band maximum is only
-    # leakage from an out-of-band component (slow drift, flicker, a fan).
-    if power[k - 1] > power[k] or (k + 1 < power.size and power[k + 1] > power[k]):
-        return _NOT_PERIODIC
+    # A true in-band sinusoid can round to the first bin *outside* the band.
+    # Fit the Hann peak on both sides before deciding where its centre lies.
+    edge = k == band[0] or k == band[-1]
+    if edge:
+        k = k - 1 + int(np.argmax(power[k - 1 : k + 2]))
+        if k <= 0 or k + 1 >= power.size or power[k - 1] > power[k] or power[k + 1] > power[k]:
+            return _UNRESOLVED if power[k] > band_power else _NOT_PERIODIC
     half = max(2, int(np.ceil(config.peak_halfwidth_hz * span)))
     peak_bins = band[(band >= k - half) & (band <= k + half)]
     peak = float(power[peak_bins].sum())
     freq = float((freqs[peak_bins] * power[peak_bins]).sum()) / peak
     # Only what stands out above the noise floor counts; the median bin is the floor.
     excess = max(0.0, peak - peak_bins.size * float(np.median(power[band])))
+    if edge and excess >= max(config.periodic_confidence * band_power, config.min_amplitude ** 2):
+        left, centre, right = np.log(np.maximum(power[k - 1 : k + 2], np.finfo(float).tiny))
+        curvature = left - 2 * centre + right
+        if curvature >= 0:
+            return _UNRESOLVED
+        freq = float((k + 0.5 * (left - right) / curvature) * freqs[1])
+        # A few hundredths of a bin of uncertainty remain at a Hann peak.
+        margin = 0.04 * freqs[1]
+        if not config.band_low_hz + margin <= freq <= config.band_high_hz - margin:
+            return _UNRESOLVED
     return Periodicity(60.0 * freq, min(1.0, excess / band_power), float(np.sqrt(excess)))
 
 
@@ -144,7 +170,7 @@ def _measure(frame: FloatArray, config: SignalConfig) -> tuple[FloatArray | None
     if not np.all(np.isfinite(frame)):
         return None, 0.0, "invalid_frame"
     mean = float(frame.mean())
-    if mean < config.dark_level:
+    if mean <= 0.0 or mean < config.dark_level:
         return None, 0.0, "too_dark"
     if float((frame >= config.saturated_level).mean()) > config.max_saturated_fraction:
         return None, 0.0, "saturated"
@@ -166,7 +192,7 @@ def _measure(frame: FloatArray, config: SignalConfig) -> tuple[FloatArray | None
     cols = np.linspace(0, width, min(config.grid, width) + 1).astype(np.intp)
     sums = np.add.reduceat(np.add.reduceat(frame, rows[:-1], axis=0), cols[:-1], axis=1)
     areas = np.outer(np.diff(rows), np.diff(cols))
-    features = (100.0 / mean) * (sums / areas).ravel()
+    features = np.asarray((100.0 / mean) * (sums / areas).ravel(), dtype=np.float64)
     if float(features.std()) < config.min_contrast:
         # Nothing in the picture that could show a movement (lens covered,
         # blank wall, fog of noise): absence of motion would mean nothing.
@@ -194,16 +220,26 @@ class BreathingAnalyzer:
 
     def add_frame(self, ts: float, frame: npt.ArrayLike) -> None:
         """Add one grayscale frame (2-D, grey levels 0..255) taken at ``ts`` seconds."""
+        try:
+            self._add_frame(ts, frame)
+        except Exception:
+            self.reset()
+            raise
+
+    def _add_frame(self, ts: float, frame: npt.ArrayLike) -> None:
+        if not np.isfinite(ts):
+            raise ValueError("frame timestamp must be finite")
         image = np.asarray(frame, dtype=np.float64)
         if image.ndim != 2 or image.size == 0:
             raise ValueError("frame must be a non-empty 2-D grayscale array")
         cfg = self.config
-        last, self._last_ts = self._last_ts, ts
+        last = self._last_ts
         if last is not None and not 0.0 < ts - last <= cfg.max_gap_s:
             # Gap, duplicate or clock jump: never bridge it.
             self._samples.clear()
             self._previous = self._same_since = None
         features, noise_motion, self._fault = _measure(image, cfg)
+        self._last_ts = ts  # used for gaps and frozen runs only
         if features is not None:
             # A live sensor always has some noise. Frames that stay identical
             # mean a frozen picture, which says nothing about the child.
@@ -237,10 +273,11 @@ class BreathingAnalyzer:
         cfg = self.config
         if self._last_ts is None:
             return _unusable("no_frames")
-        if not abs(now - self._last_ts) <= cfg.stale_after_s:
-            return _unusable("stale")
         if self._fault or not self._samples:
             return _unusable(self._fault or "no_frames")
+        observed_at = self._samples[-1].ts
+        if not 0 <= now - observed_at <= cfg.stale_after_s:
+            return _unusable("stale")
         samples = list(self._samples)
         motion = samples[-1].motion
         last_gross = max((i for i, s in enumerate(samples) if s.gross), default=-1)
@@ -248,7 +285,7 @@ class BreathingAnalyzer:
         if not run or run[-1].ts - run[0].ts < cfg.min_window_s:
             if last_gross >= 0:
                 # Moving, or settled so recently that breathing cannot be judged yet.
-                return Result(Status.GROSS_MOTION, None, 0.0, motion, "gross_motion")
+                return Result(Status.GROSS_MOTION, None, 0.0, motion, "gross_motion", observed_at)
             return _unusable("insufficient_data")
         ts = np.array([s.ts for s in run])
         gaps = np.diff(ts)
@@ -257,9 +294,11 @@ class BreathingAnalyzer:
         if (ts.size - 1) / span < cfg.min_fps or undersampled > 0.1 * span:
             return _unusable("irregular_timestamps")
         found = estimate_periodicity(ts, np.stack([s.features for s in run]), cfg)
+        if found.uncertain:
+            return _unusable("unresolved_spectrum")
         if found.confidence >= cfg.periodic_confidence and found.amplitude >= cfg.min_amplitude:
-            return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic")
-        return Result(Status.NO_MOTION, None, found.confidence, motion, "no_motion")
+            return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic", observed_at)
+        return Result(Status.NO_MOTION, None, found.confidence, motion, "no_motion", observed_at)
 
 
 def _unusable(reason: str) -> Result:

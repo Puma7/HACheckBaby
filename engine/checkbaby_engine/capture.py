@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import threading
 import time
@@ -24,6 +25,7 @@ Image = npt.NDArray[np.float32]
 class Frame:
     ts: float  # unix epoch seconds
     image: Image  # grayscale ROI, grey levels 0..255
+    discontinuity: bool = False  # first frame after a break; discard any earlier analysis
 
 
 class FrameSource(Protocol):
@@ -77,19 +79,27 @@ class RtspSource:
         opener: Callable[[str], Any] | None = None,
         clock: Callable[[], float] = time.time,
         backoff_s: tuple[float, float] = (1.0, 30.0),
+        backoff_wait: Callable[[float], bool] | None = None,
+        stale_after_s: float = 2.0,
     ) -> None:
         self._url = url
         self._roi = roi
-        self._min_interval = 0.75 / fps
+        # Keep the fps argument for existing callers. Only the synthetic source
+        # selects a rate. RTSP needs every native frame to avoid temporal aliasing.
+        self._stale_after_s = stale_after_s
         self._frame_width = frame_width
         self._opener = opener or _open_av
         self._clock = clock
         self._backoff_s = backoff_s
         self._frames: queue.Queue[Frame] = queue.Queue(maxsize=64)
         self._stop = threading.Event()
+        self._backoff_wait = backoff_wait or self._stop.wait
         self._thread: threading.Thread | None = None
         self._anchor: float | None = None
+        self._previous_pts: float | None = None
         self._last_kept: float | None = None
+        self._reset_pending = True
+        self._backlogged = False
 
     def read(self, timeout: float) -> Frame | None:
         if self._thread is None:
@@ -114,6 +124,9 @@ class RtspSource:
                 try:
                     _LOGGER.info("stream open: %s", masked)
                     self._anchor = None
+                    self._previous_pts = self._last_kept = None
+                    self._reset_pending = True
+                    self._backlogged = False
                     for av_frame in container.decode(video=0):
                         if self._stop.is_set():
                             return
@@ -125,44 +138,57 @@ class RtspSource:
             except Exception as err:  # PyAV raises many unrelated error types
                 # FFmpeg error texts can quote the URL including its password.
                 _LOGGER.warning("stream error on %s: %s", masked, redact(str(err), self._url))
-            if self._stop.wait(delay):
+            if self._backoff_wait(delay):
                 return
             delay = min(delay * 2.0, self._backoff_s[1])
 
     def _handle(self, av_frame: Any) -> None:
         ts = self._timestamp(av_frame.time)
-        if self._last_kept is not None and 0.0 <= ts - self._last_kept < self._min_interval:
-            return  # drop to the target frame rate before the costly conversion
+        if ts is None or ts == self._last_kept:
+            return
         self._last_kept = ts
         gray = av_frame.to_ndarray(format="gray")
-        frame = Frame(ts, crop_and_downsize(gray, self._roi, self._frame_width))
-        while True:
-            try:
-                self._frames.put_nowait(frame)
-                return
-            except queue.Full:  # consumer too slow: drop the oldest frame
+        image = crop_and_downsize(gray, self._roi, self._frame_width)
+        if self._frames.full():
+            # Do not silently sample every nth frame under overload.
+            self._reset_pending = True
+            while not self._frames.empty():
                 try:
                     self._frames.get_nowait()
                 except queue.Empty:
-                    pass
+                    break
+        self._frames.put_nowait(Frame(ts, image, self._reset_pending))
+        self._reset_pending = False
 
-    def _timestamp(self, media_time: float | None) -> float:
-        """Presentation time mapped onto the wall clock.
-
-        Arrival times jitter with the network; presentation times do not. A
-        frame can arrive late but never early, so the smallest offset seen is
-        the true one: follow it down at once (this also collapses the burst of
-        buffered frames after connecting) and up only slowly (clock drift).
-        """
+    def _timestamp(self, media_time: float | None) -> float | None:
+        """Track the smallest delivery offset. Increased latency is not a new clock."""
         now = self._clock()
-        if media_time is None:
-            return now
+        if media_time is None or not math.isfinite(media_time):
+            # Arrival time alone cannot establish frame age.
+            self._reset_pending = True
+            return None
+        previous, self._previous_pts = self._previous_pts, media_time
+        if previous == media_time:
+            self._reset_pending = True
+            return None
         offset = now - media_time
-        if self._anchor is None or abs(offset - self._anchor) > 1.0:
+        if self._anchor is None or (previous is not None and media_time < previous):
+            # A new stream or a backwards media-clock jump starts a new epoch.
             self._anchor = offset
-        else:
-            self._anchor = min(offset, self._anchor + 0.002 * (offset - self._anchor))
-        return self._anchor + media_time
+            self._reset_pending = True
+            self._backlogged = False
+        if offset < self._anchor:
+            if self._anchor - offset > 1.0:
+                self._reset_pending = True
+            self._anchor = offset
+        delay = offset - self._anchor
+        if delay > self._stale_after_s:
+            self._backlogged = self._reset_pending = True
+        if self._backlogged:
+            if delay > min(0.25, self._stale_after_s):
+                return None
+            self._backlogged = False
+        return min(now, self._anchor + media_time)
 
 
 def _still(_t: float) -> float:
@@ -216,7 +242,7 @@ class SyntheticSource:
         pattern *= np.sqrt(2.0 / self._kx.size)  # unit standard deviation
         image = self.gain(t) * (self.brightness + self.contrast * pattern)
         image += self._rng.normal(0.0, self.noise_sigma, image.shape)
-        return np.clip(np.rint(image), 0.0, 255.0).astype(np.float32)
+        return np.asarray(np.clip(np.rint(image), 0.0, 255.0), dtype=np.float32)
 
     def read(self, timeout: float = 0.0) -> Frame | None:
         t = self._index / self.fps

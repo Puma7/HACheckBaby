@@ -8,9 +8,9 @@
 
 ### Lokales Babyphone für Home Assistant
 
-Verbindet **Frigate**-Audio & -Video, optionale **60-GHz-mmWave-Radar**-Atembewegungs-Hinweise (`Seeed MR60BHA2`), optionale **datenschutzfreundliche KI-Prüfungen** und **3D-druckbare Halterungen** — installiert über HACS / den Home-Assistant-Marketplace.
+Verbindet **Frigate**-Audio & -Video, optionale **60-GHz-mmWave-Radar**-Atembewegungs-Hinweise (`Seeed MR60BHA2`), optionale **datenschutzfreundliche KI-Prüfungen** — installiert über HACS / den Home-Assistant-Marketplace.
 
-[English](README.md) · **Deutsch** · [Dokumentation](docs/de/README.md) · [MR60BHA2-Firmware](esphome/README.de.md) · [3D-Druck-Halterungen](hardware/3d-prints/README.de.md) · [Labor](lab/README.de.md)
+[English](README.md) · **Deutsch** · [Dokumentation](docs/de/README.md) · [MR60BHA2-Firmware](esphome/README.de.md) · [Prüfstandsmuster](hardware/3d-prints/README.de.md) · [Labor](lab/README.de.md)
 
 [![CI](https://github.com/Puma7/HACheckBaby/actions/workflows/ci.yml/badge.svg)](https://github.com/Puma7/HACheckBaby/actions/workflows/ci.yml)
 [![Lab](https://github.com/Puma7/HACheckBaby/actions/workflows/lab.yml/badge.svg)](https://github.com/Puma7/HACheckBaby/actions/workflows/lab.yml)
@@ -96,22 +96,23 @@ flowchart LR
   - Interaktive Push-Tasten (**Gesehen**, **5 min Ruhe**, **Live**), optionaler Schalter zum Ausblenden des Kamerabilds auf Sperrbildschirmen (`push_image`), Babysitter-Modus sowie parallele Meldungen in Home Assistants eigener Benachrichtigungsglocke.
 - **Fail-Closed-Ausfallüberwachung & Dead-Man-Summer:** Jede aktive Quelle wird dauerhaft überwacht — fällt eine Quelle aus oder hängt sie, meldet CheckBaby eine Störung (`unbekannt`), niemals „schläft“. Inklusive Herunterfahren-/Unterbrechungsmeldungen und Lebenszeichen für einen externen ESPHome-Ausfall-Summer (`docs/examples/esphome-deadman-buzzer.yaml`).
 - **Optionale datenschutzfreundliche KI-Bewertung:** Bindet beliebige Home-Assistant-`ai_task`-Modelle (Google Gemini, OpenRouter oder lokales Ollama) mit festem Antwortschema, Stundenbudget, Zeitlimit und Ausweichkette an. Erreicht allein höchstens eine Warnung, kritisch erst nach bestätigendem zweiten Blick, liefert Zusatzkontext bei `no_breathing`-Alarmen (`no_breathing_ai`), **unterdrückt niemals deterministische Alarme** und sendet im **Privatmodus kein einziges Bild**.
-- **Optionale 60-GHz-mmWave-Radar-Firmware (C++ & Rust):** Eigene ESPHome-Firmware ([`esphome/`](esphome/README.de.md)) samt parallelem `#![no_std]`-Rust-DSP-Crate ([`firmware-rs/`](firmware-rs/README.de.md)) für das **Seeed Studio MR60BHA2 Kit (XIAO ESP32-C6)** — wertet rohe `0x0A13`-Phasenframes mit live umschaltbaren Säuglings-/Erwachsenen-Spektralbändern, drehbarer 2D-Bettzone (`bed_yaw_deg`) für Eckmontage, Grobbewegungserkennung und explizitem `vital_status` (`periodic` / `gross_motion` / `no_motion` / `bed_empty` / `unusable`) aus. Atembewegungs-Alarme laufen **standardmäßig im Schattenmodus**, bis sie validiert sind.
+- **Experimentelles Radar.** [ESPHome](esphome/README.de.md) verarbeitet die UART-Ausgabe des MR60BHA2 auf dem XIAO ESP32-C6. [Rust](firmware-rs/README.de.md) dient zum Vergleich. Die Bettzone kann Signale keiner bestimmten Person zuordnen. Lass den Atembewegungs-Alarm ausgeschaltet.
 - **Alltagshelfer:** Schlafprotokoll, Schlafsack-TOG-Empfehlung, Wachfenster-Sensor „Meistens müde ab“, Husten-Zähler, automatischer Morgenbericht mit 7-Nächte-Vital-Basiswerten, Ton-Weiterleitung (VOX) auf einen Lautsprecher, geführter Funktionstest und datensparsamer Diagnose-Download.
 
 ---
 
-## 3D-Druck-Eck- & Wandhalterungs-Bausatz (`hardware/3d-prints/`)
+## Hardware und Kabelsicherheit
 
-![CheckBaby 3D-Druck-Eck- & Wandhalterungs-Bausatz](docs/assets/hardware/3d-mount-kit-showcase.png)
+**Halte Geräte, Netzteile, Akkus und den gesamten Kabelweg mindestens 1 m von jedem Teil des Bettes entfernt und außer Reichweite.** Befestige nichts am Bett. Verwende nur unabhängige Halterungen, die nicht ins Bett fallen können. Wenn die Messgeometrie das nicht zulässt, lass den Sensor weg. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warnt vor Strangulation durch Babyphone-Kabel.
 
-Damit Eltern weltweit das System mit Standard-Modulen und Baumarkt-Normteilen nachbauen können, enthält [`hardware/3d-prints/`](hardware/3d-prints/README.de.md) **6 parametrische, komplett stützfreie OpenSCAD-Modelle** (≥ 180 × 180 mm Druckbett, verifiziert wasserdicht 2-Manifold & 0–60° kollisionsfrei):
+Die [3D-Modelle](hardware/3d-prints/README.de.md) sind ausschließlich Prüfstandsmuster. Verwende sie niemals am oder über dem Kinderbett.
 
-- **Option A — Wand-Eckhalterung *(Sicherste Lösung — empfohlen für 0–24+ Monate)*:** Starr an der Wand über der Bettecke verschraubt mit eingebautem 35°-Drehwinkel passend zu CheckBabys `Bed Zone Yaw`, völlig außerhalb der Reichweite des Kindes.
-- **Option B — Bohrfreie Bettpfosten-Eckklemme + Baumarkt-Rundstab *(nur Neugeborene ~0–5 Monate)*:** Umfasst Holz-Eckpfosten (18–55 mm) von außen und nimmt einen starren **20-mm-** (EU), **16-mm-** oder **3/4"- / 19,05-mm-** (US) Rundstab auf, damit das 60-GHz-Radar nicht durch federnde Plastikarme verfälscht wird.
-- **MR60BHA2 60-GHz-HF-offenes Gehäuse:** 2-teiliges M3-verschraubtes Gehäuse mit **100 % offener Antennen-Vorderseite** sowohl für die nackte `30 × 48 mm`-Platine als auch für Seeeds offizielles 3D-Gehäuse (nur normales nicht-metallisches PLA/PETG verwenden!).
-- **Universeller Kamera-Adapter (`58 × 58 mm`):** Passend für **Ubiquiti UniFi G3 / G4 / G6 Instant** *(benötigt UniFi-Protect-Konsole für RTSP)*, **TP-Link Tapo C110 / C120** *(lokales RTSP ohne Konsole, C120 mit unsichtbarem 940-nm-IR)*, **Reolink E1 / E1 Pro** *(lokales RTSP + LAN)* sowie jede `1/4"-20`-Stativkamera.
-- Ausführlicher **USB-Steckernetzteil-vs.-Powerbank-Leitfaden** (Laufzeitrechnung, Restwelligkeit, Auto-Abschaltung, Kabel- & Akku-Sicherheit) in [`hardware/3d-prints/README.de.md`](hardware/3d-prints/README.de.md).
+| Modell | Lokales RTSP / ONVIF |
+|---|---|
+| Reolink E1 / E320 / E321 | Erfordert Reolink Home Hub oder NVR. |
+| Reolink E1 Pro / E330 | Direkt möglich. Firmware prüfen und Stream aktivieren. |
+
+Prüfe den Ethernet-Anschluss je Hardwareversion und teste lokales Bild und Ton in Frigate. Siehe [Reolink](https://support.reolink.com/articles/900000617826-Which-Reolink-Products-Support-CGI-RTSP-ONVIF/).
 
 ---
 
@@ -122,8 +123,8 @@ Lies diesen Abschnitt vor der Installation. CheckBaby befindet sich in aktiver E
 | Komponente | Automatisierte CI- & Labor-Prüfung | Status an echter Kinderzimmer-Hardware |
 |---|---|---|
 | **Home-Assistant-Integration** (`custom_components/checkbaby/`) | **615 pytest-Tests (100 % Coverage)** auf HA 2026.2 (Py 3.13) & HA 2026.10+ (Py 3.14); `mypy` strict & `pyright` strict (**0 Fehler**); **96-Punkte-Echtzeit-Labor (HA 2026.12)**; `hassfest` & `hacs` | Erste reale HA-Installation erfolgt; echte Handy-DND-Pushs, reale Frigate-MQTT-Topics und echte KI-Anbieter müssen noch am eigenen System geprüft werden ([Phase-0-Checkliste](docs/development/phase-0-checkliste.md)) |
-| **MR60BHA2 ESPHome C++- & Rust-DSP** (`esphome/`, `firmware-rs/`) | C++17-ASan/UBSan-Unit-Tests; echter ESPHome-2026.11-/ESP-IDF-5.5.6-RISC-V32-Build (0 Warnungen); Rust-`no_std`-Cross-Compile + **0-Diff C++/Rust-Konformität (31 Prüfpunkte)** | Schreibtisch-Test an Erwachsenem (`Adult (Desk Test)`) und ≥ 14-Nächte-Schattenbetrieb stehen noch aus; **an Säuglingen unvalidiert, standardmäßig Schattenmodus** |
-| **3D-Druck-Halterungs-Bausatz** (`hardware/3d-prints/`) | Alle 8 Standard-STLs + Grenzpresets geprüft: **0 OpenSCAD-Warnungen, wasserdicht 2-Manifold**, **22/22 3D-CSG-Kollisionstests (`0°–60°`) bestanden** | Bereit für erste Probedrucke & Feedback am echten Kinderbett |
+| **MR60BHA2** | Synthetische UART-Tests und C++/Rust-Vergleich | Keine Validierung an Säuglingen. Reale Messgenauigkeit, Zielzuordnung und Alarmverzögerung offen. |
+| **3D-Druck** | Nennmaße und Netzprüfung für Einzelteile | Nur Prüfstand. Mechanik, Kabelhalt und Belastbarkeit ungeprüft. |
 | **Kamera-Vital-Engine** (`engine/`) | Vollständige `pytest`- & strikte `mypy`-Suite + Echtprozess-Laborlauf gegen synthetische Testmuster | Bisher nur mit künstlichen Mustern getestet; nie an echter Kamera oder echtem Kind gelaufen |
 
 ---
@@ -174,10 +175,10 @@ Alle Einzelschritte samt erstem Funktionstest stehen unter [**Installation**](do
 |---|---|
 | [`esphome/`](esphome/README.de.md) | Eigene ESPHome-C++-DSP-Firmware & Flash-Konfiguration für das Seeed Studio MR60BHA2 Kit ([English](esphome/README.md)) |
 | [`firmware-rs/`](firmware-rs/README.de.md) | Paralleler `#![no_std]`-Rust-DSP-Crate, C-FFI-Bibliothek & Offline-UART-Replay-CLI ([English](firmware-rs/README.md)) |
-| [`hardware/3d-prints/`](hardware/3d-prints/README.de.md) | Parametrischer OpenSCAD-Eck- & Wandhalterungs-Bausatz + Strom- & Kamera-Leitfaden ([English](hardware/3d-prints/README.md)) |
+| [`hardware/3d-prints/`](hardware/3d-prints/README.de.md) | Prüfstandsmuster |
 | [`engine/`](engine/README.de.md) | Eigenständige Video-Mikrobewegungs-Vital-Engine (Docker / Python / MQTT) ([English](engine/README.md)) |
 | [`docs/examples/`](docs/examples) | Deutsche & englische Dashboards, Frigate-Kamera-YAML, Dead-Man-Summer-YAML |
-| [`blueprints/`](blueprints/automation/checkbaby) | Fertige Home-Assistant-Automations-Vorlagen (Ruhiges Haus, Alarmlicht, Sanfte Beruhigung, Standalone-Radar) |
+| [`blueprints/`](blueprints/automation/checkbaby) | Fertige Home-Assistant-Automations-Vorlagen (Ruhiges Haus, Alarmlicht, Sanfte Beruhigung, Standalone-Radar, Ausfallsummer) |
 | [`lab/`](lab/README.de.md) | Echtes Home Assistant + Mosquitto Abnahme- & interaktives UI-Labor ([English](lab/README.md)) |
 
 ---

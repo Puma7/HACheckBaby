@@ -14,7 +14,7 @@ mode" in the integration (log only, evaluate for at least two weeks, then decide
 
 ## What it does
 
-- Pulls the stream with PyAV, drops to about 8 frames per second, converts to grayscale, cuts the
+- Pulls the stream with PyAV at its native frame rate, converts to grayscale, cuts the
   region of interest and shrinks it to about 64 pixels width.
 - Splits the picture into 8 x 8 blocks and follows each block's brightness relative to the mean
   brightness of the whole region. A chest moving by a fraction of a pixel shows up as a small
@@ -39,7 +39,9 @@ mode" in the integration (log only, evaluate for at least two weeks, then decide
 
 ## MQTT contract
 
-Topic prefix `checkbaby/engine` (configurable), `<engine_id>` from the configuration.
+Upgrade the integration and engine together. Engine 0.2 adds a mandatory `synthetic` flag and
+timestamps the latest accepted frame. Synchronize both system clocks. Older engines cannot
+establish live monitoring with this contract. The live prefix is fixed at `checkbaby/engine`.
 
 | Topic | Payload | Retained |
 |---|---|---|
@@ -47,7 +49,7 @@ Topic prefix `checkbaby/engine` (configurable), `<engine_id>` from the configura
 | `checkbaby/engine/<engine_id>/state` | JSON, see below. About every 2 seconds, and at once when the status changes. | no |
 
 ```json
-{"status": "periodic", "rate": 41.3, "confidence": 0.87, "motion": 0.42, "ts": 1795280308.569}
+{"status": "periodic", "rate": 41.3, "confidence": 0.87, "motion": 0.42, "ts": 1795280308.569, "synthetic": false}
 ```
 
 | Field | Meaning |
@@ -56,7 +58,8 @@ Topic prefix `checkbaby/engine` (configurable), `<engine_id>` from the configura
 | `rate` | breaths per minute as a float; `null` unless `status` is `periodic` |
 | `confidence` | 0..1; 0 for `gross_motion` and `unusable` |
 | `motion` | gross motion measure of the newest frame, in percent of mean brightness; 0 when `unusable` |
-| `ts` | Unix time in seconds (float) of the evaluation |
+| `ts` | Unix time in seconds of the newest accepted frame. An unusable report carries the evaluation time. |
+| `synthetic` | Boolean. Only `false` can count as a live observation. |
 
 | Status | Meaning |
 |---|---|
@@ -75,6 +78,14 @@ Consequences worth knowing on the consuming side:
   silent while it is connected to the broker. If messages stop while availability is `online`,
   treat the engine as hung.
 - The state interval is quantised by the one-second evaluation step.
+- Each usable observation needs a new, recent timestamp. Stale, repeated or retained observations
+  and invalid numeric fields cannot establish live monitoring. The Home Assistant clock tolerates
+  up to 0.5 seconds of future skew. The observation expires after 15 seconds.
+- The engine drops frames without presentation timestamps and frames delayed beyond
+  `stale_after_s`. After a backlog it waits for catch-up and starts a fresh window. A constant
+  delay already present at connection time cannot be measured from relative timestamps alone.
+- The analyzer checks the spectral peak across the band boundary. Ambiguous boundary peaks,
+  inadequate resolution and dominant high-frequency vibrations can yield `unusable`.
 
 ## Configuration
 
@@ -85,17 +96,19 @@ Assistant add-on option. Environment wins over the file. Unknown keys in the fil
 | Key | Default | Meaning |
 |---|---|---|
 | `rtsp_url` | (required) | Sub-stream URL, e.g. `rtsp://go2rtc:8554/nursery_sub`. `synthetic://40` runs a test pattern breathing at 40/min instead of a camera. |
-| `engine_id` | `nursery` | Part of the topic. Letters, digits, `_`, `-`. |
+| `engine_id` | `nursery` | Part of the topic. 1–64 ASCII letters, digits, `_`, `-`. |
 | `roi_x`, `roi_y`, `roi_w`, `roi_h` | `0 0 1 1` | Region of interest as fractions of the picture, origin top left. Put it over the upper body. |
-| `fps` | `8` | Target frame rate (5 to 30). Frames are dropped evenly, so the real rate lies between two thirds and four thirds of this, depending on the camera's rate. The analysis needs at least 4 fps. |
+| `fps` | `8` | Synthetic pattern rate (5 to 30). RTSP uses every frame. Set an appropriate native rate at the camera and check CPU headroom. The default analysis needs at least 4 fps. |
 | `frame_width` | `64` | Width the region is shrunk to (by a whole factor, so it can come out wider). |
 | `mqtt_host`, `mqtt_port` | `localhost`, `1883` | Broker. TLS is not supported yet. |
 | `mqtt_username`, `mqtt_password` | empty | Broker credentials. |
-| `topic_prefix` | `checkbaby/engine` | |
-| `publish_interval_s` | `2` | |
+| `topic_prefix` | `checkbaby/engine` | Fixed for Home Assistant. |
+| `publish_interval_s` | `2` | 0.5 to 5 seconds. |
 | `log_level` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 
-Thresholds (all tuned on synthetic data, see `checkbaby_engine/signal.py`):
+All thresholds are tuned on synthetic data. Numeric options must be finite. Choose a band inside
+0.1–2 Hz that spans at least three FFT bins at the shortest window. That window must cover at
+least three cycles at the lower edge. Windows are limited to 60 s and `stale_after_s` to 0.5–5 s.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -132,8 +145,9 @@ Or copy `compose.example.yaml`, adjust it and put `CHECKBABY_MQTT_PASSWORD=...` 
 next to it. The image runs as a non-root user and works with a read-only root file system. No
 image is published yet; build it yourself.
 
-To see the MQTT side without a camera: `CHECKBABY_RTSP_URL=synthetic://40`. The log then warns
-that no camera is being watched.
+Set `CHECKBABY_RTSP_URL=synthetic://40` for a test pattern. It uses its own MQTT client ID and
+`checkbaby/lab/engine/<engine_id>/state` and `/availability`. The integration shows a simulation
+notice. These values never participate in live monitoring. Stop the test to clear the notice.
 
 Without Docker: `pip install -r requirements.txt && python -m checkbaby_engine --config engine.yaml`
 (Python 3.13).
@@ -172,7 +186,8 @@ Known open points:
 - **Slow strong movement** below the band (9 to 17 per minute, a pixel or more) can be reported at
   two or three times its rate, because its harmonics fall into the band. This also applies to
   adults trying the engine on themselves with the default band.
-- **Aliasing:** something moving faster than half the frame rate (a fan) can alias into the band.
+- **Aliasing:** a vibration faster than half the camera frame rate can still alias into the band
+  at acquisition. Keeping the native cadence avoids introducing another downsampling step.
 - **H.264 keyframe pulsing:** some cameras change the picture slightly at every keyframe, every one
   to four seconds. That is periodic and in the band. Not examined yet.
 - **Frozen picture versus perfectly still scene:** identical frames for 5 s are `unusable`
@@ -221,7 +236,7 @@ Tested, automatically (`pytest`, synthetic data only):
 - Publisher: topics, retained availability, last will, payload shape, immediate publish on a status
   change, `offline` on shutdown. Loop: a failing or stalling source keeps publishing `unusable`;
   SIGTERM ends the process with `offline`.
-- RTSP reader against a fake container: frame-rate reduction, grayscale conversion, region crop,
+- RTSP reader against a fake container: native cadence, backlog recovery, grayscale conversion, region crop,
   reconnect with backoff, masked URLs in logs. One test decodes a generated MPEG-4 file with the
   real PyAV.
 - Configuration from environment and file, validation, and that credentials appear in no log line

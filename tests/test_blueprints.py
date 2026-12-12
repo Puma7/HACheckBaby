@@ -772,6 +772,8 @@ async def _soothing(hass: HomeAssistant, tmp_path: Path, initial: str = "asleep"
     shutil.copy(BLUEPRINTS / "gentle_soothing.yaml", target)
     hass.config.config_dir = str(tmp_path)
     hass.states.async_set(STATE, initial)
+    if hass.states.get("media_player.nursery") is None:
+        hass.states.async_set("media_player.nursery", "idle", {"volume_level": 0.15})
     config = {
         "automation": {
             "use_blueprint": {
@@ -886,3 +888,277 @@ async def test_a_child_already_restless_on_reload_is_soothed(
     hass.bus.async_fire("automation_reloaded")
     await soothe_advance(hass, freezer, 34)
     assert (len(play) == 1) is started
+
+
+# -- Cross-source and delayed-dispatch regressions -----------------------
+
+
+async def test_stale_low_after_unavailable_never_arms(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "unavailable")
+    await use(
+        hass, "radar_no_breathing.yaml", {**NO_BREATHING, "low_rate_counts": True}
+    )
+    await advance(hass, freezer, 30)
+    hass.states.async_set(RATE, "1")
+    await advance(hass, freezer, 29)
+    assert not calls["push"]
+    assert not calls["siren"]
+
+
+@pytest.mark.parametrize("first, second", [("1", "0"), ("0", "1")])
+async def test_one_continuous_low_episode(hass, freezer, calls, first, second):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(
+        hass, "radar_no_breathing.yaml", {**NO_BREATHING, "low_rate_counts": True}
+    )
+    await breathe(hass, freezer, 30)
+    await breathe(hass, freezer, 10, first)
+    await breathe(hass, freezer, 12, second)
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 70, second)
+    assert len(calls["siren"]) == 1
+    await breathe(hass, freezer, 4)
+    assert len(clears(calls["push"])) == 1
+
+
+async def test_stale_resolves_by_presence_without_claiming_recovery(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+    await advance(hass, freezer, 28)
+    assert len(alarms(calls["push"])) == 1
+    hass.states.async_set(PRESENCE, "off")
+    await advance(hass, freezer, 2)
+    assert len(clears(calls["push"])) == 1
+    assert "niemanden mehr" in calls["push"][-1].data["message"]
+
+
+async def test_delayed_tick_catches_stale_once(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30)
+    await advance(hass, freezer, 14)
+    await advance(hass, freezer, 16, step=16)
+    await advance(hass, freezer, 60)
+    assert len(alarms(calls["push"])) >= 1
+    assert "Atembewegung unbekannt" in calls["push"][0].data["message"]
+    assert len(calls["siren"]) == 1
+
+
+async def test_bed_entry_does_not_bypass_range_hold(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 10)
+    await breathe(hass, freezer, 2, "75")
+    hass.states.async_set(PRESENCE, "on")
+    await breathe(hass, freezer, 2, "75")
+    assert not calls["push"]
+    await breathe(hass, freezer, 60, "75")
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 2)
+    assert len(clears(calls["push"])) == 1
+
+
+async def test_reload_keeps_continuous_outage_across_invalid_states(hass, freezer, calls):
+    hass.states.async_set(RATE, "unavailable")
+    await use(hass, "radar_reading_check.yaml", READING)
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 10)
+    hass.states.async_set(RATE, "unknown")
+    await advance(hass, freezer, 190)
+    assert len(alarms(calls["push"])) == 1
+
+
+async def test_disabled_during_startup_hold(hass, freezer, calls):
+    enable = "input_boolean.monitor"
+    hass.states.async_set(enable, "on")
+    hass.states.async_set(RATE, "unavailable")
+    await use(hass, "radar_reading_check.yaml", {**READING, "enable_entity": enable})
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 10)
+    hass.states.async_set(enable, "off")
+    await advance(hass, freezer, 190)
+    assert not calls["push"]
+
+
+async def test_volume_failure_isolated_per_speaker(hass, freezer, tmp_path):
+    play = async_mock_service(hass, "media_player", "play_media")
+    async_mock_service(hass, "media_player", "media_stop")
+    async_mock_service(hass, "light", "turn_on")
+    async_mock_service(hass, "light", "turn_off")
+
+    bad = "media_player.unconfirmed"
+    hass.states.async_set(bad, "idle", {"volume_level": 0.9})
+
+    async def broken(call):
+        if bad in call.data["entity_id"]:
+            raise HomeAssistantError("failed volume")
+
+    hass.services.async_register("media_player", "volume_set", broken)
+    await _soothing(hass, tmp_path, **{**DEVICES, "speaker": [bad, "media_player.nursery"]})
+    hass.states.async_set(STATE, "restless")
+    await soothe_advance(hass, freezer, 34)
+    assert len(play) == 1 and "media_player.nursery" in play[0].data["entity_id"]
+    hass.states.async_set(STATE, "crying")
+    await soothe_advance(hass, freezer, 4)
+
+
+async def test_bed_action_does_not_block_push(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    await use(
+        hass,
+        "radar_bed_presence.yaml",
+        {**PRESENCE_INPUTS, "leave_actions": [{"delay": {"seconds": 120}}]},
+    )
+    hass.states.async_set(PRESENCE, "off")
+    await advance(hass, freezer, 40)
+    assert len(calls["push"]) == 1
+    await advance(hass, freezer, 120)
+    assert len(calls["push"]) == 1
+
+
+async def test_critical_dispatch_independent_of_actions_and_other_phones(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    release = asyncio.Event()
+    entered = asyncio.Event()
+
+    async def slow(call):
+        entered.set()
+        await release.wait()
+
+    hass.services.async_register("notify", "slow_phone", slow)
+    await use(
+        hass,
+        "radar_no_breathing.yaml",
+        {**NO_BREATHING, "notify_targets": ["slow_phone", PHONE], "extra_actions": [{"delay": {"seconds": 120}}]},
+    )
+    await breathe(hass, freezer, 30)
+    await breathe(hass, freezer, 30, "0")
+    assert len(alarms(calls["push"])) == 1
+    assert entered.is_set()
+    await breathe(hass, freezer, 10, "30")
+    assert len(clears(calls["push"])) == 1
+    release.set()
+    await breathe(hass, freezer, 120, "30")
+    assert len(calls["push"]) == 3  # Alarm, clear, reason. No late repeat.
+
+
+async def test_light_follows_highest_outstanding_level_and_reload(hass, freezer, calls):
+    turn_on = async_mock_service(hass, "light", "turn_on")
+    turn_off = async_mock_service(hass, "light", "turn_off")
+    unanswered = "binary_sensor.test_unanswered"
+    alert = "event.test_alert"
+    hass.states.async_set(unanswered, "off")
+    hass.states.async_set(alert, "unknown")
+    await use(
+        hass,
+        "alert_light.yaml",
+        {
+            "light": ["light.nursery"],
+            "alert_event": alert,
+            "unanswered_alert": unanswered,
+        },
+    )
+    hass.states.async_set(unanswered, "on", {"level": "critical"})
+    hass.states.async_set(alert, "2026-03-01T04:05:06", {"level": "critical"})
+    await advance(hass, freezer, 2)
+    assert turn_on[-1].data["rgb_color"] == [255, 0, 0]
+    hass.states.async_set(alert, "2026-03-01T04:05:08", {"level": "warning"})
+    await advance(hass, freezer, 2)
+    assert turn_on[-1].data["rgb_color"] == [255, 0, 0]
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 2)
+    assert len(turn_on) == 2 and turn_on[-1].data["rgb_color"] == [255, 0, 0]
+    hass.states.async_set(unanswered, "on", {"level": "warning"})
+    await advance(hass, freezer, 2)
+    assert turn_on[-1].data["rgb_color"] == [255, 170, 0]
+    assert not turn_off
+    hass.states.async_set(unanswered, "off", {"level": "none"})
+    await advance(hass, freezer, 2)
+    assert len(turn_off) == 1
+
+
+async def test_buzzer_reconnect_and_physical_hold(hass, freezer, calls):
+    monitoring = "switch.monitoring"
+    armed = "switch.buzzer_armed"
+    hold = "switch.buzzer_manual_hold"
+    presses = async_mock_service(hass, "switch", "turn_on")
+    noticed = async_mock_service(hass, "persistent_notification", "create")
+    dismissed = async_mock_service(hass, "persistent_notification", "dismiss")
+    hass.states.async_set(monitoring, "off")
+    hass.states.async_set(armed, "unavailable")
+    hass.states.async_set(hold, "unavailable")
+    await use(hass, "outage_buzzer.yaml", {"monitoring": monitoring, "armed": armed, "manual_hold": hold})
+    hass.states.async_set(monitoring, "on")
+    await advance(hass, freezer, 1)
+    assert noticed and not presses
+    hass.states.async_set(armed, "off")
+    hass.states.async_set(hold, "off")
+    await advance(hass, freezer, 1)
+    assert presses
+    hass.states.async_set(armed, "on")
+    await advance(hass, freezer, 1)
+    assert dismissed
+    before = len(presses)
+    hass.states.async_set(hold, "on")
+    hass.states.async_set(armed, "off")
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 35)
+    assert len(presses) == before
+    assert len(noticed) >= 2
+    hass.states.async_set(hold, "off")
+    await advance(hass, freezer, 1)
+    assert len(presses) > before
+
+
+def _stock_numeric_entities() -> dict[str, Any]:
+    import yaml
+
+    class ConfigLoader(yaml.SafeLoader):
+        pass
+
+    ConfigLoader.add_constructor("!secret", lambda loader, node: "placeholder")
+    path = BLUEPRINTS.parents[2] / "docs/examples/esphome-mr60bha2.yaml"
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=ConfigLoader)["sensor"][0]
+
+
+def test_stock_radar_requires_repeated_readings():
+    entities = _stock_numeric_entities()
+    for name in ("breath_rate", "heart_rate", "distance"):
+        assert entities[name]["force_update"] is True
+
+
+async def test_equal_packets_through_esphome_adapter(hass, freezer):
+    """Use HA's real duplicate filter when ESPHome platform requirements are installed."""
+    from collections import defaultdict
+    from types import SimpleNamespace
+
+    pytest.importorskip("aioesphomeapi")
+    from aioesphomeapi import SensorInfo, SensorState
+    from homeassistant.components.esphome.entry_data import RuntimeEntryData
+
+    config = _stock_numeric_entities()
+    for key, name in enumerate(("breath_rate", "heart_rate", "distance"), start=1):
+        info = SensorInfo(key=key, force_update=config[name]["force_update"])
+        report = SensorState(key=key, state=30.0)
+        data = SimpleNamespace(
+            stale_state=set(),
+            state=defaultdict(dict),
+            info={SensorInfo: {(report.device_id, key): info}},
+            state_subscriptions={(SensorState, report.device_id, key): lambda: hass.states.async_set(RATE, "30")},
+        )
+        for _ in range(66):
+            RuntimeEntryData.async_update_state(data, report)
+            assert hass.states.get(RATE).last_reported == dt_util.utcnow()
+            freezer.tick(2)

@@ -1,5 +1,7 @@
 """ESPHome external component for CheckBaby MR60BHA2 60 GHz vital-movement radar."""
 
+import math
+
 import esphome.codegen as cg
 from esphome.components import uart
 import esphome.config_validation as cv
@@ -28,7 +30,27 @@ CheckBabyMR60BHA2Component = checkbaby_mr60bha2_ns.class_(
     "CheckBabyMR60BHA2Component", cg.Component, uart.UARTDevice
 )
 
-CONFIG_SCHEMA = (
+
+def validate_calibration(config):
+    """Reject invalid geometry before writing a firmware image."""
+    for lower, upper in (
+        (CONF_BED_X_MIN_CM, CONF_BED_X_MAX_CM),
+        (CONF_BED_Y_MIN_CM, CONF_BED_Y_MAX_CM),
+        (CONF_BED_DISTANCE_MIN_CM, CONF_BED_DISTANCE_MAX_CM),
+    ):
+        lo, hi = config[lower], config[upper]
+        if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
+            raise cv.Invalid(f"Expected finite bounds with {lower} < {upper}", path=[lower])
+        if lower != CONF_BED_X_MIN_CM and lo < 0:
+            raise cv.Invalid(f"{lower} cannot be negative", path=[lower])
+    if not math.isfinite(config[CONF_BED_YAW_DEG]):
+        raise cv.Invalid("Expected a finite yaw", path=[CONF_BED_YAW_DEG])
+    if not 500 <= config[CONF_PUBLISH_INTERVAL].total_milliseconds <= 3000:
+        raise cv.Invalid("Use a publish interval of 500 ms to 3 s", path=[CONF_PUBLISH_INTERVAL])
+    return config
+
+
+CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(CheckBabyMR60BHA2Component),
@@ -47,7 +69,8 @@ CONFIG_SCHEMA = (
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
-    .extend(uart.UART_DEVICE_SCHEMA)
+    .extend(uart.UART_DEVICE_SCHEMA),
+    validate_calibration,
 )
 
 FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(

@@ -1,22 +1,12 @@
-// CheckBaby 01 — Parametric Crib-Corner Post Clamp with Vertical Rod Socket
-//
-// Clamps rigidly around the OUTSIDE of a wooden crib / co-sleeper corner post
-// and holds a standard hardware-store round rod (20 mm EU dowel/tube, 16 mm tube,
-// or 19.05 mm = 3/4" US dowel) to elevate the radar & camera 50-80 cm above the mattress.
-//
-// SAFETY NOTES:
-// - Recommended only for newborns who cannot grab/pull (~0-5 months); for older babies
-//   or permanent setups use 02_wall_corner_bracket.scad mounted on the wall instead.
-// - Both M5 clamping bolts and nyloc nuts sit on the OUTER clamping ears; the crib-facing
-//   inner jaw is smooth and rounded with zero loose parts facing inward.
-// - Route all USB cables strictly down the OUTSIDE of the rod/post via 06_cable_clip.scad.
-//
-// Print orientation: both halves print flat on Z = 0 with ZERO supports.
+// CheckBaby bench prototype only. Never mount to or over a cot or route cords on it.
+// Post clamp and socket. Check the entire screw envelope with the intended pads.
+// See README.md for limits and outstanding checks.
 
 include <lib_joints.scad>;
+echo("Bench prototype only. No cot use. Check fit on an unloaded fixture.");
 
 /* [Crib Corner Post Dimensions] */
-// Wooden corner post width along X (mm) — measure your crib post!
+// Wooden corner post width along X (mm) — measure the test post
 post_x_mm = 32.0;          // [18:1:55]
 // Wooden corner post depth along Y (mm)
 post_y_mm = 32.0;          // [18:1:55]
@@ -43,7 +33,12 @@ part = "all";              // [all, outer_body, inner_jaw]
 /* [Hidden] */
 inner_x = post_x_mm + 2 * pad_mm;
 inner_y = post_y_mm + 2 * pad_mm;
-ear_len = 16.0;
+// Leave room between the vertical jaw and the entire fastener path,
+// including the nut access path. 6.5 mm exceeds the nut's circumscribed radius.
+ear_offset = wall_mm + 6.5;
+ear_len = ear_offset + 6.5;
+assert(ear_offset - wall_mm > M5_NUT_AF / (2 * cos(30)));
+assert(ear_len - ear_offset > M5_NUT_AF / (2 * cos(30)));
 clamp_gap = 2.0;           // Pinch gap between halves so M5 bolts tighten solidly onto the post
 bolt_margin = 9.5;         // Keeps >= 4.6 mm edge wall & >= 7.3 mm between M5 nuts even at 36 mm height
 bolt_z1 = bolt_margin;
@@ -58,12 +53,12 @@ socket_cy = -(rod_od / 2 - 1.5);
 // Half A: Outer L-body wrapping the two outer faces of the corner post (X<=0 and Y<=0),
 // carrying the vertical rod socket + M5 rod set-screw + external cable groove.
 module outer_body() {
-    ear_x_pos = inner_x + ear_len / 2;
-    ear_y_pos = inner_y + ear_len / 2;
+    ear_x_pos = inner_x + ear_offset;
+    ear_y_pos = inner_y + ear_offset;
 
     difference() {
         union() {
-            // 2D-extruded outer L-body + socket gusset (guaranteed manifold!)
+            // 2D-extruded outer L-body + socket gusset
             linear_extrude(height = clamp_height_mm) {
                 difference() {
                     union() {
@@ -89,7 +84,7 @@ module outer_body() {
             // Full-height rod socket cylinder extending above clamp_height_mm
             translate([socket_cx, socket_cy, 0])
                 cylinder(d = rod_od, h = eff_socket_h);
-            // Outer boss on rod socket for top-loading captive M5 rod-locking nut & screw (sits flat on Z=0 -> zero overhang!)
+            // Outer boss on rod socket for top-loading captive M5 rod-locking nut & screw (sits flat on Z=0)
             translate([socket_cx - rod_od / 2 - 9.0, socket_cy - 8.5, 0])
                 cube([rod_od / 2 + 9.0, 17.0, clamp_height_mm / 2 + 9.0]);
         }
@@ -99,8 +94,8 @@ module outer_body() {
             cylinder(d = rod_id, h = eff_socket_h);
 
         // Horizontal M5 set-screw hole + top-loading captive M5 nut slot in rod socket outer boss.
-        // Nut slot sits completely outside rod_od (100% unobstructed from above) with 3.5 mm solid
-        // outer (-X) bearing wall so tightening an M5x20 bolt pulls the nut firmly against the boss.
+        // Nut slot sits completely outside rod_od (check clearance before assembly) with 3.5 mm solid
+        // outer (-X) bearing wall so tightening an test screw pulls the nut firmly against the boss.
         translate([socket_cx - rod_od / 2 - 10.0, socket_cy, clamp_height_mm / 2])
             rotate([0, 90, 0])
                 cylinder(d = M5_HOLE_D, h = rod_od / 2 + 12.0);
@@ -127,19 +122,19 @@ module outer_body() {
     }
 }
 
-// Half B: Smooth inner L-jaw wrapping the crib-facing corner of the post,
+// Half B: Smooth inner L-jaw wrapping the inward corner of the post,
 // with recessed M5 nyloc nut traps on the outer clamping ears.
 module inner_jaw() {
-    ear_x_pos = inner_x + ear_len / 2;
-    ear_y_pos = inner_y + ear_len / 2;
+    ear_x_pos = inner_x + ear_offset;
+    ear_y_pos = inner_y + ear_offset;
     nut_wall = wall_mm + 2.5;
 
     difference() {
-        // Pure 2D-extruded rounded L-jaw + clamping ears (guaranteed manifold!)
+        // Pure 2D-extruded rounded L-jaw + clamping ears
         linear_extrude(height = clamp_height_mm) {
             difference() {
                 union() {
-                    // Smooth rounded crib-facing L-walls
+                    // Smooth rounded inward L-walls
                     hull() {
                         translate([inner_x + wall_mm / 2, clamp_gap + wall_mm / 2])
                             circle(d = wall_mm);
@@ -159,7 +154,7 @@ module inner_jaw() {
                     translate([clamp_gap, inner_y])
                         square([nut_wall, ear_len]);
                 }
-                // Crisp inner wood-post cutout + corner relief
+                // Inner post cutout + corner relief
                 translate([-2.0, -2.0])
                     square([inner_x + 2.0, inner_y + 2.0]);
                 translate([inner_x, inner_y])
@@ -195,6 +190,9 @@ if (part == "outer_body") {
 } else if (part == "inner_jaw") {
     inner_jaw();
 } else {
+    // Width from the socket boss to the second jaw's far ear.
+    layout_w = 2 * inner_x + 28 + ear_len + rod_od + 7.5;
+    assert(layout_w <= 180, "Combined layout exceeds 180 mm. Export outer_body and inner_jaw separately.");
     outer_body();
     translate([inner_x + 28.0, 0, 0])
         inner_jaw();

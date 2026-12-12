@@ -43,13 +43,13 @@ def test_environment_values_are_converted() -> None:
             "CHECKBABY_ROI_X": "0.25", "CHECKBABY_ROI_Y": "0.3", "CHECKBABY_ROI_W": "0.5", "CHECKBABY_ROI_H": "0.4",
             "CHECKBABY_FPS": "10",
             "CHECKBABY_MQTT_HOST": "broker", "CHECKBABY_MQTT_PORT": "8883", "CHECKBABY_MQTT_USERNAME": "cb",
-            "CHECKBABY_TOPIC_PREFIX": "home/checkbaby",
+            "CHECKBABY_TOPIC_PREFIX": "checkbaby/engine",
             "CHECKBABY_PERIODIC_CONFIDENCE": "0.45", "CHECKBABY_GRID": "6", "CHECKBABY_LOG_LEVEL": "debug",
         }
     )
     assert config.engine_id == "bed_2" and config.roi == Roi(0.25, 0.3, 0.5, 0.4) and config.fps == 10.0
     assert (config.mqtt.host, config.mqtt.port, config.mqtt.username) == ("broker", 8883, "cb")
-    assert config.mqtt.password == "mqtt-s3cr3t" and config.mqtt.topic_prefix == "home/checkbaby"
+    assert config.mqtt.password == "mqtt-s3cr3t" and config.mqtt.topic_prefix == "checkbaby/engine"
     assert config.signal.periodic_confidence == 0.45 and config.signal.grid == 6
     assert isinstance(config.signal.grid, int) and isinstance(config.mqtt.port, int)
     assert config.log_level == "DEBUG"
@@ -94,6 +94,16 @@ def test_addon_options_file_is_used_when_nothing_else_is_given(
         ({"CHECKBABY_MQTT_PORT": "18.5"}, "mqtt_port: expected int"),
         ({"CHECKBABY_TOPIC_PREFIX": "checkbaby/#"}, "topic_prefix"),
         ({"CHECKBABY_TOPIC_PREFIX": "/checkbaby"}, "topic_prefix"),
+        ({"CHECKBABY_TOPIC_PREFIX": "home/checkbaby"}, "topic_prefix"),
+        ({"CHECKBABY_PUBLISH_INTERVAL_S": "5.01"}, "publish_interval_s"),
+        ({"CHECKBABY_ENGINE_ID": "a" * 65}, "engine_id"),
+        ({"CHECKBABY_MIN_AMPLITUDE": "NaN"}, "min_amplitude"),
+        ({"CHECKBABY_MIN_AMPLITUDE": "-1"}, "min_amplitude"),
+        ({"CHECKBABY_DARK_LEVEL": "-1"}, "dark_level"),
+        ({"CHECKBABY_STALE_AFTER_S": "30"}, "stale_after_s"),
+        ({"CHECKBABY_MQTT_PORT": "Inf"}, "mqtt_port"),
+        ({"CHECKBABY_BAND_LOW_HZ": "0.58", "CHECKBABY_BAND_HIGH_HZ": "0.62"}, "FFT bins"),
+        ({"CHECKBABY_BAND_HIGH_HZ": "2.1"}, "band_high_hz"),
         ({"CHECKBABY_MIN_WINDOW_S": "40"}, "min_window_s"),
         ({"CHECKBABY_MIN_WINDOW_S": "5"}, "min_window_s"),
         ({"CHECKBABY_MIN_FPS": "2.5"}, "min_fps"),

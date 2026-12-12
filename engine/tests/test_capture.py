@@ -113,9 +113,9 @@ def _drain(source: RtspSource, count: int) -> list[Frame]:
     return frames
 
 
-def test_rtsp_source_drops_to_target_fps_converts_and_crops() -> None:
+def test_rtsp_source_keeps_native_cadence_converts_and_crops() -> None:
     clock = [1_000.0]
-    av_frames = [FakeAvFrame(i / 25.0) for i in range(100)]  # 4 s of a 25 fps camera
+    av_frames = [FakeAvFrame(i / 25.0) for i in range(50)]  # 2 s of a 25 fps camera
     container = FakeContainer(av_frames, clock)
     opened: list[str] = []
     done = threading.Event()
@@ -132,18 +132,17 @@ def test_rtsp_source_drops_to_target_fps_converts_and_crops() -> None:
         opener=opener, clock=lambda: clock[0], backoff_s=(0.01, 0.02),
     )
     try:
-        frames = _drain(source, 34)
+        frames = _drain(source, 50)
         assert source.read(timeout=0.1) is None  # nothing more to come
     finally:
         done.set()
         source.close()
     assert opened[0] == URL  # the real URL goes to the opener, the masked one only to the log
-    # Every third frame of 25 fps: 8.3 fps, evenly spaced.
-    assert len(frames) == 34
-    assert np.allclose(np.diff([f.ts for f in frames]), 0.12, atol=1e-6)
+    assert len(frames) == 50
+    assert np.allclose(np.diff([f.ts for f in frames]), 0.04, atol=1e-6)
     assert frames[0].ts == pytest.approx(1_000.0)
     converted = [f for f in av_frames if f.formats]
-    assert len(converted) == 34 and all(f.formats == ["gray"] for f in converted)
+    assert len(converted) == 50 and all(f.formats == ["gray"] for f in converted)
     assert frames[0].image.shape == (22, 20)  # right half (80 x 90) shrunk by 4
     assert np.allclose(frames[0].image, 120.0)  # ROI is the right half only
     assert container.closed
@@ -151,11 +150,16 @@ def test_rtsp_source_drops_to_target_fps_converts_and_crops() -> None:
 
 def test_rtsp_source_reconnects_with_backoff_and_masks_the_url(caplog: pytest.LogCaptureFixture) -> None:
     clock = [5_000.0]
-    attempts: list[float] = []
+    attempts: list[str] = []
+    waits: list[float] = []
     stop = threading.Event()
 
+    def wait(delay: float) -> bool:
+        waits.append(delay)
+        return stop.is_set()
+
     def opener(url: str) -> FakeContainer:
-        attempts.append(time.monotonic())
+        attempts.append(url)
         if len(attempts) == 1:
             raise OSError(f"Connection refused: '{url}'")  # FFmpeg-style text with the full URL
         if len(attempts) <= 3:
@@ -166,18 +170,16 @@ def test_rtsp_source_reconnects_with_backoff_and_masks_the_url(caplog: pytest.Lo
         stop.wait(5.0)
         raise OSError("still down")
 
-    source = RtspSource(URL, Roi(), 8.0, 64, opener=opener, clock=lambda: clock[0], backoff_s=(0.05, 0.2))
+    source = RtspSource(URL, Roi(), 8.0, 64, opener=opener, clock=lambda: clock[0],
+                        backoff_s=(0.05, 0.2), backoff_wait=wait)
     with caplog.at_level(logging.DEBUG, logger="checkbaby_engine"):
         try:
-            assert source.read(timeout=0.01) is None  # down: read returns instead of blocking
             frames = _drain(source, 4)
         finally:
             stop.set()
             source.close()
     assert len(frames) == 4
-    waits = np.diff(attempts[:4])
-    assert waits[0] >= 0.05 and waits[1] >= 0.1 and waits[2] >= 0.2  # doubled, then capped
-    assert waits[2] < 0.5
+    assert waits[:3] == [0.05, 0.1, 0.2]
     text = caplog.text
     assert "stream error" in text and "stream open" in text
     assert "s3cr3t-pw" not in text
@@ -197,9 +199,9 @@ def test_rtsp_source_close_stops_the_reader_thread() -> None:
     assert not thread.is_alive()
 
 
-def test_rtsp_source_without_presentation_times_uses_the_clock() -> None:
+def test_rtsp_source_rejects_missing_presentation_times() -> None:
     clock = [100.0]
-    container = FakeContainer([FakeAvFrame(None)], clock)
+    container = FakeContainer([FakeAvFrame(None), FakeAvFrame(0.125)], clock)
     hold = threading.Event()
 
     def opener(url: str) -> FakeContainer:
@@ -214,7 +216,8 @@ def test_rtsp_source_without_presentation_times_uses_the_clock() -> None:
     finally:
         hold.set()
         source.close()
-    assert [f.ts for f in frames] == [100.0]
+    assert [f.ts for f in frames] == [100.125]
+    assert frames[0].discontinuity
 
 
 def test_rtsp_source_collapses_the_buffered_burst_after_connecting() -> None:

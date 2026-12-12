@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Coroutine
+from dataclasses import dataclass, field
+import time
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +19,8 @@ from .const import (
     CONF_CRITICAL_TTS_SERVICES,
     CONF_DASHBOARD_PATH,
     CONF_LOCAL_ALARM,
+    CONF_HEARTBEAT_BUTTONS,
+    DOMAIN,
     CONF_NOTIFY_SERVICES,
     CONF_PUSH_IMAGE,
     DEFAULT_DASHBOARD_PATH,
@@ -39,6 +44,24 @@ def as_list(value: Any) -> list[str]:
     return [str(value)] if isinstance(value, str) else [str(item) for item in value]
 
 
+@dataclass
+class _Channel:
+    """One command stream per physical entity, shared by every child."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    owners: set[str] = field(default_factory=set[str])
+    managed: bool = False
+    failed: bool = False
+    retry_at: float = 0.0
+    delay: float = 1.0
+
+
+@dataclass
+class _Outputs:
+    channels: dict[str, _Channel] = field(default_factory=dict[str, _Channel])
+    heartbeats: dict[str, dict[str, bool]] = field(default_factory=dict[str, dict[str, bool]])
+
+
 class Notifier:
     """Turns notifications into Home Assistant service calls."""
 
@@ -48,6 +71,10 @@ class Notifier:
         self._coordinator = coordinator
         # Remembered across restarts, so that an alarm left on can still be switched off.
         self.local_on = False
+        self._bus: _Outputs = hass.data.setdefault(f"{DOMAIN}_outputs", _Outputs())
+        self._sending: dict[tuple[str, str], asyncio.Lock] = {}
+        self._switching = False
+        self._wanted = False
 
     @property
     def _options(self) -> dict[str, Any]:
@@ -81,7 +108,8 @@ class Notifier:
         unavailable = []
         for entity_id in as_list(self._options.get(CONF_LOCAL_ALARM)):
             state = self._hass.states.get(entity_id)
-            if state is None or state.state == STATE_UNAVAILABLE:
+            channel = self._bus.channels.get(entity_id)
+            if state is None or state.state in (STATE_UNAVAILABLE, "unknown") or (channel and channel.failed):
                 unavailable.append(entity_id)
         return unavailable
 
@@ -90,18 +118,18 @@ class Notifier:
         entry_id = self._coordinator.config_entry.entry_id
         tag = notification_tag(entry_id, note.kind)
         if note.stage in _PUSH_STAGES:
-            sent, failed = await self._async_push(note)
+            language = self._hass.config.language
+            child = self._coordinator.child_name
+            title = alert_title(language, child, note.level)
             if note.stage is not Stage.REPEAT:
-                # Also where it can be seen without a phone: the notifications of Home Assistant.
-                language = self._hass.config.language
-                child = self._coordinator.child_name
-                title = alert_title(language, child, note.level)
                 persistent_notification.async_create(
                     self._hass,
                     alert_message(language, child, note.kind, note.level, note.detail),
                     title=title,
                     notification_id=tag,
                 )
+            sent, failed = await self._async_push(note)
+            if note.stage is not Stage.REPEAT:
                 if note.kind is AlertKind.TEST:
                     # A test is there to find out what works, so it says where it went.
                     # Its own notification: it stays when the test alert is answered.
@@ -115,9 +143,14 @@ class Notifier:
                     persistent_notification.async_create(
                         self._hass, report, title=title, notification_id=f"{tag}_delivery"
                     )
+            if note.level is AlertLevel.CRITICAL and not sent:
+                active = self._coordinator.monitor.alerts.active.get(note.kind)
+                if active and active.action_id == note.action_id and not active.acked and not active.local_fired:
+                    active.local_fired = True
+                    self._coordinator.async_refresh_now()
         elif note.stage is not Stage.LOCAL:
-            await self._async_notify(self.all_services(), build_clear(entry_id, note.kind))
             persistent_notification.async_dismiss(self._hass, tag)
+            await self._async_notify(self.all_services(), build_clear(entry_id, note.kind))
 
     async def _async_push(self, note: Notification) -> tuple[list[str], list[str]]:
         coordinator = self._coordinator
@@ -130,7 +163,8 @@ class Notifier:
             kind=note.kind,
             level=note.level,
             detail=note.detail,
-            camera_entity=place.camera_entity if place else None,
+            camera_entity=place.camera_entity if place and not coordinator.settings.privacy else None,
+            action_id=note.action_id,
             dashboard_path=self._options.get(CONF_DASHBOARD_PATH, DEFAULT_DASHBOARD_PATH),
             include_image=bool(self._options.get(CONF_PUSH_IMAGE, True)),
         )
@@ -138,7 +172,6 @@ class Notifier:
         _LOGGER.debug(
             "Alert %s (%s, %s) goes to %s", note.kind.value, note.level.name.lower(), note.stage.value, services or "no phone"
         )
-        sent, failed = await self._async_notify(services, payload)
         if note.level is AlertLevel.CRITICAL:
             tts_configured = set(as_list(self._options.get(CONF_CRITICAL_TTS_SERVICES)))
             tts_targets = [name for name in services if name in tts_configured]
@@ -150,8 +183,11 @@ class Notifier:
                     level=note.level,
                     detail=note.detail,
                 )
-                await self._async_notify(tts_targets, tts_payload)
-        return sent, failed
+                results = await asyncio.gather(
+                    self._async_notify(services, payload), self._async_notify(tts_targets, tts_payload)
+                )
+                return results[0]
+        return await self._async_notify(services, payload)
 
     async def async_send_text(
         self,
@@ -166,6 +202,10 @@ class Notifier:
         It goes to the chosen audience and into Home Assistant's own notifications,
         so that pressing a button always shows something, also without a phone.
         """
+        if self._coordinator.settings.privacy and topic in (
+            "morning_report", "stopping", "awake", "tired", "no_breathing_ai"
+        ):
+            return
         title = alert_title(self._hass.config.language, self._coordinator.child_name, level)
         tag = f"checkbaby_{self._coordinator.config_entry.entry_id}_{topic}"
         persistent_notification.async_create(self._hass, message, title=title, notification_id=tag)
@@ -175,39 +215,102 @@ class Notifier:
 
     async def _async_notify(self, services: list[str], payload: dict[str, Any]) -> tuple[list[str], list[str]]:
         """Send to each service; return which accepted the message and which did not."""
-        sent: list[str] = []
-        failed: list[str] = []
-        for name in services:
+        async def deliver(name: str) -> bool:
             if not self._hass.services.has_service("notify", name):
                 _LOGGER.warning("Notify service notify.%s does not exist", name)
-                failed.append(name)
-                continue
+                return False
+            tag = str(payload["data"].get("tag", "tts"))
+            lock = self._sending.setdefault((name, tag), asyncio.Lock())
             try:
-                await self._hass.services.async_call("notify", name, dict(payload), blocking=True)
-            except Exception:  # noqa: BLE001 - one failing phone must not stop the others
+                # A clear must follow its push on this phone. Other phones,
+                # persistent notices and TTS never wait behind this lock.
+                async with lock, asyncio.timeout(5):
+                    data = dict(payload["data"])
+                    if self._coordinator.settings.privacy:
+                        data.pop("image", None)
+                        data.pop("entity_id", None)
+                    await self._hass.services.async_call("notify", name, {**payload, "data": data}, blocking=True)
+            except Exception:  # noqa: BLE001 - handle each destination independently
                 _LOGGER.exception("Sending to notify.%s failed", name)
-                failed.append(name)
-            else:
-                sent.append(name)
-        return sent, failed
+                return False
+            return True
+
+        results = await asyncio.gather(*(deliver(name) for name in services))
+        return ([n for n, ok in zip(services, results) if ok], [n for n, ok in zip(services, results) if not ok])
+
+    def heartbeat_targets(self, armed: bool, healthy: bool) -> list[str]:
+        """Every armed child using a given outage buzzer must still be healthy."""
+        key = self._coordinator.config_entry.entry_id
+        configured = as_list(self._options.get(CONF_HEARTBEAT_BUTTONS))
+        self._bus.heartbeats[key] = dict.fromkeys(configured, healthy) if armed else {}
+        return [
+            name for name in configured if armed
+            and all(states.get(name, True) for states in self._bus.heartbeats.values())
+        ]
+
+    def _confirmed(self, entity: str, on: bool) -> bool:
+        state = self._hass.states.get(entity)
+        return state is not None and state.state == ("on" if on else "off")
 
     def local_change(self, wanted: bool) -> Coroutine[Any, Any, None] | None:
-        """Return the call that brings the local alarm in line with the alerts, if one is needed.
-
-        The channel follows the state of the alerts, not single events, so it
-        cannot be left on by an alert that ended in an unusual way.
-        """
-        if wanted == self.local_on or not self._options.get(CONF_LOCAL_ALARM):
-            return None
-        self.local_on = wanted
-        return self._async_local(wanted)
-
-    async def _async_local(self, on: bool) -> None:
-        entities = as_list(self._options.get(CONF_LOCAL_ALARM))
-        _LOGGER.debug("Local alarm %s: %s", "on" if on else "off", entities)
-        try:
-            await self._hass.services.async_call(
-                "homeassistant", "turn_on" if on else "turn_off", {"entity_id": entities}, blocking=True
+        """Register demand synchronously even while a previous command is in flight."""
+        self._wanted = wanted
+        key = self._coordinator.config_entry.entry_id
+        due: list[str] = []
+        for entity in as_list(self._options.get(CONF_LOCAL_ALARM)):
+            channel = self._bus.channels.setdefault(entity, _Channel())
+            before = bool(channel.owners)
+            if wanted:
+                channel.owners.add(key)
+            else:
+                channel.owners.discard(key)
+            on = bool(channel.owners)
+            if before != on:
+                channel.retry_at = 0.0
+                channel.delay = 1.0
+            channel.managed |= on or self.local_on
+            if not channel.managed:
+                continue
+            if self._confirmed(entity, on) and not channel.lock.locked():
+                channel.failed = False
+                channel.managed = on
+                channel.delay = 1.0
+            elif time.monotonic() >= channel.retry_at:
+                due.append(entity)
+        if self._switching or not due:
+            self.local_on = wanted and bool(self._options.get(CONF_LOCAL_ALARM)) and all(
+                self._confirmed(name, True) for name in as_list(self._options.get(CONF_LOCAL_ALARM))
             )
-        except Exception:  # noqa: BLE001 - the push path must go on regardless
-            _LOGGER.exception("Switching the local alarm channel failed")
+            return None
+        self._switching = True
+        return self._async_local(due)
+
+    async def _async_local(self, due: list[str]) -> None:
+        try:
+            await asyncio.gather(*(self._switch(entity) for entity in due))
+        finally:
+            self._switching = False
+            self.local_on = self._wanted and all(
+                self._confirmed(name, True) for name in as_list(self._options.get(CONF_LOCAL_ALARM))
+            )
+
+    async def _switch(self, entity: str) -> None:
+        channel = self._bus.channels[entity]
+        async with channel.lock:
+            on = bool(channel.owners)
+            if self._confirmed(entity, on) or time.monotonic() < channel.retry_at:
+                return
+            try:
+                async with asyncio.timeout(5):
+                    await self._hass.services.async_call(
+                        "homeassistant", "turn_on" if on else "turn_off", {"entity_id": [entity]}, blocking=True
+                    )
+            except Exception:  # noqa: BLE001 - other devices still need to run
+                _LOGGER.exception("Switching local alarm %s failed", entity)
+            channel.failed = not self._confirmed(entity, on)
+            if channel.failed and on == bool(channel.owners):
+                channel.retry_at = time.monotonic() + channel.delay
+                channel.delay = min(30.0, channel.delay * 2)
+            else:
+                channel.retry_at = 0.0
+                channel.delay = 1.0

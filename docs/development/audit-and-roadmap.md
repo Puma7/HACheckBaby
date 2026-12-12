@@ -4,7 +4,7 @@
 
 > **Scope & Safety Notice:** CheckBaby is an **awareness, comfort, and safe-sleep support system**, **not a medical device**. It provides a **breathing-movement hint**, not medical breathing monitoring and not SIDS protection. It can fail without warning and never replaces safe-sleep guidelines or a dedicated plain audio baby monitor as an independent fallback.
 
----
+**Bench tests only.** Historical test counts and timing estimates below are not evidence of device readiness. **Keep devices, adapters, batteries and the entire cable route at least 1 m from every part of the cot and out of reach.** Attach nothing to the cot. Use independent supports that cannot fall into it. If the sensing geometry conflicts with these limits, omit the sensor. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warns of strangulation from monitor cords.
 
 ## 0. Implementation & Verification Status
 
@@ -15,8 +15,8 @@
 | **Package 2b – Parallel Rust DSP Branch (`firmware-rs/`)** | **Implemented** | `#![no_std]` crate `mr60bha2-dsp` (`#![deny(unsafe_code)]`, `libm` only), `riscv32imac-unknown-none-elf` cross-compile (`12.6 KiB` `.text+.rodata`, `6,960 B` RAM vs. C++ `7,040 B`), **0-diff C++/Rust conformance suite (31 checkpoints)**, C++ `staticlib` FFI link test, `mr60bha2-cli replay` (incl. `--bed-yaw`/`--bed-zone`) & 24h C++/Rust benchmark |
 | **Package 3 – Notifications, Frigate 0.17, AI Benchmark, Examples & CI/Lab** | **Implemented** | `push_image` toggle, Android TTS fallback (`alarm_stream_max`), cross-modal `no_breathing_ai` context push, Frigate `status/audio` + `audio/state`, `scripts/benchmark_ai.py`, dashboards/examples, Lab fix (`ubuntu-24.04` + Mosquitto stderr), verified locally against real HA 2026.12 + Mosquitto |
 | **Package 4 – 3D-Printable Corner & Wall Mounting Kit (`hardware/3d-prints/`)** | **Implemented** | 6 parametric support-free OpenSCAD models + shared M5 joints (`lib_joints.scad`), watertight 2-manifold STL verifier (`build_stls.sh --check`), 22/22 3D CSG zero-collision tilt checks (`0°–60°`), bilingual USB power & camera guides |
-| **Phase C – Real Hardware & 14-Day Burn-In Validation** | Open | Adult desk test (`Adult (Desk Test)`), real phone pushes (iOS/Android DND & TTS), doll night images (`scripts/benchmark_ai.py`), dead-man buzzer, real-kit verification of `Radar Firmware` & `Phase Frame Rate` |
-| **Phase D – Newborn Shadow Mode (≥ 14 Nights)** | Open | Evaluate `usable_percent`, dropouts, and `breathing_hints_shadow` before enabling live alerts |
+| **Phase C** | Open | [Bench protocol](../../hardware/README.md) |
+| **Phase D** | Open | Keep alerts in shadow mode. No duration or coverage threshold validates live use. |
 | **Phase E – v1.0 & Community Standard** | Open | ESP Web Tools browser flasher, custom Lovelace card, 2×2 AI contact sheet, HACS default catalog, regulatory review, upstream Seeed PRs only after hardware validation |
 
 ---
@@ -43,7 +43,7 @@ Real-world symptoms observed on the stock Seeed Studio MR60BHA2 kit (*heart rate
 
 Without risky binary patching of the closed-source radar SoC (Andar ADT6101P), a custom ESPHome component runs on the open **XIAO ESP32-C6**:
 - Live-switchable **Infant** (`20–90/min`, `90–200 bpm`) and **Adult (Desk Test)** (`9–36/min`, `48–120 bpm`) spectral bands via fast single-pass Goertzel resampling (`< 4 ms` per 2 s tick on RV32IMAC without hardware FPU).
-- Rotatable **2D Crib Zone (`bed_yaw_deg`)** with `< 1.5 m` vital-mode `0x0A16`/`0x0A17` fallback so corner-mounted sensors cleanly exclude parents next to a co-sleeper.
+- Single-person limitation. 2D filtering and range fallback cannot identify the source of a vital signal.
 - Explicit **`vital_status`** contract (`periodic`, `gross_motion`, `no_motion`, `bed_empty`, `unusable`) published every 2 s without deduplication, clearing stale rates to `NAN`/`unknown` when empty or unusable.
 
 ---
@@ -63,14 +63,14 @@ All **5 P0**, **7 P1**, and **P2** core/integration findings — plus **11 addit
 
 - **Closed-source radar SoC (`HLK-LD6002` / Andar ADT6101P):** Stock UART has no documented write commands; our firmware stays strictly **RX-only** (zero brick risk). **4-tier strategy:** (1) Safe passive stock UART (done), (2) Test unmodified `v1.6.10`/`v1.6.12` data-collection frames (`0x0A32`/`0x0A34`) if needed, (3) Optional R&D binary patch only on a spare unit with J-Link/SWD recovery (never commit vendor `.bin` files), (4) Long-term open hardware alternative such as **Acconeer A121** for v2.0.
 - **`HLK-LD6002H` vs. `HLK-LD6002` (MR60BHA2) & "Baby Rolling":** `HLK-LD6002H` uses both different hardware (`38 × 40 mm`, 5 V) and infant-tuned firmware — **never cross-flash** (brick risk). Official Hi-Link docs list only *unoccupied / person / breathing & heart rate* — "Baby Rolling" is reseller copy. Single 60 GHz wide-angle radar detects turning impulses (`gross_motion`), while actual prone/face-covered detection remains the job of camera + optional Safe-Sleep AI.
-- **3D-Printable Corner & Wall Mounting Kit ([`hardware/3d-prints/`](../../hardware/3d-prints/README.md)):** 6 parametric, support-free OpenSCAD models (wall-corner bracket recommended for all ages 0–24+ mo, crib-post clamp + rigid hardware-store rod for newborns 0–5 mo, RF-open MR60BHA2 cradle for `bare_pcb` & `seeed_case`, universal camera plate for UniFi G3/G4/G6 Instant, Tapo C110/C120, Reolink E1/E1 Pro, and `1/4"-20`).
+- [Bench prototypes only](../../hardware/3d-prints/README.md)
 - **Parallel Rust DSP (`firmware-rs/`) & 24h Benchmark:** `mr60bha2-dsp` (`#![no_std]`, `#![deny(unsafe_code)]`) matches C++ with **0 diff** across 31 conformance checkpoints, cross-compiles to ESP32-C6 (`12.6 KiB` `.text+.rodata`, `6,960 B` RAM), links via `extern "C"` FFI, and benchmarks within ~15% of `g++ -O2` (`< 0.1%` ESP32-C6 CPU load over 24h / `23.16 MB` UART + `43,200` ticks).
 
 ---
 
 ## 5. Roadmap (Phases C – E) & Upstream Policy
 
-- **Phase C (Pre-birth real hardware burn-in):** Flash [`esphome/mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) (`Adult (Desk Test)`), validate `Radar Firmware`/`Phase Frame Rate`/breath-hold/bed-empty/corner-zone exclusion, complete [`phase-0-checklist.md`](phase-0-checklist.md) (Frigate crying/yell, iOS/Android DND & TTS pushes, doll night photos via `scripts/benchmark_ai.py`, dead-man buzzer), and run a 14-day soak test.
-- **Phase D (Newborn shadow mode, ≥ 14 nights):** Keep breathing-movement alerts in shadow mode alongside a plain audio monitor; inspect morning `usable_percent` and `breathing_hints_shadow` reports before considering live alerts.
+- **Phase C.** Use an independently driven test target, synchronized timestamps and a separate reference. Include stillness, vibration, a second target, dropouts, reconnection and late reports. Never involve a child or breathing exercises in acceptance testing. [Bench protocol](../../hardware/README.md).
+- **Phase D.** Keep alerts in shadow mode. No duration or coverage threshold validates live use.
 - **Phase E (v1.0):** ESP Web Tools browser flasher, custom Lovelace card, 2×2 AI contact sheet, HACS default catalog.
 - **Upstream policy:** Do **not** open issues or PRs against `Seeed-Projects/Seeed-mmWave-library` or `limengdu/MR60BHA2_ESPHome_external_components` until every finding is reproduced on real MR60BHA2 hardware and backed by captured UART logs (`mr60bha2-cli replay`).

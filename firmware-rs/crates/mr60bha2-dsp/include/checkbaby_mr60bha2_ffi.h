@@ -24,6 +24,7 @@ enum CheckBabyMr60bha2VitalStatus {
   CHECKBABY_STATUS_GROSS_MOTION = 2,
   CHECKBABY_STATUS_PERIODIC = 3,
   CHECKBABY_STATUS_NO_MOTION = 4,
+  CHECKBABY_STATUS_RAW_LOW = 5,
 };
 
 typedef struct CheckBabyMr60bha2Config {

@@ -318,12 +318,12 @@ void test_1d_distance_fallback_and_raw_0x0a14_fallback() {
   CHECK(out.breath_rate == 32.0f);
   CHECK(out.heart_rate == 130.0f);
 
-  // MR60BHA2 outputs 1.0 when breath is lost -> must report no_motion and 0.0, not 1.0!
+  // Preserve the low marker for HA opt-in, separate from a genuine zero.
   feed_frame(proc, distance_frame(1, 70.0f), 5.0);
   feed_frame(proc, breath_frame(1.0f), 5.0);
   out = proc.evaluate(6.0);
-  CHECK(out.status == VitalStatus::NO_MOTION);
-  CHECK(out.breath_rate == 0.0f);
+  CHECK(out.status == VitalStatus::RAW_LOW);
+  CHECK(out.breath_rate == 1.0f);
   CHECK(std::isnan(out.heart_rate));
 
   for (int s = 10; s <= 75; ++s) {
@@ -346,7 +346,7 @@ void test_human_exist_2byte_and_monotonic_millis_wrap() {
   feed_frame(proc, make_frame(FRAME_HUMAN_EXIST, {1, 0}), 1.0);
   feed_frame(proc, breath_frame(28.0f), 1.0);
   auto out = proc.evaluate(1.5);
-  CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+  CHECK(!out.in_bed_valid && out.status == VitalStatus::UNUSABLE);
 
   // 32-bit millis() wrap-around across 2^32 ms (~49.7 days) must stay strictly monotonic!
   MonotonicMillis clk;
@@ -440,12 +440,12 @@ void test_missing_breathing_frames_report_unusable() {
   out = proc.evaluate(42.5);
   CHECK(out.status == VitalStatus::UNUSABLE);
 
-  // Fresh 1.0 artefact while breathing frames are actively arriving still reports NO_MOTION.
+  // Following a gap, low readings cannot requalify the raw stream.
   feed_frame(proc, distance_frame(1, 70.0f), 44.0);
   feed_frame(proc, breath_frame(1.0f), 44.0);
   out = proc.evaluate(44.5);
-  CHECK(out.status == VitalStatus::NO_MOTION);
-  CHECK(out.breath_rate == 0.0f);
+  CHECK(out.status == VitalStatus::UNUSABLE);
+  CHECK(std::isnan(out.breath_rate));
 
   // wrap_pi must terminate in O(1) even on extreme finite floats.
   const float wrapped = wrap_pi(1e30f);
@@ -603,7 +603,8 @@ void test_distance_meters_legacy_4byte_alt_position_and_diagnostics() {
     append_u32_le(bad_flag, 1U);
     feed_frame(proc, make_frame(FRAME_DISTANCE, bad_flag), 4.0);
     out = proc.evaluate(4.5);
-    CHECK(std::fabs(out.distance_cm - 75.0f) < 0.1f);
+    CHECK(!out.in_bed_valid && out.invalid_frames == 1);
+    CHECK(std::isnan(out.distance_cm));
   }
 
   // 2) 0x0A04 all-zero empty slots are skipped; 0x0A17 fallback respects 2D crib zone.
@@ -705,6 +706,9 @@ void test_false_positive_header_recovers_embedded_and_trailing_frames_and_edge_g
     Mr60bha2Processor proc;
     feed_frame(proc, targets_frame({{1e30f, 0.0f, 0, 1}, {0.0f, 0.65f, INT32_MIN, 2}}), 1.0);
     auto out = proc.evaluate(1.5);
+    CHECK(!out.in_bed_valid && out.invalid_frames == 1);
+    feed_frame(proc, targets_frame({{0.0f, 0.65f, INT32_MIN, 2}}), 2.0);
+    out = proc.evaluate(2.5);
     CHECK(out.target_count == 1);
     CHECK(out.targets_in_bed == 1);
     CHECK(std::isfinite(out.distance_cm));
@@ -762,7 +766,7 @@ void test_corner_mount_rotated_crib_zone() {
     CHECK(out.target_count == 2);
     CHECK(out.targets_in_bed == 1);
     CHECK(out.in_bed_valid && out.in_bed);
-    CHECK(out.status == VitalStatus::PERIODIC);
+    CHECK(out.status == VitalStatus::UNUSABLE);
     CHECK(std::fabs(out.distance_cm - 90.0f) < 1.0f);
 
     // Only parent remains beside the crib -> targets_in_bed == 0 -> pending UNUSABLE -> BED_EMPTY.
@@ -773,6 +777,7 @@ void test_corner_mount_rotated_crib_zone() {
     CHECK(out.targets_in_bed == 0);
     CHECK(out.status == VitalStatus::UNUSABLE);
 
+    feed_frame(proc, targets_frame({{-0.467f, 0.406f, 0, 1}}), 9.0);
     feed_frame(proc, targets_frame({{-0.467f, 0.406f, 0, 1}}), 14.0);
     out = proc.evaluate(14.5);
     CHECK(out.in_bed_valid && !out.in_bed);
@@ -817,9 +822,117 @@ void test_corner_mount_rotated_crib_zone() {
   }
 }
 
+
+// Fixed signal traces, not estimates of clinical sensitivity or specificity.
+void test_phase_rejection_and_recovery() {
+  for (int hz : {3, 5, 10, 25}) {
+    for (double burst : {0.0, 0.3, 0.5}) {
+      Mr60bha2Processor proc;
+      for (int i = 0; i <= 12 * hz; ++i) {
+        const double t = static_cast<double>(i) / hz;
+        const double stamp = burst > 0 ? std::ceil(t / burst) * burst : t;
+        feed_frame(proc, distance_frame(1, 70), stamp);
+        feed_frame(proc, phase_frame(0.6f * std::sin(kTwoPi * 1.3f * static_cast<float>(t)), 0, 0), stamp);
+      }
+      const auto o = proc.evaluate(12);
+      if (hz >= 10 && burst == 0) {
+        CHECK(o.status == VitalStatus::PERIODIC && std::fabs(o.breath_rate - 78) < 1);
+      } else {
+        CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.breath_rate));
+      }
+      CHECK(std::isnan(o.heart_rate));
+    }
+  }
+  for (int rate : {85, 90, 92, 94, 96, 144}) {
+    Mr60bha2Processor proc;
+    for (int i = 0; i <= 300; ++i) {
+      const double t = i / 10.0;
+      const float b = i < 140 ? 0.6f * std::sin(kTwoPi * 0.7f * static_cast<float>(t)) : 0;
+      const float h = 0.15f * std::sin(kTwoPi * rate / 60 * static_cast<float>(t));
+      feed_frame(proc, distance_frame(1, 70), t);
+      feed_frame(proc, phase_frame(b+h, b, h), t);
+      if (i == 120) CHECK(proc.evaluate(t).status == VitalStatus::PERIODIC);
+    }
+    const auto o = proc.evaluate(30);
+    CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.heart_rate));
+  }
+  for (bool colored : {false,true}) {
+    uint32_t seed = 17;
+    for (int trial = 0; trial < 1000; ++trial) {
+      Mr60bha2Processor proc;
+      float last = 0;
+      feed_frame(proc, distance_frame(1, 70), 0);
+      for (int i=0; i<=120; ++i) {
+        seed = 1664525u * seed + 1013904223u;
+        const float noise = static_cast<float>(0.4 * (seed / 2147483648.0 - 1));
+        last = colored ? 0.65f * last + 0.35f * noise : noise;
+        feed_frame(proc,phase_frame(last,0,0),i/10.0);
+      }
+      feed_frame(proc, distance_frame(1, 70), 12);
+      const auto o = proc.evaluate(12);
+      CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.heart_rate));
+    }
+  }
+}
+
+void test_evidence_epochs() {
+  for (int mode : {0, 1, 2, 3}) {
+    Mr60bha2Processor proc;
+    if (mode == 3) feed_frame(proc, targets_frame({{0,0.70f,4,1}}), 0);
+    for (int i = 0; i <= 300; ++i) {
+      const double t = i / 10.0;
+      const float wave = std::sin(kTwoPi * 0.7f * static_cast<float>(t));
+      float total = 0.6f * wave;
+      if (mode == 3 && i >= 40) total = 0;
+      if (mode == 0 && i > 120) total = 0;
+      if (mode == 1 && i > 120) total = 0.07f * wave;
+      if (mode == 2 && i > 120) total = 0.1f * wave + 0.4f * std::sin(kTwoPi * 0.15f * static_cast<float>(t));
+      feed_frame(proc, distance_frame(1,70), t);
+      if (mode != 0 || i <= 200) feed_frame(proc, phase_frame(total,0,0), t);
+      if (mode == 0 && i == 160) feed_frame(proc, breath_frame(37), t);
+      if (i % 20 == 0) {
+        const auto o = proc.evaluate(t);
+        if (mode != 3 && i == 120) CHECK(o.status == VitalStatus::PERIODIC);
+        if (mode == 0 && i == 200) CHECK(o.status == VitalStatus::NO_MOTION);
+        if ((mode == 3 && i > 40) || i >= 260) CHECK(o.status == VitalStatus::UNUSABLE);
+      }
+    }
+  }
+}
+
+void test_position_integrity_and_config_epochs() {
+  Mr60bha2Processor proc;
+  feed_frame(proc, distance_frame(1,70), 0);
+  feed_frame(proc, breath_frame(34), 0);
+  CHECK(proc.evaluate(0).status == VitalStatus::PERIODIC);
+  for (int i=1;i<=70;++i) {
+    feed_frame(proc,make_frame(FRAME_TARGET_INFO,{1,0,0,0}),i);
+    feed_frame(proc,breath_frame(34),i);
+    CHECK(!proc.evaluate(i).in_bed_valid);
+  }
+  feed_frame(proc,distance_frame(1,NAN),71);
+  CHECK(proc.evaluate(71).invalid_frames == 71);
+  feed_frame(proc, targets_frame({{0.70f,0.50f,0,1}}), 72);
+  feed_frame(proc, distance_frame(1,70), 72);
+  CHECK(!proc.evaluate(72).in_bed_valid);
+  proc.set_bed_zone(50,45,25,120);
+  CHECK(!proc.evaluate(73).in_bed_valid);
+  proc.set_bed_zone(-45,45,25,120);
+  feed_frame(proc, targets_frame({{0,0.70f,0,1}}),74);
+  feed_frame(proc, breath_frame(0),74);
+  CHECK(proc.evaluate(74).status == VitalStatus::UNUSABLE);
+  feed_frame(proc, breath_frame(18),75);
+  CHECK(proc.evaluate(75).status == VitalStatus::UNUSABLE);
+  proc.set_profile(Profile::ADULT);
+  CHECK(!proc.evaluate(75).in_bed_valid);
+}
+
 }  // namespace
 
 int main() {
+  test_phase_rejection_and_recovery();
+  test_evidence_epochs();
+  test_position_integrity_and_config_epochs();
   test_protocol_and_checksum_resync();
   test_infant_phase_breathing_and_heart_rate();
   test_adult_desk_mode_and_breath_hold();

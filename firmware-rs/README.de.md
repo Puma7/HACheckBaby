@@ -8,7 +8,7 @@ Dieser Workspace ist die **parallele Rust-Implementierung** des Seeed-Studio-MR6
 
 ## Warum C++ und Rust parallel pflegen?
 
-- **ESPHome ist heute C++ / ESP-IDF:** [`esphome/components/checkbaby_mr60bha2/`](../esphome/components/checkbaby_mr60bha2/) bleibt die produktive Firmware, die Eltern ohne Rust-Toolchain direkt über den ESPHome Builder flashen können.
+- Die ESPHome-Komponente für den XIAO verwendet C++ und benötigt kein Rust.
 - **Rust bringt schon heute drei konkrete Vorteile und bereitet die Zukunft vor:**
   1. **Speichersicherer `no_std`-Kern (`#![deny(unsafe_code)]`):** bereichsgeprüfter Byte-Stream-Parser (mit Embedded-SOF-Resync, `0x0A16`-Meter-/4-Byte-Normalisierung, `0x0A17`-Fallback und 256-Byte-`0x0A08`-Drain) ohne Heap-Allokation und mit nur einer externen Abhängigkeit (`libm`).
   2. **Sprachübergreifende Verifikation:** Eine gemeinsame Konformitäts-Testsuite ([`esphome/tests/conformance_scenarios.txt`](../esphome/tests/conformance_scenarios.txt)) spielt identische Frame-Sequenzen durch C++ und Rust und prüft per `diff -u` auf **0 Abweichungen** an jedem `EVAL`-Prüfpunkt.
@@ -22,14 +22,14 @@ Dieser Workspace ist die **parallele Rust-Implementierung** des Seeed-Studio-MR6
 | [`crates/mr60bha2-dsp`](crates/mr60bha2-dsp) | Allokationsfreier `no_std`-TinyFrame-Parser, 2D-Bettzonen-Filter, zweikanalige Goertzel-Phasen-DSP (`Infant` / `Adult`), optionales `extern "C"`-FFI (`--features ffi`) | Host + ESP32-C6 (`riscv32imac-unknown-none-elf`) |
 | [`crates/mr60bha2-cli`](crates/mr60bha2-cli) | Host-CLI für gemeinsame C++/Rust-Konformitätstests (`conformance`) und Auswertung echter UART-Mitschnitte (`replay`) | Host (`std`) |
 
-## Gemessener ESP32-C6-Footprint (`riscv32imac-unknown-none-elf`, `--release`)
+## Historische Größenmessung vor den Änderungen am DSP
 
 Gemessen per `rustc`-Release-Build (`--target riscv32imac-unknown-none-elf`, `lto=false`-ELF-Objekt) und `readelf -SW`:
 
 - **Code + Konstanten (`.text` + `.rodata`, ohne `libm`):** `12.304 B` + `551 B` = **`12,6 KiB`** (`.data = 0 B`, `.bss = 0 B`).
 - **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`6.960 B`** (Alignment 8) gegenüber **`7.040 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`) — ohne dynamische Heap-Allokation.
 
-## Gemessener 24-Stunden-Benchmark: C++ vs. Rust (simulierte Säuglingsnacht)
+## Historischer Vergleich mit synthetischen Daten auf x86-64
 
 Um objektiv zu messen, ob Rust für diese Last schneller als C++ ist, liefen beide Engines über exakt denselben synthetischen **24-Stunden-Säuglings-UART-Strom** (`23.155.200` UART-Bytes mit ~10 Hz `0x0A13` + 2 Hz `0x0A04` sowie `43.200` komplette zweikanalige Goertzel-`evaluate()`-Ticks, je 3 Durchläufe, identische Ausgabe `avg_breath=36.00/min`, `avg_heart=126.00 bpm` auf x86-64 Linux):
 
@@ -40,7 +40,7 @@ Um objektiv zu messen, ob Rust für diese Last schneller als C++ ist, liefen bei
 | C++ `clang++ -O3` | `170,2 ms` | `7,35 ns/B` | `6.265 ms` | `145,0 µs` |
 | Rust `rustc --release` (LTO, `no_std` `libm`) | `163,8 ms` | `7,07 ns/B` | `7.855 ms` | `181,8 µs` |
 
-**Ehrliches Fazit:** Rust ist hier **nicht** nennenswert schneller als C++ (beide liegen innerhalb von ~10–15 % und belegen auf einem ESP32-C6 deutlich **< 0,1 % der CPU-Zeit** über 24 Stunden; auf x86-64 nutzt glibc SIMD-`cosf`/`sinf`, während auf dem ESP32-C6 ohne Hardware-FPU beide reine Software-Arithmetik rechnen). Der echte Nutzen von Rust liegt in **Speichersicherheit (`#![deny(unsafe_code)]`), 0-Diff-Gegenprüfung und Host-Replay-Tooling** — nicht im Durchsatz.
+Die Werte gelten für den früheren Build. Daraus folgen keine Aussage zur aktuellen Laufzeit, zum Stack oder zur CPU-Last des ESP32-C6. [Messplan](../docs/development/radar-validation.de.md).
 
 ## Tests, Cross-Compile & Konformitäts-Diff ausführen
 
@@ -80,11 +80,9 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 
 ## Echten MR60BHA2-UART-Mitschnitt auswerten
 
-Rohe Binärdaten, reines Hex (auch mit Leerzeichen pro Byte) oder zeitgestempelte Hex-Zeilen (`<Sekunden> <Hex>`) vom MR60BHA2-UART (`115200 8N1`) lassen sich direkt am Rechner auf Radar-Firmware (`0xFFFF`), `0x0A13`-Phasenrate (`phase_hz`), Frame-Verteilung, Prüfsummenfehler und Vitalstatus-Übergänge untersuchen (inkl. optionaler Eckmontage-Parameter `--bed-yaw` und `--bed-zone`):
+Für zeitabhängige Auswertungen sind Zeitstempel bei der Aufnahme erforderlich. Gib pro Zeile `<Sekunden> <Hexdaten>` an. Bewahre echte Pausen und gleichzeitige Ankünfte. Binärdaten oder Hex ohne Zeit liefern nur Paketstatistik, Prüfsummen und Versionsdaten. Die Baudrate enthält keine Information über Pausen. Ein Replay belegt weder die Identität des Ziels noch die Messgenauigkeit.
 
 ```bash
 cargo run --manifest-path firmware-rs/Cargo.toml -p mr60bha2-cli -- \
-  replay capture.hex --profile adult --format auto --eval-s 2.0 \
-  --bed-yaw 35 --bed-zone 0,75,20,135
+  replay capture.hex --profile adult --format timestamped-hex --eval-s 2.0
 ```
-

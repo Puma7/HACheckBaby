@@ -326,6 +326,10 @@ async def test_add_and_change_a_sleep_place(hass: HomeAssistant, config_entry: M
         (config_entry.entry_id, SUBENTRY_PLACE), context={"source": SOURCE_USER}
     )
     assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "user")
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_PLACE_NAME: " cRiB ", CONF_FRIGATE_CAMERA: "second"}
+    )
+    assert result["errors"] == {CONF_PLACE_NAME: "duplicate_place"}
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {CONF_PLACE_NAME: "Pram"})
     assert result["errors"] == {"base": "no_sound_source"}
     result = await hass.config_entries.subentries.async_configure(
@@ -342,6 +346,10 @@ async def test_add_and_change_a_sleep_place(hass: HomeAssistant, config_entry: M
         context={"source": SOURCE_RECONFIGURE, "subentry_id": pram.subentry_id},
     )
     assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "reconfigure")
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "second"}
+    )
+    assert result["errors"] == {CONF_PLACE_NAME: "duplicate_place"}
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], {CONF_PLACE_NAME: ""})
     assert result["errors"] == {CONF_PLACE_NAME: "name_required", "base": "no_sound_source"}
     result = await hass.config_entries.subentries.async_configure(

@@ -377,6 +377,9 @@ def test_signal_that_was_unusable_restarts_the_count() -> None:
     _run_vital(night, 19, breathing=False)
     assert AlertKind.NO_BREATHING not in night.monitor.alerts.active
     _run_vital(night, 2, breathing=False)
+    assert AlertKind.NO_BREATHING not in night.monitor.alerts.active
+    _run_vital(night, 2, breathing=True)
+    _run_vital(night, 20, breathing=False)
     assert AlertKind.NO_BREATHING in night.monitor.alerts.active
 
 

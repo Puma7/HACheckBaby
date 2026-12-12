@@ -13,7 +13,7 @@ MAX_SESSIONS = 500
 MAX_INTERVALS = 2000
 
 _SLEEPING = (ChildState.ASLEEP, ChildState.RESTLESS)
-_ENDS_SLEEP = (ChildState.AWAKE, ChildState.CRYING, ChildState.EMPTY, ChildState.ATTENDED)
+_ENDS_SLEEP = (ChildState.AWAKE, ChildState.CRYING, ChildState.EMPTY, ChildState.ATTENDED, ChildState.UNKNOWN)
 
 
 @dataclass
@@ -48,6 +48,14 @@ class SleepLog:
         self.crying: list[Interval] = []
         # When a coughing bout began (Frigate's audio label went on).
         self.coughs: list[float] = []
+        self._interrupted = False
+
+    def interrupt(self, last: Any) -> None:
+        """Close stored open intervals without inventing time while offline."""
+        self._interrupted = True
+        for interval in [*self.sessions, *self.crying]:
+            if interval.end is None:
+                interval.end = max(interval.start, last) if isinstance(last, (float, int)) else interval.start
 
     @property
     def current(self) -> SleepSession | None:
@@ -67,13 +75,17 @@ class SleepLog:
             if self.crying and self.crying[-1].end is None:
                 self.crying[-1].end = now
 
+        if new is ChildState.UNKNOWN:
+            self._interrupted = True
         if new is ChildState.ASLEEP and self.current is None:
             last = self.sessions[-1] if self.sessions else None
-            if last is not None and last.end is not None and now - last.end < MERGE_GAP_S:
+            if (not self._interrupted and last is not None and last.place == place
+                    and last.end is not None and 0 <= now - last.end < MERGE_GAP_S):
                 last.end = None
             else:
                 self.sessions.append(SleepSession(start=now, mode=mode, place=place))
                 del self.sessions[:-MAX_SESSIONS]
+            self._interrupted = False
         elif new in _ENDS_SLEEP and self.current is not None:
             self.current.end = now
             if previous in _SLEEPING and new in (ChildState.AWAKE, ChildState.CRYING):
@@ -93,10 +105,13 @@ class SleepLog:
 
     def cried_between(self, since: float, until: float) -> float:
         """Seconds of crying within the window."""
-        return sum(
-            _overlap(interval.start, interval.end if interval.end is not None else until, since, until)
-            for interval in self.crying
-        )
+        total = 0.0
+        cursor = since
+        for interval in self.crying:
+            end = min(interval.end if interval.end is not None else until, until)
+            total += max(0.0, end - max(interval.start, cursor))
+            cursor = max(cursor, end)
+        return total
 
     def cough(self, now: float) -> None:
         """A coughing bout began."""

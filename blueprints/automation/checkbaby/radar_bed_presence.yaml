@@ -122,7 +122,7 @@ blueprint:
       selector:
         action: {}
 
-mode: queued
+mode: parallel
 max: 20
 
 triggers:
@@ -168,6 +168,13 @@ actions:
       - condition: trigger
         id: send
     then:
+      - condition: template
+        value_template: >-
+          {{ (now() - trigger.event.time_fired).total_seconds() < 5
+             and (enable_entity == '' or is_state(enable_entity, 'on'))
+             and is_state(trigger.event.data.presence, trigger.event.data.expected)
+             and trigger.event.data.action.startswith('notify.')
+             and (trigger.event.data.action in targets or trigger.event.data.action[7:] in targets) }}
       - action: "{{ trigger.event.data.action }}"
         data:
           title: "{{ trigger.event.data.title }}"
@@ -191,6 +198,8 @@ actions:
             - event: checkbaby_radar_notify
               event_data:
                 automation: "{{ this.entity_id }}"
+                presence: "{{ trigger.entity_id }}"
+                expected: "{{ trigger.to_state.state }}"
                 action: >-
                   {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
                 title: "{{ child }}"

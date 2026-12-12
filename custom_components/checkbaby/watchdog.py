@@ -84,7 +84,7 @@ class Watchdog:
             return source.healthy is None and not self.in_grace(now)
         if source.last_seen is None:
             return not self.in_grace(now)
-        return now - source.last_seen > source.max_age_s
+        return not 0 <= now - source.last_seen <= source.max_age_s
 
     def problems(self, now: float) -> list[str]:
         """Names of all sources that are unhealthy, stale or missing."""
@@ -96,5 +96,15 @@ class Watchdog:
         return source is not None and source.minor
 
     def usable(self, now: float) -> bool:
-        """False when a core source is a problem: the child's state is unknown then."""
-        return not any(source.core and self._is_problem(source, now) for source in self._sources.values())
+        """Grace delays warnings, but does not prove that the monitor works."""
+        return all(
+            source.last_seen is not None and not self._is_problem(source, now)
+            for source in self._sources.values() if source.core
+        )
+
+    def ready(self, now: float) -> bool:
+        """Require actual observations, including optional configured sources, for a test."""
+        return all(
+            source.last_seen is not None and not self._is_problem(source, now)
+            for source in self._sources.values()
+        )
