@@ -10,10 +10,14 @@
 substitutions:
   name: checkbaby-radar-crib
   friendly_name: CheckBaby Radar Crib
+  lab_version: "0.1.0-alpha.1"
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
+  project:
+    name: checkbaby.mr60bha2
+    version: "${lab_version}"
   on_boot:
     priority: 250
     then:
@@ -40,7 +44,7 @@ api:
 ota:
   - platform: esphome
     password: !secret ota_password
-    # On ESPHome 2026.9+, you can replace `password:` with `encryption:` (reusing `api.encryption.key`).
+    # Migrate in two stages on 2026.9+. See docs/development/ota-and-runtime.md.
 
 wifi:
   ssid: !secret wifi_ssid
@@ -135,6 +139,13 @@ text_sensor:
       name: "Position Source"
     quality:
       name: "Vital Quality"
+    research_record:
+      name: "Lab Record"
+  - platform: template
+    name: "Controller Firmware"
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: 'return std::string("${lab_version}");'
 
 binary_sensor:
   - platform: checkbaby_mr60bha2
@@ -180,6 +191,45 @@ sensor:
       name: "Maximum UART Service Gap"
     heartbeat:
       name: "Heartbeat"
+    research_a:
+      name: "Lab A Reference"
+      force_update: true
+    research_b:
+      name: "Lab B Parabolic"
+      force_update: true
+    research_c:
+      name: "Lab C Time Fit"
+      force_update: true
+    research_d:
+      name: "Lab D Hann Fit"
+      force_update: true
+    research_e:
+      name: "Lab E Split Fit"
+      force_update: true
+    research_fit_c:
+      name: "Lab C Fit Quality"
+      force_update: true
+    research_fit_d:
+      name: "Lab D Fit Quality"
+      force_update: true
+    research_fit_e:
+      name: "Lab E Fit Quality"
+      force_update: true
+    research_id:
+      name: "Lab Snapshot ID"
+    research_samples:
+      name: "Lab Fit Samples"
+      force_update: true
+    research_span:
+      name: "Lab Fit Span"
+      force_update: true
+    research_max_slice_us:
+      name: "Lab Maximum Slice"
+    research_cost_us:
+      name: "Lab Computation"
+      force_update: true
+    research_drops:
+      name: "Lab Missed Deadlines"
   - platform: bh1750
     name: "Illuminance"
     address: 0x23
@@ -198,6 +248,16 @@ button:
 # Controls read back the processor's applied values. A rejected edit leaves
 # the prior calibration active and turns on Calibration Rejected.
 select:
+  # Shadow estimates only, disabled after restart. See docs/development/radar-lab.md.
+  - platform: template
+    id: research_mode
+    name: "Lab Algorithms"
+    entity_category: config
+    options: ["Off", "A", "B", "C", "D", "E", "All", "Custom"]
+    update_interval: 2s
+    lambda: "return std::string(id(radar_hub).research_mode());"
+    set_action:
+      - lambda: "id(radar_hub).set_research_mode(std::string(x));"
   - platform: template
     id: radar_profile
     name: "Detection Profile"
@@ -216,6 +276,41 @@ select:
               x == "Infant (20-90/min)" ? RadarProfile::INFANT : RadarProfile::ADULT);
 
 number:
+  - platform: template
+    name: "Lab Fit Window"
+    id: research_window_s
+    entity_category: config
+    unit_of_measurement: "s"
+    min_value: 6
+    max_value: 12
+    step: 0.5
+    update_interval: 2s
+    lambda: "return id(radar_hub).research().window_s;"
+    set_action:
+      - lambda: "id(radar_hub).update_research(&checkbaby_mr60bha2_dsp::ResearchConfig::window_s, x);"
+  - platform: template
+    name: "Lab Search Radius"
+    id: research_radius_hz
+    entity_category: config
+    unit_of_measurement: "Hz"
+    min_value: 0.01
+    max_value: 0.04
+    step: 0.005
+    update_interval: 2s
+    lambda: "return id(radar_hub).research().radius_hz;"
+    set_action:
+      - lambda: "id(radar_hub).update_research(&checkbaby_mr60bha2_dsp::ResearchConfig::radius_hz, x);"
+  - platform: template
+    name: "Lab Minimum Fit"
+    id: research_min_fit
+    entity_category: config
+    min_value: 0.25
+    max_value: 0.95
+    step: 0.05
+    update_interval: 2s
+    lambda: "return id(radar_hub).research().min_fit;"
+    set_action:
+      - lambda: "id(radar_hub).update_research(&checkbaby_mr60bha2_dsp::ResearchConfig::min_fit, x);"
   - platform: template
     name: "Bed Zone X Min"
     entity_category: config
@@ -282,3 +377,55 @@ number:
     lambda: "return id(radar_hub).calibration().leave_delay_s;"
     set_action:
       - lambda: "id(radar_hub).update_setting(&checkbaby_mr60bha2_dsp::Config::leave_delay_s, x);"
+
+switch:
+  - platform: template
+    name: "Lab A Reference Enabled"
+    id: research_toggle_a
+    entity_category: config
+    restore_mode: DISABLED
+    lambda: "return (id(radar_hub).research().mask & 1) != 0;"
+    turn_on_action:
+      - lambda: "id(radar_hub).set_research_bit(1, true);"
+    turn_off_action:
+      - lambda: "id(radar_hub).set_research_bit(1, false);"
+  - platform: template
+    name: "Lab B Parabolic Enabled"
+    id: research_toggle_b
+    entity_category: config
+    restore_mode: DISABLED
+    lambda: "return (id(radar_hub).research().mask & 2) != 0;"
+    turn_on_action:
+      - lambda: "id(radar_hub).set_research_bit(2, true);"
+    turn_off_action:
+      - lambda: "id(radar_hub).set_research_bit(2, false);"
+  - platform: template
+    name: "Lab C Time Fit Enabled"
+    id: research_toggle_c
+    entity_category: config
+    restore_mode: DISABLED
+    lambda: "return (id(radar_hub).research().mask & 4) != 0;"
+    turn_on_action:
+      - lambda: "id(radar_hub).set_research_bit(4, true);"
+    turn_off_action:
+      - lambda: "id(radar_hub).set_research_bit(4, false);"
+  - platform: template
+    name: "Lab D Hann Fit Enabled"
+    id: research_toggle_d
+    entity_category: config
+    restore_mode: DISABLED
+    lambda: "return (id(radar_hub).research().mask & 8) != 0;"
+    turn_on_action:
+      - lambda: "id(radar_hub).set_research_bit(8, true);"
+    turn_off_action:
+      - lambda: "id(radar_hub).set_research_bit(8, false);"
+  - platform: template
+    name: "Lab E Split Fit Enabled"
+    id: research_toggle_e
+    entity_category: config
+    restore_mode: DISABLED
+    lambda: "return (id(radar_hub).research().mask & 16) != 0;"
+    turn_on_action:
+      - lambda: "id(radar_hub).set_research_bit(16, true);"
+    turn_off_action:
+      - lambda: "id(radar_hub).set_research_bit(16, false);"

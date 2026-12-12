@@ -13,7 +13,9 @@
 #include "esphome/components/text_sensor/text_sensor.h"
 #endif
 
+#include <string>
 #include "mr60bha2_dsp.h"
+#include "research.h"
 
 namespace esphome {
 namespace checkbaby_mr60bha2 {
@@ -58,8 +60,17 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
     this->status_clear_warning();
     if (this->calibration().*field != value) {
       this->processor_.reconfigure(candidate);
+      this->clear_research_();
     }
   }
+
+  // Volatile shadow settings. They have no write path to the live processor.
+  using ResearchConfig = checkbaby_mr60bha2_dsp::ResearchConfig;
+  const ResearchConfig &research() const { return this->research_config_; }
+  const char *research_mode() const { return this->mode_; }
+  void set_research_mode(const std::string &name);
+  void set_research_bit(uint8_t bit, bool enabled);
+  void update_research(float ResearchConfig::*field, float value);
 
 #ifdef USE_BINARY_SENSOR
   SUB_BINARY_SENSOR(in_bed)
@@ -81,6 +92,20 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   SUB_SENSOR(max_loop_gap_ms)
   SUB_SENSOR(uart_discard_events)
   SUB_SENSOR(heartbeat)
+  SUB_SENSOR(research_a)
+  SUB_SENSOR(research_b)
+  SUB_SENSOR(research_c)
+  SUB_SENSOR(research_d)
+  SUB_SENSOR(research_e)
+  SUB_SENSOR(research_fit_c)
+  SUB_SENSOR(research_fit_d)
+  SUB_SENSOR(research_fit_e)
+  SUB_SENSOR(research_id)
+  SUB_SENSOR(research_samples)
+  SUB_SENSOR(research_span)
+  SUB_SENSOR(research_max_slice_us)
+  SUB_SENSOR(research_cost_us)
+  SUB_SENSOR(research_drops)
 #endif
 #ifdef USE_TEXT_SENSOR
   SUB_TEXT_SENSOR(vital_status)
@@ -88,9 +113,21 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   SUB_TEXT_SENSOR(source)
   SUB_TEXT_SENSOR(position_source)
   SUB_TEXT_SENSOR(quality)
+  SUB_TEXT_SENSOR(research_record)
 #endif
 
  protected:
+  void clear_research_();
+  void advance_research_(double now_s);
+  void publish_research_(bool ready);
+  ResearchConfig research_config_{};
+  checkbaby_mr60bha2_dsp::ResearchSweep sweep_;
+  const char *mode_{"Off"};
+  bool recorded_{false};
+  bool record_initialized_{false};
+  uint32_t research_max_slice_us_{0};
+  uint32_t research_cost_us_{0};
+  uint32_t research_drops_{0};
   checkbaby_mr60bha2_dsp::Mr60bha2Processor processor_;
   checkbaby_mr60bha2_dsp::MonotonicMillis clock_;
   uint32_t publish_interval_ms_{2000};

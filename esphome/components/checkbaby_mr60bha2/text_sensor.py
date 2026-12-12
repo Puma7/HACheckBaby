@@ -11,7 +11,7 @@ DEPENDENCIES = ["checkbaby_mr60bha2"]
 
 CONF_VITAL_STATUS = "vital_status"
 CONF_FIRMWARE_VERSION = "firmware_version"
-DIAGNOSTICS = ("source", "position_source", "quality")
+DIAGNOSTICS = ("source", "position_source", "quality", "research_record")
 
 CONFIG_SCHEMA = cv.Schema(
     {

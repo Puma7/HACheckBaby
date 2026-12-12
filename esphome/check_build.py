@@ -27,14 +27,44 @@ def check_templates() -> None:
     for control in config["select"] + config["number"]:
         if {"initial_value", "initial_option", "restore_value", "on_value", "optimistic"} & control.keys():
             raise ValueError(f"{control['name']} must use the active calibration")
-        if "lambda" not in control or "update_setting" not in control["set_action"][0]["lambda"]:
+        action = control["set_action"][0]["lambda"]
+        if control.get("id") == "research_mode":
+            if "research_mode()" not in control["lambda"] or "set_research_mode" not in action:
+                raise ValueError("Lab mode must read and write the effective mode")
+            if control["options"] != ["Off", "A", "B", "C", "D", "E", "All", "Custom"]:
+                raise ValueError("Mismatched lab choices")
+            continue
+        if control.get("id", "").startswith("research_"):
+            field = control["id"].removeprefix("research_")
+            if f"research().{field};" not in control["lambda"] or (
+                f"update_research(&checkbaby_mr60bha2_dsp::ResearchConfig::{field}, x)" not in action
+            ):
+                raise ValueError(f"{control['name']} bypasses lab validation")
+            continue
+        if "lambda" not in control or "update_setting" not in action:
             raise ValueError(f"{control['name']} bypasses calibration validation")
     for control in config["number"]:
+        if control.get("id", "").startswith("research_"):
+            continue
         field = control["lambda"].split("calibration().")[1].removesuffix(";")
         action = control["set_action"][0]["lambda"]
         if f"::Config::{field}, x)" not in action or "bed_distance" in action:
             raise ValueError(f"{control['name']} writes the wrong setting")
-    for key in ("quality", "source", "position_source"):
+    lab_ids = {c.get("id") for c in config["select"] + config["number"]}
+    if not {"research_mode", "research_window_s", "research_radius_hz", "research_min_fit"} <= lab_ids:
+        raise ValueError("Missing lab controls")
+    switches = {c["id"]: c for c in config["switch"]}
+    for i, method in enumerate("abcde"):
+        bit = 1 << i
+        toggle = switches[f"research_toggle_{method}"]
+        if toggle.get("restore_mode") != "DISABLED" or f"research().mask & {bit})" not in toggle["lambda"]:
+            raise ValueError(f"Bad lab readback for {method}")
+        for state, flag in (("on", "true"), ("off", "false")):
+            if f"set_research_bit({bit}, {flag})" not in toggle[f"turn_{state}_action"][0]["lambda"]:
+                raise ValueError(f"Bad lab toggle for {method}")
+        if config["sensor"][0][f"research_{method}"].get("force_update") != "true":
+            raise ValueError(f"Missing paired reports for {method}")
+    for key in ("quality", "source", "position_source", "research_record"):
         if key not in config["text_sensor"][0]:
             raise ValueError(f"Missing diagnostic {key}")
 
