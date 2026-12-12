@@ -2,6 +2,8 @@
 
 [Deutsch](README.de.md)
 
+The [next research series](campaign/README.md) includes actual DSP replay, interference, control parameters, stops, controller timing and alternatives to frequency-domain estimates. All data are synthetic.
+
 This experiment asks which method estimates the **current frequency of a simulated oscillation** when samples arrive unevenly, the source changes or a second tone is present. It supplies no measurements to Home Assistant, a device or an alert rule. The model contains one phase channel, no distance information and no heart-rate reference. It cannot establish the cause of motion or validate a breathing-movement hint.
 
 ## Reproduce from the repository root

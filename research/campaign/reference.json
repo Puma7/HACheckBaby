@@ -1,0 +1,64 @@
+{
+  "python": "3.12.6",
+  "numpy": "2.2.0",
+  "compiler": "clang version 21.1.6",
+  "system": "Windows",
+  "quick": false,
+  "runs": {
+    "physics/run": {
+      "sha256": "ad443362f824d7824c143cbbaacdb3d9f1a585eb1dc5c9214dce33c5d3e8baba",
+      "rows": 188,
+      "reference_sha256": "ad443362f824d7824c143cbbaacdb3d9f1a585eb1dc5c9214dce33c5d3e8baba",
+      "different_rows": 0
+    },
+    "harmonics/run": {
+      "sha256": "5a92b459c03445af1cf432c16c1a5a78024c7b1786af778b50d013fb9e9f9ffb",
+      "rows": 480,
+      "reference_sha256": "5a92b459c03445af1cf432c16c1a5a78024c7b1786af778b50d013fb9e9f9ffb",
+      "different_rows": 0
+    },
+    "transitions/run": {
+      "sha256": "0f85fed13b0c51a0f12d63594d88289770d87c596c23cd15955762bce7d8272a",
+      "rows": 22,
+      "reference_sha256": "0f85fed13b0c51a0f12d63594d88289770d87c596c23cd15955762bce7d8272a",
+      "different_rows": 0
+    },
+    "withdrawal/run": {
+      "sha256": "2459cb2dadd8a2e36884bf955e6665b6fff9310dbad5ed755b3b7c26e8d13820",
+      "rows": 44,
+      "reference_sha256": "2459cb2dadd8a2e36884bf955e6665b6fff9310dbad5ed755b3b7c26e8d13820",
+      "different_rows": 0
+    },
+    "timing/run": {
+      "sha256": "6aedc940758e9a1b9db99d0c8b2f5c3dfd9a393dcb419df4420e371a7302814a",
+      "rows": 312,
+      "reference_sha256": "6aedc940758e9a1b9db99d0c8b2f5c3dfd9a393dcb419df4420e371a7302814a",
+      "different_rows": 0
+    },
+    "parameters/run": {
+      "sha256": "1d2e0623c280e55288a1d97730af3282b5dffa2c6a17b403938a600a01c175d5",
+      "rows": 414,
+      "reference_sha256": "1d2e0623c280e55288a1d97730af3282b5dffa2c6a17b403938a600a01c175d5",
+      "different_rows": 0
+    },
+    "endpoint/run": {
+      "sha256": "986d7552a66fdad7092cc858599c88eb4cc3a0e5da8884e7f3ebaf879d4068ff",
+      "rows": 243,
+      "reference_sha256": "986d7552a66fdad7092cc858599c88eb4cc3a0e5da8884e7f3ebaf879d4068ff",
+      "different_rows": 0
+    },
+    "local_cycles/run": {
+      "sha256": "3568043b6623970077d29b5ffe229cbdb37e71325650286a25e767fd21a175b1",
+      "rows": 240,
+      "reference_sha256": "3568043b6623970077d29b5ffe229cbdb37e71325650286a25e767fd21a175b1",
+      "different_rows": 0
+    },
+    "local_cycles/offset": {
+      "sha256": "3c24b4ca378e205e7c35838cc160e8d2e9ee14318ecef64efa23b3a4131d47d9",
+      "rows": 225,
+      "reference_sha256": "3c24b4ca378e205e7c35838cc160e8d2e9ee14318ecef64efa23b3a4131d47d9",
+      "different_rows": 0
+    }
+  }
+}
+
