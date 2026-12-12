@@ -355,8 +355,10 @@ async def crying_chain(run: Run) -> None:
 
     await run.tap("seen")
     await run.until("tapping Seen switches the local alarm off", lambda: not run.siren(), 6)
-    cleared = [p for p in run.world.pushes if p["message"] == "clear_notification"]
-    run.check("the notification is cleared from the phones", len(cleared) >= 2, len(cleared))
+    await run.until("the notification is cleared from both phones",
+                    lambda: {PARENT_A, PARENT_B} <= {
+                        p["phone"] for p in run.world.pushes if p["message"] == "clear_notification"
+                    }, 6)
     count = len(run.pushes())
     await run.stays("no more notifications after Seen", lambda: len(run.pushes()) == count, 35)
     run.check("the alert stays visible while the child still cries", run.state("sensor", "alert_level") == "critical")
@@ -442,22 +444,40 @@ async def breathing_hint_with_radar(run: Run) -> None:
     await run.switch("breathing_alert", True)
     await run.world_set(breath_rate=40.0, heart_rate=128.0)
     await run.until("radar breathing shows up", lambda: run.state("binary_sensor", "breathing_movement") == "on", 8)
-    await asyncio.sleep(13)
+    sample_ids = ("sensor.lab_breath_rate", "sensor.lab_heart_rate")
+    initial = [run.hass.states.get(entity_id).last_reported for entity_id in sample_ids]
+    await run.stays("steady live radar readings remain usable past the freshness deadline",
+                    lambda: run.state("binary_sensor", "breathing_movement") == "on"
+                    and "vital_sensor" not in run.coordinator.monitor.problems, 18)
+    run.check("the simulator reports new samples even at identical rates",
+              all((run.hass.states.get(entity_id).last_reported - first).total_seconds() >= 15
+                  for entity_id, first in zip(sample_ids, initial, strict=True)))
 
     # The child is lifted out: movement, then nothing.
     run.sim.motion(True)
     await asyncio.sleep(3)
     await run.world_set(breath_rate=0.0)
     run.sim.motion(False)
-    await run.stays("an empty bed after lifting the child out raises nothing", lambda: run.state("sensor", "alert_level") == "none", 32)
+    await run.stays("zero after gross movement cannot qualify without fresh periodic motion",
+                    lambda: run.state("sensor", "alert_level") == "none"
+                    and "vital_sensor" not in run.coordinator.monitor.problems, 32)
 
     # Back in bed, breathing, then the radar sees no breathing movement any more.
     await run.world_set(breath_rate=38.0)
+    await run.until("fresh breathing is observed again before a quiet interval",
+                    lambda: run.state("binary_sensor", "breathing_movement") == "on", 8)
     await asyncio.sleep(14)
     await run.world_set(breath_rate=0.0)
-    await run.until("no breathing movement becomes a critical alert", lambda: run.state("sensor", "alert_reason") == "no_breathing", 35, not_before=18.0)
-    run.check("it is critical and goes to both parents",
-              run.state("sensor", "alert_level") == "critical" and any("breathing" in p["message"] for p in run.pushes(PARENT_B)))
+    await run.until("no breathing movement becomes a critical alert",
+                    lambda: run.state("sensor", "alert_reason") == "no_breathing", 35)
+    observed = run.coordinator.monitor.signals.vitals["radar"]
+    run.check("the quiet interval is supported by fresh radar samples",
+              observed.last_breathing is not None and observed.updated is not None
+              and observed.updated - observed.last_breathing >= run.coordinator.settings.no_breathing_s)
+    await run.until("it is critical and goes to both parents",
+                    lambda: run.state("sensor", "alert_level") == "critical"
+                    and all(any("breathing" in p["message"] for p in run.pushes(phone))
+                            for phone in (PARENT_A, PARENT_B)), 6)
     await run.world_set(breath_rate=41.0)
     await run.until("it ends when breathing movement is back", lambda: run.state("sensor", "alert_level") == "none", 8)
 
@@ -579,10 +599,10 @@ async def reports_and_diagnostics(run: Run) -> None:
 
     await run.quiet_down()
     # What an unplugged siren looks like to the integration.
-    run.hass.states.async_set("switch.lab_siren", "unavailable")
+    await run.world_set(siren_online=False)
     await run.until("an unreachable local alarm is listed as a problem", lambda: "local_alarm" in run.coordinator.monitor.problems, 8)
     await run.stays("but wakes nobody while the phones work", lambda: run.pushes() == [] and run.state("sensor", "state") != "unknown", 8)
-    run.hass.states.async_set("switch.lab_siren", "off")
+    await run.world_set(siren_online=True)
     await run.until("and the problem ends when it is back", lambda: "local_alarm" not in run.coordinator.monitor.problems, 8)
     await run.quiet_down()
 
