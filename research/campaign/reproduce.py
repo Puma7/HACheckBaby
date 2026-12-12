@@ -28,6 +28,12 @@ SUITES = {
     "local_cycles/offset": ("offset.csv", 3),
     "adaptive/run": ("summary.csv", 3),
     "adaptive/weak": ("weak.csv", 2),
+    "r3/run": ("summary.csv", 3),
+    "r3/slip": ("slip.csv", 2),
+    "faint/run": ("summary.csv", 2),
+    "interference/run": ("summary.csv", 2),
+    "interference/center": ("center.csv", 2),
+    "c6/run": ("parity.csv", 2),
 }
 ERROR_METRICS = {"mae", "p95", "mae_A_common", "delta_mae", "shared_mae", "shared_ref_mae"}
 # These columns are measured in cycles/min. Never relax counts or group membership.
