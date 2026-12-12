@@ -224,7 +224,7 @@ The stock component can withhold zeroes. A missing update is ambiguous. Keep fre
 
 The standalone movement blueprint requires stable presence and no interfering activity for 10 seconds before a qualifying rate of 5–120/min. Only a new report in that range can indicate rate recovery. These are technical input limits without medical significance. A data outage cannot establish missing movement. Both notification and record-only modes check for renewed identical samples every five seconds, independently of the notification interval.
 
-In the separate reading check, a zero or an unavailable reading interrupts the range hold. Once a range hint is active, it stays open across such gaps. A fresh in-range reading, an empty bed or switching monitoring off ends it. A missing-data hint can coexist with it.
+In the separate reading check, a zero, an unavailable reading or expiry of the last report interrupts the range hold. The check looks for resumed identical samples every five seconds. A new full hold starts after a gap. An active range hint stays open across gaps until a fresh in-range reading, an empty bed or switching monitoring off ends it. A missing-data hint can coexist with it. An extra reload event cannot duplicate a running check. A full restart discards the active runs and may report a continuing fault again.
 
 The stock [example](../examples/esphome-mr60bha2.yaml) sets `force_update: true` on breathing, heart rate and distance. In HA Developer Tools, render `{{ states.sensor.bed_radar_breathing_rate.last_reported }}` twice, using your entity ID. Confirm that the timestamp advances between identical repeated samples.
 

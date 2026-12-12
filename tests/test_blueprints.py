@@ -1050,6 +1050,75 @@ async def test_range_hint_survives_stalled_then_identical_reports(hass, freezer,
     assert len(clears(calls["push"])) == 2
 
 
+async def test_in_range_reload_leaves_no_pending_run(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 4)
+    assert hass.states.get("automation.radar").attributes["current"] == 0
+    await breathe(hass, freezer, 66, "75")
+    assert len(alarms(calls["push"])) == 1
+
+
+@pytest.mark.parametrize("elapsed", [10, 70])
+async def test_reload_does_not_duplicate_pending_or_open_hint(hass, freezer, calls, elapsed):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, elapsed, "75")
+    hass.bus.async_fire("automation_reloaded")
+    await breathe(hass, freezer, 70, "75")
+    await breathe(hass, freezer, 10, "30")
+    assert len(alarms(calls["push"])) == len(clears(calls["push"])) == 1
+
+
+async def test_reload_can_track_both_missing_and_range(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "unavailable")
+    await use(hass, "radar_reading_check.yaml", READING)
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 130)
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 66, "75")
+    assert len(alarms(calls["push"])) == 2
+    await breathe(hass, freezer, 10, "30")
+    assert len(clears(calls["push"])) == 2
+
+
+def range_hints(calls):
+    return [c for c in alarms(calls["push"]) if "außerhalb" in c.data["title"]]
+
+
+async def test_range_hold_detects_expiry_between_minute_ticks(hass, freezer, calls):
+    # The report expires four seconds after a minute tick. The next
+    # identical value arrives six seconds later without a state change.
+    freezer.tick((4 - dt_util.utcnow().second) % 60)
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", {**READING, "missing_time": 60, "range_time": 120})
+    hass.states.async_set(RATE, "75")
+    await advance(hass, freezer, 66)
+    await breathe(hass, freezer, 62, "75")
+    assert not range_hints(calls)
+    await breathe(hass, freezer, 66, "75")
+    assert len(range_hints(calls)) == 1
+
+
+async def test_identical_recovery_starts_range_hold_before_next_minute(hass, freezer, calls):
+    freezer.tick((55 - dt_util.utcnow().second) % 60)
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "75")
+    await advance(hass, freezer, 70)
+    await use(hass, "radar_reading_check.yaml", {**READING, "missing_time": 60, "range_time": 30})
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 2)
+    await breathe(hass, freezer, 26, "75")
+    assert not range_hints(calls)
+    await breathe(hass, freezer, 12, "75")
+    assert len(range_hints(calls)) == 1
+
+
 async def test_bed_entry_does_not_bypass_range_hold(hass, freezer, calls):
     hass.states.async_set(PRESENCE, "off")
     hass.states.async_set(RATE, "30")

@@ -441,18 +441,28 @@ actions:
             {{ 'würde Alarm auslösen (nur aufzeichnen): ' if language == 'de'
                else 'would raise an alarm (record only): ' }}{{ message }}
       # Identical samples can advance last_reported without a state change.
-      # Re-evaluate in record-only mode as well, even with no repeat pushes.
-      - repeat:
+      # Use batches of at most an hour to avoid exhausting HA's per-loop
+      # iteration limit overnight while waiting for an identical report.
+      - repeat: &await_resolution
           sequence:
-            - wait_template: &resolved >-
-                {% set s = states[rate_entity] %}
-                {{ (s is not none and is_number(s.state) and 5 <= s.state | float <= 120
-                    and s.last_reported.timestamp() > breath_ts)
-                   or is_state(presence_entity, 'off')
-                   or (signs | select('is_state', 'on') | list | count > 0)
-                   or (enable_entity != '' and is_state(enable_entity, 'off')) }}
-              timeout: "00:00:05"
-              continue_on_timeout: true
+            - repeat:
+                sequence:
+                  - wait_template: &resolved >-
+                      {% set s = states[rate_entity] %}
+                      {{ (s is not none and is_number(s.state) and 5 <= s.state | float <= 120
+                          and s.last_reported.timestamp() > breath_ts)
+                         or is_state(presence_entity, 'off')
+                         or (signs | select('is_state', 'on') | list | count > 0)
+                         or (enable_entity != '' and is_state(enable_entity, 'off')) }}
+                    timeout: "00:00:05"
+                    continue_on_timeout: true
+                until:
+                  - condition: or
+                    conditions:
+                      - condition: template
+                        value_template: *resolved
+                      - condition: template
+                        value_template: "{{ repeat.index >= 720 }}"
           until:
             - condition: template
               value_template: *resolved
@@ -479,7 +489,7 @@ actions:
       sequence:
         # Notifications stop after the cap, the wait for the end does not.
         - repeat:
-            for_each: "{{ targets if repeat.index <= max_repeats else [] }}"
+            for_each: "{{ targets }}"
             sequence:
               - event: checkbaby_radar_notify
                 event_data:
@@ -508,8 +518,13 @@ actions:
                   - condition: template
                     value_template: "{{ now().timestamp() >= next_repeat }}"
       until:
-        - condition: template
-          value_template: *resolved
+        - condition: or
+          conditions:
+            - condition: template
+              value_template: *resolved
+            - condition: template
+              value_template: "{{ repeat.index >= max_repeats }}"
+  - repeat: *await_resolution
   # The alarm ended: take it off the phones and say why.
   - variables:
       ended: >-
