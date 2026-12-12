@@ -270,6 +270,23 @@ class Notifier:
         state = self._hass.states.get(entity)
         return state is not None and state.state == ("on" if on else "off")
 
+    def pending_outputs(self) -> list[str]:
+        """Persist individual demands and pending stops, including partial success."""
+        key = self._coordinator.config_entry.entry_id
+        return [
+            entity for entity in as_list(self._options.get(CONF_LOCAL_ALARM))
+            if (channel := self._bus.channels.get(entity)) is not None
+            and channel.managed and (not channel.owners or key in channel.owners)
+        ]
+
+    def restore_outputs(self, saved: dict[str, Any]) -> None:
+        """Recover responsibility for reconciliation, never assume a device is on."""
+        configured = as_list(self._options.get(CONF_LOCAL_ALARM))
+        managed = saved.get("pending_outputs", configured if saved.get("local_alarm_on") is True else [])
+        for entity in configured:
+            if isinstance(managed, list) and entity in managed:
+                self._bus.channels.setdefault(entity, _Channel()).managed = True
+
     def local_change(self, wanted: bool) -> Coroutine[Any, Any, None] | None:
         """Register demand synchronously even while a previous command is in flight."""
         self._wanted = wanted
@@ -286,7 +303,7 @@ class Notifier:
             if before != on:
                 channel.retry_at = 0.0
                 channel.delay = 1.0
-            channel.managed |= on or self.local_on
+            channel.managed |= on
             if not channel.managed:
                 continue
             if self._confirmed(entity, on) and not channel.lock.locked():
@@ -327,6 +344,7 @@ class Notifier:
             except Exception:  # noqa: BLE001 - other devices still need to run
                 _LOGGER.exception("Switching local alarm %s failed", entity)
             channel.failed = not self._confirmed(entity, on)
+            channel.managed = on or bool(channel.owners) or not self._confirmed(entity, False)
             if channel.failed and on == bool(channel.owners):
                 channel.retry_at = time.monotonic() + channel.delay
                 channel.delay = min(30.0, channel.delay * 2)

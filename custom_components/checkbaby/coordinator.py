@@ -219,7 +219,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.settings = Settings.from_dict(stored.get("settings"))
             self.monitor = Monitor(self.settings, now)
             self.monitor.restore(stored)
-            self.notifier.local_on = bool(stored.get("local_alarm_on", False))
+            self.notifier.restore_outputs(stored)
         if self.settings.active_place is None:
             self.settings.active_place = next(iter(self.places), None)
 
@@ -254,7 +254,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._save_scheduled = False
         now = self._now()
         self._last_saved = now
-        return {**self.monitor.to_dict(), "last_alive": now, "local_alarm_on": self.notifier.local_on}
+        return {
+            **self.monitor.to_dict(), "last_alive": now, "local_alarm_on": self.notifier.local_on,
+            "pending_outputs": self.notifier.pending_outputs(),
+        }
 
     def _schedule_save(self) -> None:
         """Save soon. A pending save is left alone: rescheduling it on every tick would postpone it forever."""
@@ -593,6 +596,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if cached is None or cached[0] != stamp:
             age = (dt_util.utcnow() - stamp).total_seconds()
             if not -0.5 <= age <= limit:
+                # Waiting for the wall clock to catch up must never turn a
+                # rejected report into evidence without a new observation.
+                self._sample_times[entity_id] = (stamp, -math.inf)
                 return None
             cached = (stamp, now - max(age, 0.0))
             self._sample_times[entity_id] = cached

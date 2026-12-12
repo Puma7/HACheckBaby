@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -87,6 +88,50 @@ async def test_two_children_reconcile_the_same_alarm_and_heartbeat():
     assert states[SIREN].state == "on"
     await b.local_change(False)
     assert not b.local_on and states[SIREN].state == "off"
+
+
+async def test_partial_siren_group_restart_and_failed_stop():
+    second = "siren.second"
+    states = {name: SimpleNamespace(state="off") for name in (SIREN, second)}
+    hass = SimpleNamespace(data={}, states=states, services=SimpleNamespace(async_call=AsyncMock()))
+
+    async def perform(domain, service, payload, **kwargs):
+        entity = payload["entity_id"][0]
+        if entity == second or service == "turn_off":
+            raise TimeoutError
+        states[entity].state = "on"
+
+    def restart():
+        hass.data = {}
+        notifier = owner(hass, "one")
+        notifier._coordinator.config_entry.options[CONF_LOCAL_ALARM] = [SIREN, second]
+        return notifier
+
+    first = restart()
+    hass.services.async_call.side_effect = perform
+    await first.local_change(True)
+    assert first.local_alarm_unavailable() == [second] and not first.local_on
+    assert states[SIREN].state == "on"
+    data = {"pending_outputs": first.pending_outputs(), "local_alarm_on": first.local_on}
+    restored = restart()
+    restored.restore_outputs(data)
+    assert not restored.local_on
+    await restored.local_change(False)
+    assert restored.pending_outputs() == [SIREN]
+    restored_again = restart()
+    restored_again.restore_outputs({"pending_outputs": restored.pending_outputs()})
+    states[second].state = "on"  # unrelated switch after a confirmed stop
+
+    async def stop(domain, service, payload, **kwargs):
+        assert payload["entity_id"] == [SIREN] and service == "turn_off"
+        states[SIREN].state = "off"
+
+    hass.services.async_call.side_effect = stop
+    await restored_again.local_change(False)
+    assert states[second].state == "on" and restored_again.pending_outputs() == []
+    legacy = restart()
+    legacy.restore_outputs({"local_alarm_on": True})
+    assert legacy.pending_outputs() == [SIREN, second]
 
 
 async def test_cancel_while_switching_and_recheck_after_lock():
@@ -235,7 +280,7 @@ async def test_privacy_invalidates_inflight_assessment(hass, outcome, pushes):
     assert "image" not in payload and "entity_id" not in payload
 
 
-async def test_clock_corrections_and_config_limits(hass, pushes):
+async def test_clock_corrections_and_config_limits(hass, pushes, freezer):
     entry = make_entry(place=PLACE)
     await setup(hass, entry)
     c = entry.runtime_data.coordinator
@@ -250,6 +295,14 @@ async def test_clock_corrections_and_config_limits(hass, pushes):
     assert c.settings.humidity_min == 35
     assert c.active_place is not None
     assert c._sample_time("sensor.missing", before, 5) is None
+    hass.states.async_set("sensor.clock_test", "32")
+    stamp = hass.states.get("sensor.clock_test").last_reported
+    with patch("custom_components.checkbaby.coordinator.dt_util.utcnow", return_value=stamp - timedelta(seconds=30)):
+        assert c._sample_time("sensor.clock_test", before, 5) is None
+    assert c._sample_time("sensor.clock_test", before, 5) is None
+    freezer.tick(1)
+    hass.states.async_set("sensor.clock_test", "33", force_update=True)
+    assert c._sample_time("sensor.clock_test", c._now(), 5) is not None
 
 
 async def test_existing_duplicate_place_names_are_distinguishable(hass, pushes):
