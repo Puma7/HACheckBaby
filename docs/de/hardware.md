@@ -2,7 +2,7 @@
 
 [English version](../en/hardware.md) · [Zurück zur Übersicht](README.md)
 
-Diese Seite sammelt, was die Recherche des Projekts ergeben hat. **Keines der hier genannten Geräte wurde bisher mit CheckBaby getestet.** Die Angaben zu Kameras stammen von Herstellerseiten, aus der Frigate-Dokumentation und aus Forenberichten. Nimm die Tabellen als Ausgangspunkt für deine eigene Prüfung, nicht als Liste geprüfter Hardware; eine geprüfte Liste folgt, sobald es sie gibt.
+Die Kameraangaben stammen von Herstellerseiten, aus der Frigate-Dokumentation und aus Forenberichten. Nutze die Tabellen zur Recherche. Die [Beobachtungen mit dem Radar im Werkszustand](vital-sources.md) betreffen eine erwachsene Person. Kein Gesamtsystem wurde für die Überwachung von Säuglingen validiert.
 
 ## Was die Kamera können muss
 
@@ -64,14 +64,14 @@ Ohne lokalen Alarm hängt jeder Alarm an der Push-Nachricht, und die läuft norm
 
 Die [3D-Modelle](../../hardware/3d-prints/README.de.md) sind nur für den Prüfstand. Verwende keine der Klemmen, Clips oder Halter am oder über dem Bett.
 
-- Halte jedes Kabel, jedes Netzteil und jedes Gerät **mindestens einen Meter vom Bett entfernt und außer Reichweite des Kindes**. Denk daran, dass die Reichweite wächst: Ein Kind, das heute nicht stehen kann, steht in ein paar Monaten.
+- Prüfe die Reichweite des Kindes erneut, wenn es wächst oder du Möbel umstellst.
 - Führe Kabel in einem Kabelkanal an der Wand entlang, nicht lose und nicht am Bett entlang.
 - Befestige nichts am Bett selbst, und lege nichts ins Bett. Das gilt auch für Sensoren.
 - Montiere die Kamera so, dass sie nicht ins Bett fallen kann: an Wand oder Decke geschraubt, nicht auf einer Regalkante über dem Bett.
 
 Für das Bild:
 
-- Montiere die Kamera **möglichst senkrecht über dem Bett**. Ein flacher Winkel schwächt die KI-Bewertung und die Vital-Engine.
+- Wähle eine sichere Position mit freiem Blick auf die Matratze. Halte den oben genannten Abstand auch dann ein, wenn ein anderer Winkel ein besseres Bild liefern würde.
 - Prüfe das Nachtbild bei dunklem Raum. Überstrahlt das Infrarotlicht die Matratze, vergrößere den Abstand oder ändere den Winkel.
 - Hängt die Kamera in den ersten Monaten in deinem eigenen Schlafzimmer, denk an den Privatmodus und daran, was Frigate aufzeichnet; siehe [Sicherheit und Datenschutz](safety-and-privacy.md).
 

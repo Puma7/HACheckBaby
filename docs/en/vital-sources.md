@@ -14,7 +14,7 @@ A sleep place can have one of each. Both can be used together.
 
 ### A radar sensor (vital status or breathing rate entity)
 
-In the sleep place you can configure a **Vital status sensor (radar)** (recommended with CheckBaby's custom ESPHome firmware, see below) and/or a **Breathing rate sensor (radar)**. This also supports **radar-only** monitoring without a camera or microphone (in that case `vital_sensor` is watched as a core source).
+The sleep place accepts a **Vital status sensor (radar)** from the experimental ESPHome firmware, a **Breathing rate sensor (radar)**, or both. In **radar-only** mode `vital_sensor` is a core source. A radar without a microphone cannot detect crying. Keep a separate audio monitor.
 
 The radar status takes priority over a numeric rate. Connect its matching heartbeat. A changed counter renews a steady status for up to 8 seconds. Without it, the status must itself be freshly reported within 15 seconds. Periodic movement, gross motion, no motion, an empty zone and an unusable signal have separate states. Gross motion leaves the breathing hint unknown. The custom status `raw_low` requires both the low-rate opt-in and current occupancy confirmation to count as no movement. Contradictions with a configured occupancy source invalidate the observation and persistent conflicts raise `radar_disagreement`.
 
@@ -170,7 +170,7 @@ These steps come from [Seeed's guide](https://wiki.seeedstudio.com/ha_with_mr60b
 From the same guide, for radar firmware 1.6.12 and later; none of it has been measured here:
 
 - Breathing and heart rate apply to **one person lying still at 0.5 to 1.5 m**, with the device mounted firmly and free of vibration.
-- **No target in that range: breathing and heart rate are reported as 0.** For CheckBaby that means "nobody in range", not "no breathing movement"; see the next section.
+- With no target in range, the module may report zero rates. This can indicate loss of tracking. The software rule for zero depends on occupancy confirmation, as described below.
 - A frozen value can look plausible. Check updates, source quality and communications separately.
 - A fan, an air conditioner or a moving curtain can produce a heart rate other than zero with no person present; according to Seeed the breathing rate stays 0.
 - Seeed calls the number of targets experimental.
@@ -181,7 +181,7 @@ From the same guide, for radar firmware 1.6.12 and later; none of it has been me
 According to the [source code of the ESPHome component](https://api-docs.esphome.io/seeed__mr60bha2_8cpp_source) (ESPHome 2024.12.2 and 2026.2):
 
 - Some stock builds suppress zero values. HA can retain the previous state. CheckBaby limits the age of an unrefreshed rate to 15 seconds.
-- **A 0 only comes when the module sees nobody.** The component then sets breathing rate, heart rate and distance to 0 and "Person Information" to off. CheckBaby therefore takes a 0 as "no breathing movement" only if another bed sensor says "in bed" at the same moment; otherwise the source counts as unusable. Without this rule an empty room after lifting the child out would have looked like a pause in breathing.
+- When the stock component reports no target, it can set the breathing rate, heart rate and distance to 0 and turn off "Person Information". For rate-only input, CheckBaby can interpret a fresh zero as absent movement when occupancy is confirmed. Occupancy cannot distinguish lost tracking from absent movement, especially when both readings come from the same device.
 - The kit uses Seeed's own copy of the component ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)), which has the same 0-suppression and deduplication. CheckBaby's custom component [`checkbaby_mr60bha2`](../../esphome/README.md) replaces it with raw-phase DSP and an explicit `vital_status` sensor.
 
 A low rate can represent lost tracking. The optional switch for rates below 5 is off by default. A positive value under 5 only counts like zero if the switch is on and occupancy is confirmed. Leave live alerts off.
@@ -194,7 +194,7 @@ Room presence covers a large area. A range measurement gives distance only. For 
 - If it stays outside for 60 seconds without a break, or the module reports 0 (nobody in range), the bed counts as empty. The long time is on purpose: a bed wrongly taken as empty pauses the alerts about the child.
 - If the module reports no distance for two minutes, the bed is **unknown, never empty**. A silent radar says nothing about the bed.
 - If a presence sensor for the bed is set as well, both must say "in bed"; if they disagree (one says "in bed", the other says "empty"), the bed safely stays **unknown** instead of "empty".
-- While the bed counts as empty, a silent radar is not a problem. Breathing movement stays "unknown" during that time.
+- For a rate-only input, a confirmed empty bed can suppress the missing-rate warning. Breathing movement stays unknown. Test outage reporting separately with the bed empty, occupied and unknown.
 
 Test the distance window on a fixture with known inside and outside targets, including two targets at equal range. Record ambiguous cases. A distance alone cannot identify the target.
 

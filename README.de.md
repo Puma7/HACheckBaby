@@ -124,7 +124,7 @@ Lies diesen Abschnitt vor der Installation. CheckBaby befindet sich in aktiver E
 |---|---|---|
 | **Home Assistant** | Kerntests, Integrationstests und simulierte Laborabläufe | Push-Zustellung, Frigate-Topics und eingerichtete KI-Anbieter in der eigenen Umgebung prüfen. [Checkliste](docs/development/phase-0-checkliste.md) |
 | **MR60BHA2** | Synthetische UART-Tests und C++/Rust-Vergleich | Keine Validierung an Säuglingen. Reale Messgenauigkeit, Zielzuordnung und Alarmverzögerung offen. |
-| **3D-Druck** | Nennmaße und Netzprüfung für Einzelteile | Nur Prüfstand. Mechanik, Kabelhalt und Belastbarkeit ungeprüft. |
+| **3D-Druck** | Tests der Nennmaße und Skript zur Netzprüfung | Nur Prüfstand. Mechanik, Kabelhalt und Belastbarkeit ungeprüft. |
 | **Kamera-Vital-Engine** (`engine/`) | Vollständige `pytest`- & strikte `mypy`-Suite + Echtprozess-Laborlauf gegen synthetische Testmuster | Bisher nur mit künstlichen Mustern getestet; nie an echter Kamera oder echtem Kind gelaufen |
 
 ---
@@ -147,7 +147,7 @@ Lies diesen Abschnitt vor der Installation. CheckBaby befindet sich in aktiver E
    - **Manuell in HACS:** HACS → Integrationen → `⋮` → **Benutzerdefinierte Repositories** → `https://github.com/Puma7/HACheckBaby` (Typ: **Integration**) hinzufügen → **Herunterladen** → Home Assistant neu starten.
    - **HA 2026.11+ Marketplace:** **Einstellungen → Marketplace → Über Link hinzufügen** → `https://github.com/Puma7/HACheckBaby` einfügen.
 2. **CheckBaby einrichten:** **Einstellungen → Geräte & Dienste → Integration hinzufügen → CheckBaby** und die 5 kurzen Seiten ausfüllen (Kind, Schlafplatz, Benachrichtigungsziele, optionale KI-Bewertung, Zweckbestimmung).
-3. **Vor der ersten Nacht testen:** Handy stumm / auf „Nicht stören“ schalten, auf der Geräteseite **Testalarm** drücken, prüfen ob er ertönt und den Zustellbericht in den Benachrichtigungen von Home Assistant lesen. **Überwachung** einschalten, wenn das Kind schläft.
+3. **Alarmzustellung testen.** Schalte das Handy stumm und aktiviere „Nicht stören“. Drücke auf der Geräteseite **Testalarm**, prüfe den Ton und lies den Zustellbericht in Home Assistant. Das prüft nur die Benachrichtigung. Lass den Atembewegungs-Alarm ausgeschaltet.
 
 Alle Einzelschritte samt erstem Funktionstest stehen unter [**Installation**](docs/de/installation.md).
 

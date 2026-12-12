@@ -61,7 +61,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Monitoring | `switch.baby_monitoring` | off | Arms the monitor. While off, only smoke/CO and the test alert notify. |
 | Privacy mode | `switch.baby_privacy_mode` | off | Pauses detection and notifications, see [How it works](how-it-works.md#privacy-mode). |
 | AI assessment | `switch.baby_ai_assessment` | on | A pause button: switch it off to stop the automatic AI assessments. Being on does nothing by itself; the assessment runs once an AI task is chosen and the consent is given, in the setup or under Configure → AI assessment. |
-| Breathing-movement alert | `switch.baby_breathing_movement_alert` | off | Off: "no breathing movement" is only recorded (shadow mode). On: it raises a critical alert. Read [Vital sources](vital-sources.md) before you turn it on. |
+| Breathing-movement alert | `switch.baby_breathing_movement_alert` | off | Shadow mode only records the rule. Enabling this switch can raise a critical alert. **Leave it off.** See [Vital sources](vital-sources.md). |
 | Radar rate below 5 means no breathing | `switch.baby_radar_rate_below_5_means_no_breathing` | off | On: a radar rate above 0 and below 5 (the MR60BHA2's 1.0) counts as "no breathing movement" while a bed sensor says "in bed". Off: it is no reading. See [Vital sources](vital-sources.md). |
 | Audio relay | `switch.baby_audio_relay` | off | Plays the room's audio stream on the speaker while there is noise. |
 | Note: awake but calm | `switch.baby_note_awake_but_calm` | off | Sends a quiet note to the phone on duty when the child woke from sleep and stayed calm (no crying) for a minute. Not an alert. |

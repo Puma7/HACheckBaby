@@ -10,6 +10,17 @@ ESPHome on the XIAO ESP32-C6 processes the MR60BHA2 UART stream. Flashing the XI
 
 Checks include phase timing, spectral ambiguity and position conflicts. Uncertain attribution or poor signal quality can produce `unusable`. The `periodic` status denotes periodic movement. The `no_motion` status has no diagnostic meaning. See the [source guide](../docs/en/vital-sources.md) for raw values and outages.
 
+## Scan bands and observed limits
+
+The profile names identify signal-processing settings for bench tests. A frequency inside a scan band can still be rejected. In a software sweep, a clean 0.6 rad motion tone was combined with a 0.08 rad tone at 120/min. The table describes only the motion estimate.
+
+| Profile | Nominal motion band | Synthetic input at 10 Hz | Synthetic input at 25 Hz |
+|---|---|---|---|
+| `Infant` | 20–90/min | 20–84 detected, 85–90 withheld as ambiguous | 20–84 detected, 85–90 withheld as ambiguous |
+| `Adult (Desk Test)` | 9–36/min | 9–12 withheld, too few cycles | 9–15 withheld, too few cycles |
+
+These observations depend on sampling, window length and input signal. The second tone does not validate heart-rate estimation. This simulation establishes neither the accuracy of the real sensor nor its suitability for use on babies. Keep breathing-movement alerts off.
+
 ## Flashing onto the MR60BHA2 Kit (XIAO ESP32-C6)
 
 1. In Home Assistant's **ESPHome Builder** (or local ESPHome CLI):
@@ -30,7 +41,9 @@ Use a secured bench. Check the ESPHome link, advancing heartbeat and fresh UART 
 
 The `bed_yaw_deg` adjustment only rotates reported 2D coordinates. Pitch, height, reflections and hidden targets can all affect attribution. Range alone gives no lateral position. A zone cannot reliably exclude signals from adjacent people. Test empty scenes, boundaries, interference and multiple targets on a bench.
 
-Set the profile, zone and delays in the `checkbaby_mr60bha2` YAML block. HA controls apply only at runtime. Restart or OTA restores the YAML values. Y limits are independent of radial range limits. Each minimum must be below its maximum.
+Multiple detected targets invalidate the estimate. A single reported target cannot rule out a second person. The `In Bed` entity on the same device cannot independently confirm whose movement the radar measured.
+
+Set the profile, zone and delays in the `checkbaby_mr60bha2` YAML block. HA controls apply only at runtime. Restart or OTA restores the YAML values. Y limits are independent of radial range limits. Each minimum must be strictly below its maximum. Check **Calibration Rejected** and read back the active settings. A rejected edit leaves the previous zone in effect.
 
 ## Pairing with CheckBaby
 

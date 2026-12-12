@@ -9,7 +9,7 @@ Fang an zwei Stellen an:
 
 Bei allem Unerwarteten hilft **Diagnose herunterladen** am CheckBaby-Eintrag. Die Datei enthält das Ereignisprotokoll mit der Ursache jeder Entscheidung.
 
-CheckBaby wurde bisher ein einziges Mal auf einem echten Home Assistant installiert. Zu einem echten Frigate, einer Push-Nachricht auf einem echten Handy, einem echten KI-Anbieter oder einem Radarsensor ist noch nichts bestätigt; eine Abweichung zu jedem davon ist deshalb gut möglich. Verhält sich etwas nicht wie hier beschrieben, sind das MQTT-Thema mit Nutzlast oder die Fehlermeldung aus dem Home-Assistant-Protokoll die wichtigsten Angaben für einen Fehlerbericht.
+CheckBaby wurde bisher ein einziges Mal auf einem echten Home Assistant installiert. Zu einem echten Frigate, einer Push-Nachricht auf einem echten Handy, einem echten KI-Anbieter oder der eigenen Radar-Firmware ist noch nichts bestätigt; eine Abweichung zu jedem davon ist deshalb gut möglich. Verhält sich etwas nicht wie hier beschrieben, sind das MQTT-Thema mit Nutzlast oder die Fehlermeldung aus dem Home-Assistant-Protokoll die wichtigsten Angaben für einen Fehlerbericht.
 
 ## Störungen der Überwachung
 

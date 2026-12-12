@@ -14,7 +14,7 @@ Ein Schlafplatz kann von jeder Art eine haben. Beide lassen sich zusammen nutzen
 
 ### Ein Radarsensor (Vitalstatus- oder Atemraten-Entität)
 
-Du kannst im Schlafplatz einen **Vitalstatus-Sensor (Radar)** (empfohlen bei CheckBabys eigener ESPHome-Firmware, siehe unten) und/oder einen **Atemraten-Sensor (Radar)** eintragen. Ein Schlafplatz funktioniert damit auch komplett im **reinen Radar-Betrieb** ohne Kamera und ohne Mikrofon (in diesem Fall wird `vital_sensor` als Kernquelle überwacht).
+Im Schlafplatz kannst du einen **Vitalstatus-Sensor (Radar)** der experimentellen ESPHome-Firmware, einen **Atemraten-Sensor (Radar)** oder beide eintragen. Im **reinen Radar-Betrieb** gilt `vital_sensor` als zentrale Quelle. Ohne Mikrofon kann ein Radar kein Weinen erkennen. Behalte ein unabhängiges Audio-Babyphone.
 
 Der Radarstatus hat Vorrang vor der Zahl. Ordne den zugehörigen Heartbeat zu. Ein veränderter Zähler bestätigt einen gleichbleibenden Status für höchstens 8 Sekunden. Ohne Zähler muss der Status selbst innerhalb von 15 Sekunden neu gemeldet werden. Periodische Bewegung, Grobbewegung, ausbleibende Bewegung, leere Zone und unbrauchbares Signal haben getrennte Zustände. Bei Grobbewegung bleibt der Atemhinweis unbekannt. Der Status `raw_low` zählt nur bei aktivierter Option für niedrige Werte und aktuell bestätigter Belegung als fehlende Bewegung. Widersprüche zu einer eingerichteten Präsenzquelle machen die Messung unbrauchbar. Bleibt der Konflikt bestehen, erscheint `radar_disagreement`.
 
@@ -170,7 +170,7 @@ Die Schritte stammen aus der [Anleitung von Seeed](https://wiki.seeedstudio.com/
 Aus derselben Anleitung, für Radar-Firmware ab 1.6.12; nichts davon ist hier gemessen:
 
 - Atem- und Herzrate gelten für **eine ruhig liegende Person in 0,5 bis 1,5 m Abstand**, bei fest montiertem Gerät ohne Erschütterung.
-- **Kein Ziel in diesem Bereich: Atem- und Herzrate werden als 0 gemeldet.** Für CheckBaby ist das „niemand in Reichweite“, nicht „keine Atembewegung“; siehe den nächsten Abschnitt.
+- Fehlt ein Ziel im Messbereich, kann das Modul Raten von null melden. Das kann auf verlorene Zielerfassung hindeuten. Wie die Software eine Null wertet, hängt von der Belegungsbestätigung ab, siehe unten.
 - Ein eingefrorener Wert kann plausibel wirken. Prüfe Aktualisierung, Signalqualität und Verbindung getrennt.
 - Ventilator, Klimaanlage oder ein wehender Vorhang können ohne Person eine Herzrate ungleich null erzeugen; die Atemrate bleibt dabei laut Seeed 0.
 - Die Zahl der Ziele nennt Seeed experimentell.
@@ -181,7 +181,7 @@ Aus derselben Anleitung, für Radar-Firmware ab 1.6.12; nichts davon ist hier ge
 Laut [Quellcode der ESPHome-Komponente](https://api-docs.esphome.io/seeed__mr60bha2_8cpp_source) (Stand ESPHome 2024.12.2 und 2026.2):
 
 - Manche Standardversionen unterdrücken Nullwerte. HA kann den alten Stand behalten. CheckBaby begrenzt das Alter einer nicht erneuerten Rate auf 15 Sekunden.
-- **Eine 0 kommt nur, wenn das Modul niemanden sieht.** Dann setzt die Komponente Atemrate, Herzrate und Abstand auf 0 und „Person Information“ auf aus. CheckBaby wertet eine 0 deshalb nur dann als „keine Atembewegung“, wenn ein anderer Bett-Sensor im selben Moment „im Bett“ sagt; sonst gilt die Quelle als unbrauchbar. Ohne diese Regel hätte ein leerer Raum nach dem Herausheben des Kindes wie ein Atemaussetzer ausgesehen.
+- Erkennt die Standard-Komponente kein Ziel, kann sie Atemrate, Herzrate und Abstand auf 0 setzen und „Person Information“ ausschalten. Bei reiner Ratenauswertung kann CheckBaby eine frische Null bei bestätigter Belegung als fehlende Bewegung werten. Die Belegung kann verlorene Zielerfassung und fehlende Bewegung nicht unterscheiden, besonders wenn beide Werte vom selben Gerät stammen.
 - Das Kit nutzt eine eigene Fassung der Komponente von Seeed ([MR60BHA2_ESPHome_external_components](https://github.com/limengdu/MR60BHA2_ESPHome_external_components)), die dieselbe 0-Unterdrückung und Deduplizierung enthält. CheckBabys eigene Komponente [`checkbaby_mr60bha2`](../../esphome/README.de.md) ersetzt sie durch Rohphasen-DSP und einen expliziten `vital_status`-Sensor.
 
 Ein niedriger Wert kann einen Verlust der Zielerfassung bedeuten. Die Option für Raten unter 5 ist standardmäßig aus. Ein positiver Wert unter 5 zählt nur bei aktivierter Option und bestätigter Belegung wie null. Lass Live-Alarme ausgeschaltet.
@@ -194,7 +194,7 @@ Raumpräsenz erfasst einen großen Bereich. Ein Abstandswert liefert nur die Ent
 - Liegt er 60 Sekunden lang ohne Unterbrechung außerhalb, oder meldet das Modul 0 (niemand in Reichweite), gilt das Bett als leer. Die lange Zeit ist Absicht: Ein fälschlich leeres Bett pausiert die Alarme, die das Kind betreffen.
 - Meldet das Modul zwei Minuten lang keinen Abstand, ist das Bett **unbekannt, nie leer**. Ein verstummtes Radar sagt nichts über das Bett.
 - Ist zusätzlich ein Präsenzsensor für das Bett eingetragen, müssen beide „im Bett“ sagen; widersprechen sich beide (einer sagt „im Bett“, der andere „leer“), bleibt das Bett sicherheitshalber **unbekannt** statt „leer“.
-- Solange das Bett als leer gilt, ist ein schweigendes Radar keine Störung. Die Atembewegung bleibt in dieser Zeit „unbekannt“.
+- Bei reiner Ratenauswertung kann ein bestätigt leeres Bett die Warnung vor fehlender Rate unterdrücken. Die Atembewegung bleibt unbekannt. Prüfe Ausfallmeldungen bei leerem und belegtem Bett sowie bei unbekannter Belegung getrennt.
 
 Prüfe das Abstandsfenster am Prüfstand mit bekannten Zielen innerhalb und außerhalb der Zone, auch mit zwei gleich weit entfernten Zielen. Protokolliere unklare Fälle. Der Abstand allein identifiziert das Ziel nicht.
 

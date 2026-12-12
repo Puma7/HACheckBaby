@@ -10,6 +10,17 @@ ESPHome auf dem XIAO ESP32-C6 wertet den UART-Datenstrom des MR60BHA2 aus. Das F
 
 Die Auswertung prüft unter anderem die zeitliche Verteilung der Phasendaten, spektrale Eindeutigkeit und Positionskonflikte. Bei unklarer Zuordnung oder ungeeigneter Signalqualität kann der Status `unusable` sein. `periodic` bezeichnet periodische Bewegung. `no_motion` ist kein medizinischer Befund. Das Verhalten bei Rohwerten und Ausfällen beschreibt der [Leitfaden](../docs/de/vital-sources.md).
 
+## Suchbereiche und beobachtete Grenzen
+
+Die Profilnamen bezeichnen Einstellungen der Signalverarbeitung für den Prüfstand. Auch Frequenzen innerhalb des Suchbereichs können verworfen werden. In einer Softwaresimulation wurde ein reines Bewegungssignal mit 0,6 rad Amplitude mit einem zweiten Signal von 0,08 rad bei 120/min überlagert. Die Tabelle beschreibt nur die geschätzte Bewegungsrate.
+
+| Profil | Suchbereich für Bewegung | Synthetisches Signal bei 10 Hz | Synthetisches Signal bei 25 Hz |
+|---|---|---|---|
+| `Infant` | 20–90/min | 20–84 erkannt, 85–90 wegen Mehrdeutigkeit verworfen | 20–84 erkannt, 85–90 wegen Mehrdeutigkeit verworfen |
+| `Adult (Desk Test)` | 9–36/min | 9–12 wegen zu weniger Perioden verworfen | 9–15 wegen zu weniger Perioden verworfen |
+
+Die Ergebnisse hängen von Abtastrate, Fensterlänge und Eingangssignal ab. Das zweite Signal belegt keine zuverlässige Schätzung der Herzrate. Die Simulation belegt weder die Genauigkeit des realen Sensors noch seine Eignung für Babys. Lass den Atembewegungs-Alarm ausgeschaltet.
+
 ## Auf das MR60BHA2-Kit (XIAO ESP32-C6) flashen
 
 1. Im **ESPHome Builder** in Home Assistant (oder per lokaler ESPHome-CLI):
@@ -30,7 +41,9 @@ Stelle das Gerät an einem gesicherten Prüfstand auf. Kontrolliere nach dem Sta
 
 Die Winkelkorrektur `bed_yaw_deg` dreht nur die gemeldeten 2D-Koordinaten. Neigung, Höhe, Reflexionen und verdeckte Ziele können die Zuordnung verfälschen. Bei einem reinen Abstandswert fehlt die Seiteninformation. Die Zone kann Signale benachbarter Personen nicht zuverlässig ausschließen. Prüfe leere Szene, Randpositionen, Störer und mehrere Ziele am Prüfstand.
 
-Lege Profil, Zone und Verzögerung im YAML-Block `checkbaby_mr60bha2` fest. Die Regler in HA ändern nur den laufenden Betrieb. Nach Neustart oder OTA gelten wieder die YAML-Werte. Die Y-Grenzen sind unabhängig vom radialen Abstandsfenster. Minimum und Maximum müssen in dieser Reihenfolge liegen.
+Mehrere erkannte Ziele machen die Schätzung unbrauchbar. Auch bei nur einem gemeldeten Ziel kann eine zweite Person anwesend sein. Die Entität `In Bed` desselben Geräts kann nicht unabhängig bestätigen, wessen Bewegung das Radar erfasst hat.
+
+Lege Profil, Zone und Verzögerung im YAML-Block `checkbaby_mr60bha2` fest. Die Regler in HA ändern nur den laufenden Betrieb. Nach Neustart oder OTA gelten wieder die YAML-Werte. Die Y-Grenzen sind unabhängig vom radialen Abstandsfenster. Jedes Minimum muss kleiner als das zugehörige Maximum sein. Prüfe **Calibration Rejected** und lies die wirksamen Werte ab. Bei abgewiesenen Änderungen bleibt die bisherige Zone aktiv.
 
 ## Mit CheckBaby koppeln
 

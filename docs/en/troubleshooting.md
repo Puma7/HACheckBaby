@@ -9,7 +9,7 @@ Start with two places:
 
 For anything unexpected, use **Download diagnostics** on the CheckBaby entry. The file contains the event log with the cause of every decision.
 
-CheckBaby has been installed on a real Home Assistant once so far. Nothing is confirmed yet about a real Frigate, a push on a real phone, a real AI provider or a radar sensor, so a mismatch with any of them is a real possibility. If something does not behave as described here, the MQTT topic and payload, or the error from the Home Assistant log, are the most useful things for a bug report.
+CheckBaby has been installed on a real Home Assistant once so far. Nothing is confirmed yet about a real Frigate, a push on a real phone, a real AI provider or the custom radar firmware, so a mismatch with any of them is a real possibility. If something does not behave as described here, the MQTT topic and payload, or the error from the Home Assistant log, are the most useful things for a bug report.
 
 ## Monitoring problems
 

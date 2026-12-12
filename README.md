@@ -124,7 +124,7 @@ Read this before installing. CheckBaby is under active pre-v1.0 development:
 |---|---|---|
 | **Home Assistant** | Core tests, integration tests and simulated lab scenarios | Verify push delivery, real Frigate topics and configured AI providers in your environment. [Checklist](docs/development/phase-0-checklist.md) |
 | **MR60BHA2** | Synthetic UART tests and C++/Rust comparison | Unvalidated on infants. Real accuracy, attribution and alert latency remain open. |
-| **3D prints** | Nominal dimensions and individual mesh checks | Bench only. Assembly, cable retention and load capacity unverified. |
+| **3D prints** | Nominal geometry tests and a script for mesh checks | Bench only. Assembly, cable retention and load capacity unverified. |
 | **Camera Vital Engine** (`engine/`) | Full `pytest` + strict `mypy` suite + real-process Lab test against synthetic test patterns | Tested on synthetic patterns only; never run against a real camera or child |
 
 ---
@@ -147,7 +147,7 @@ Read this before installing. CheckBaby is under active pre-v1.0 development:
    - **Manual HACS:** HACS → Integrations → `⋮` → **Custom repositories** → add `https://github.com/Puma7/HACheckBaby` (category: **Integration**) → **Download** → restart Home Assistant.
    - **HA 2026.11+ Marketplace:** **Settings → Marketplace → Add from link** → paste `https://github.com/Puma7/HACheckBaby`.
 2. **Configure CheckBaby:** Go to **Settings → Devices & services → Add integration → CheckBaby** and complete the 5 short steps (child, sleep place, who is told, optional AI assessment, intended-use notice).
-3. **Test Before First Night:** Put your phone on silent / Do Not Disturb, press **Test alert** on the Baby device page, verify the alert sounds and inspect the delivery report in Home Assistant's notifications. Turn **Monitoring** on when your child sleeps.
+3. **Test alert delivery.** With the phone silent and Do Not Disturb on, press **Test alert** on the device page. Verify the sound and inspect the delivery report in Home Assistant. This checks only the notification path. Keep the breathing-movement alert off.
 
 Step-by-step instructions and the first function test are in [**Installation**](docs/en/installation.md).
 

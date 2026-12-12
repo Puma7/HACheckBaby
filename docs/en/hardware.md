@@ -2,7 +2,7 @@
 
 [Deutsche Fassung](../de/hardware.md) · [Back to the index](README.md)
 
-This page collects what the project's research found. **None of the devices named here has been tested with CheckBaby yet.** The statements about cameras come from manufacturer pages, the Frigate documentation and forum reports. Treat the tables as a starting point for your own check, not as a list of tested hardware; a tested list will follow once it exists.
+Camera information comes from manufacturer pages, Frigate documentation and forum reports. Use the tables for research. The [stock radar observations](vital-sources.md) cover one adult. No complete installation has been validated for infant monitoring.
 
 ## What the camera must be able to do
 
@@ -64,14 +64,14 @@ Without a local alarm, every alert depends on the push notification, and that no
 
 The [3D models](../../hardware/3d-prints/README.md) are for bench use only. Never use the clamps, clips or brackets on or above a cot.
 
-- Keep every cable, power supply and device **at least one metre away from the bed and out of the child's reach**. Remember that the reach grows: a child that cannot stand today will stand in a few months.
+- Recheck reach as the child grows and whenever you move furniture.
 - Run cables along the wall in a cable duct, not loosely and not along the cot.
 - Do not attach anything to the cot itself, and put nothing into the bed. This also applies to sensors.
 - Mount the camera so that it cannot fall into the bed: screwed to the wall or ceiling, not on a shelf edge above the cot.
 
 For the picture:
 
-- Mount the camera **as vertically above the bed as you can**. A flat angle weakens the AI assessment and the vital engine.
+- Choose a secure location with a clear view of the mattress. Preserve the clearance above even if another angle gives a better picture.
 - Check the night picture with the room dark. If the infrared light washes out the mattress, increase the distance or change the angle.
 - If the camera hangs in your own bedroom in the first months, think about privacy mode and about what Frigate records; see [Safety and privacy](safety-and-privacy.md).
 
