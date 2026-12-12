@@ -1849,11 +1849,6 @@ impl Mr60bha2Processor {
             return;
         }
 
-        self.saw_valid_phase_breath = true;
-        out.quality = "periodic";
-        out.status = VitalStatus::Periodic;
-        out.breath_rate = b_peak.freq_hz * 60.0;
-
         // The breathing channel is no longer needed. Reuse its buffer with
         // exactly the same filtered ring indices, including across wraparound.
         let h_slice = &mut channel[..n];
@@ -1861,6 +1856,25 @@ impl Mr60bha2Processor {
             *value = sample.heart_phase;
         }
         let dedicated_heart = Self::array_variance(h_slice) > 1e-5;
+        // A shared peak can originate entirely in the secondary channel,
+        // including below that channel's reporting band.
+        if dedicated_heart
+            && Self::supported_on_input(
+                t_slice,
+                h_slice,
+                &b_peak,
+                recent_n,
+                self.cfg.min_heart_amp_rad,
+            )
+        {
+            self.saw_valid_phase_breath = false;
+            return;
+        }
+        self.saw_valid_phase_breath = true;
+        out.quality = "periodic";
+        out.status = VitalStatus::Periodic;
+        out.breath_rate = b_peak.freq_hz * 60.0;
+
         let h_peak = if dedicated_heart {
             let mut h_grid = [0.0f32; DSP_GRID_CAP];
             Self::resample_uniform(t_slice, h_slice, &mut h_grid[..m]);
@@ -1906,7 +1920,8 @@ impl Mr60bha2Processor {
             }
         }
         let h_input = if dedicated_heart { h_slice } else { x_slice };
-        if Self::supported_on_input(t_slice, h_input, &h_peak, 0, 0.0) {
+        let min_recent = if dedicated_heart { self.cfg.min_heart_amp_rad } else { 0.0 };
+        if Self::supported_on_input(t_slice, h_input, &h_peak, recent_n, min_recent) {
             out.heart_rate = h_peak.freq_hz * 60.0;
         }
     }

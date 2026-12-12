@@ -44,7 +44,53 @@ void push_u32(std::vector<uint8_t> &v, uint32_t u) {
   for (int i = 0; i < 4; ++i) v.push_back(static_cast<uint8_t>((u >> (8 * i)) & 0xFF));
 }
 
-// R1 oscillator controls. Both processors see the very same UART bytes.
+namespace dsp = checkbaby_mr60bha2_dsp;
+constexpr double tau = 6.283185307179586;
+
+// Both processors receive identical UART bytes and acquisition times.
+bool feed_pair(dsp::Mr60bha2Processor &cpp, CheckBabyMr60bha2Processor *rust, double t,
+               float total, float breath, float heart) {
+  std::vector<uint8_t> range, phase;
+  push_u32(range, 1);
+  push_f32(range, 70.0f);
+  push_f32(phase, total);
+  push_f32(phase, breath);
+  push_f32(phase, heart);
+  for (const auto &packet : {frame(dsp::FRAME_DISTANCE, range), frame(dsp::FRAME_PHASE, phase)}) {
+    for (uint8_t b : packet) {
+      if (cpp.feed(b, t) != checkbaby_mr60bha2_feed(rust, b, t)) return false;
+    }
+  }
+  return true;
+}
+
+bool matches(float rate, double hz) {
+  return std::fabs(rate / 60.0 - hz) <= 0.02001;  // 20 mHz plus float grid drift.
+}
+
+bool evaluate_pair(dsp::Mr60bha2Processor &cpp, CheckBabyMr60bha2Processor *rust,
+                   double t, uint32_t samples, dsp::Output &a) {
+  a = cpp.evaluate(t);
+  CheckBabyMr60bha2Output b{};
+  if (!checkbaby_mr60bha2_evaluate(rust, t, &b)) return false;
+  const auto same = [](float x, float y) {
+    return (std::isnan(x) && std::isnan(y)) || std::fabs(x - y) < 0.001f;
+  };
+  if (a.frames_ok != 2 * samples || b.frames_ok != a.frames_ok ||
+      a.phase_frames_ok != samples || b.phase_frames_ok != samples ||
+      a.checksum_errors || b.checksum_errors || !a.phase_dsp_active || !b.phase_dsp_active ||
+      !a.in_bed_valid || !b.in_bed_valid || !a.in_bed || !b.in_bed || a.motion || b.motion ||
+      static_cast<uint8_t>(a.status) != b.status || !same(a.breath_rate, b.breath_rate) ||
+      !same(a.heart_rate, b.heart_rate)) {
+    std::fprintf(stderr, "Parity at %.1f s: C++ %s %.2f %.2f, Rust %u %.2f %.2f\n",
+                 t, dsp::vital_status_str(a.status), a.breath_rate, a.heart_rate,
+                 static_cast<unsigned>(b.status), b.breath_rate, b.heart_rate);
+    return false;
+  }
+  return true;
+}
+
+// R1 oscillator controls.
 enum class Expected { NoPrimary, Withheld, Detuned, Coincident, Crosstalk };
 struct Signal {
   const char *name;
@@ -56,14 +102,9 @@ struct Signal {
 
 bool check_window(const Signal &s, int fs, int order, CheckBabyMr60bha2Processor *rust,
                   unsigned &false_outputs, unsigned &ambiguous_outputs) {
-  namespace dsp = checkbaby_mr60bha2_dsp;
   dsp::Mr60bha2Processor cpp;
   if (!checkbaby_mr60bha2_init(rust, nullptr)) return false;
-  std::vector<uint8_t> range;
-  push_u32(range, 1);
-  push_f32(range, 70.0f);
-  const auto distance = frame(dsp::FRAME_DISTANCE, range);
-  constexpr double tau = 6.283185307179586, centre = 2.16;
+  constexpr double centre = 2.16;
   const int end = s.expected == Expected::Detuned ? 25 : 12;
   for (int i = 0; i <= end * fs; ++i) {
     const double t = static_cast<double>(i) / fs;
@@ -76,33 +117,12 @@ bool check_window(const Signal &s, int fs, int order, CheckBabyMr60bha2Processor
     // Verify the injected copy independently of whether either DSP reports it.
     if (s.expected == Expected::Crosstalk &&
         (second != 0.0 || std::fabs(dedicated - dither - 0.06 * std::sin(carrier)) > 1e-6)) return false;
-    std::vector<uint8_t> phase;
-    push_f32(phase, static_cast<float>(s.primary * std::sin(carrier / order) + h + second));
-    push_f32(phase, 0.0f);
-    push_f32(phase, dedicated);
-    for (const auto &packet : {distance, frame(dsp::FRAME_PHASE, phase)}) {
-      for (uint8_t b : packet) {
-        if (cpp.feed(b, t) != checkbaby_mr60bha2_feed(rust, b, t)) return false;
-      }
-    }
+    const float total = static_cast<float>(s.primary * std::sin(carrier / order) + h + second);
+    if (!feed_pair(cpp, rust, t, total, 0.0f, dedicated)) return false;
     if (i != 12 * fs && i != 25 * fs) continue;
 
-    const auto a = cpp.evaluate(t);
-    CheckBabyMr60bha2Output b{};
-    if (!checkbaby_mr60bha2_evaluate(rust, t, &b)) return false;
-    const auto samples = static_cast<uint32_t>(i + 1);
-    const auto same = [](float x, float y) {
-      return (std::isnan(x) && std::isnan(y)) || std::fabs(x - y) < 0.001f;
-    };
-    const auto matches = [](float rate, double hz) {
-      return std::fabs(rate / 60.0 - hz) <= 0.02001;  // 20 mHz plus float grid drift.
-    };
-    if (a.frames_ok != 2 * samples || b.frames_ok != a.frames_ok ||
-        a.phase_frames_ok != samples || b.phase_frames_ok != samples ||
-        a.checksum_errors || b.checksum_errors || !a.phase_dsp_active || !b.phase_dsp_active ||
-        !a.in_bed_valid || !b.in_bed_valid || !a.in_bed || !b.in_bed || a.motion || b.motion ||
-        static_cast<uint8_t>(a.status) != b.status || !same(a.breath_rate, b.breath_rate) ||
-        !same(a.heart_rate, b.heart_rate)) return false;
+    dsp::Output a{};
+    if (!evaluate_pair(cpp, rust, t, i + 1, a)) return false;
     if (s.expected == Expected::NoPrimary)
       return a.status == dsp::VitalStatus::UNUSABLE && std::isnan(a.breath_rate) && std::isnan(a.heart_rate);
     if (a.status != dsp::VitalStatus::PERIODIC || !matches(a.breath_rate, centre / order)) return false;
@@ -148,6 +168,51 @@ bool secondary_parity(CheckBabyMr60bha2Processor *rust) {
   std::printf("Synthetic secondary parity: false outputs with crosstalk %u/6, "
               "ambiguous outputs at dedicated coincidence %u/6\n", false_outputs, ambiguous_outputs);
   return true;
+}
+
+// #20: either oscillator can disappear while valid UART traffic continues.
+bool dropout(CheckBabyMr60bha2Processor *rust, int fs, int rate, bool stop_primary) {
+  dsp::Mr60bha2Processor cpp;
+  auto config = checkbaby_mr60bha2_default_config();
+  config.profile = CHECKBABY_PROFILE_INFANT;
+  if (!checkbaby_mr60bha2_init(rust, &config)) return false;
+  bool ok = true;
+  for (int i = 0; i <= 30 * fs; ++i) {
+    const double t = static_cast<double>(i) / fs;
+    const float b = t < 14 || !stop_primary ? static_cast<float>(0.6 * std::sin(tau * 0.7 * t)) : 0.0f;
+    const float h = t < 14 || stop_primary ? static_cast<float>(0.15 * std::sin(tau * rate / 60.0 * t)) : 0.0f;
+    if (!feed_pair(cpp, rust, t, b + h, b, h)) return false;
+    if (i == 0 || i % (2 * fs) != 0) continue;
+    dsp::Output out{};
+    bool valid = evaluate_pair(cpp, rust, t, i + 1, out);
+    if (t == 12) {
+      valid &= out.status == dsp::VitalStatus::PERIODIC && matches(out.breath_rate, 0.7) &&
+               (stop_primary || matches(out.heart_rate, 2.3));
+    } else if (stop_primary && t >= 18) {
+      valid &= out.status == dsp::VitalStatus::UNUSABLE &&
+               std::isnan(out.breath_rate) && std::isnan(out.heart_rate);
+    } else if (!stop_primary && t >= 18) {
+      valid &= out.status == dsp::VitalStatus::PERIODIC && matches(out.breath_rate, 0.7) &&
+               std::isnan(out.heart_rate);
+    }
+    if (!valid) {
+      std::fprintf(stderr, "#20 stop %s, fs=%d Hz, secondary=%d/min, t=%.0f s: %s %.2f %.2f\n",
+                   stop_primary ? "primary" : "secondary", fs, rate, t,
+                   dsp::vital_status_str(out.status), out.breath_rate, out.heart_rate);
+      ok = false;
+    }
+  }
+  return ok;
+}
+
+bool dropout_parity(CheckBabyMr60bha2Processor *rust) {
+  bool ok = true;
+  for (int fs : {10, 20}) {
+    for (int rate : {60, 76, 80, 82, 84, 85, 90, 92, 94, 96, 144})
+      ok &= dropout(rust, fs, rate, true);
+    ok &= dropout(rust, fs, 138, false);
+  }
+  return ok;
 }
 
 }  // namespace
@@ -245,6 +310,10 @@ int main() {
   if (!secondary_parity(proc)) {
     std::free(mem);
     return 18;
+  }
+  if (!dropout_parity(proc)) {
+    std::free(mem);
+    return 19;
   }
   std::free(mem);
 

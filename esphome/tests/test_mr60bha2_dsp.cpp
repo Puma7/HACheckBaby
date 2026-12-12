@@ -854,7 +854,7 @@ void test_phase_rejection_and_recovery() {
       CHECK(std::isnan(clean.heart_rate));
     }
   }
-  for (int rate : {85, 90, 92, 94, 96, 144}) {
+  for (int rate : {60, 76, 80, 82, 84, 85, 90, 92, 94, 96, 144}) {
     Mr60bha2Processor proc;
     for (int i = 0; i <= 300; ++i) {
       const double t = i / 10.0;
@@ -863,6 +863,7 @@ void test_phase_rejection_and_recovery() {
       feed_frame(proc, distance_frame(1, 70), t);
       feed_frame(proc, phase_frame(b+h, b, h), t);
       if (i == 120) CHECK(proc.evaluate(t).status == VitalStatus::PERIODIC);
+      else if (i % 20 == 0 && i < 300) proc.evaluate(t);
     }
     const auto o = proc.evaluate(30);
     CHECK(o.in_bed_valid && o.in_bed && o.phase_dsp_active);

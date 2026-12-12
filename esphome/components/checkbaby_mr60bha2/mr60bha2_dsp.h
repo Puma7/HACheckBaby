@@ -1443,6 +1443,16 @@ class Mr60bha2Processor {
       return;
     }
 
+    // A component also supported by the dedicated secondary track can
+    // masquerade as primary motion even below the configured secondary band.
+    // Require both full-window and recent support before vetoing the rate.
+    const bool dedicated_heart = array_variance_(h_arr, n) > 1e-5f;
+    if (dedicated_heart && supported_on_input_(t_arr, h_arr, n, b_peak,
+                                               recent_n, cfg_.min_heart_amp_rad)) {
+      saw_valid_phase_breath_ = false;
+      return;
+    }
+
     saw_valid_phase_breath_ = true;
     out.quality = "periodic";
     out.status = VitalStatus::PERIODIC;
@@ -1454,7 +1464,6 @@ class Mr60bha2Processor {
 
     // Heart rate: prefer dedicated heart_phase if active, else notch breathing fundamental + 2nd harmonic.
     SpectrumPeak h_peak{};
-    const bool dedicated_heart = array_variance_(h_arr, n) > 1e-5f;
     if (dedicated_heart) {
       auto &h_grid = channel_grid_;
       resample_uniform_(t_arr, h_arr, n, h_grid, m);
@@ -1474,7 +1483,9 @@ class Mr60bha2Processor {
       const float multiple = std::round(h_peak.notch_hz / b_peak.notch_hz);
       if (multiple >= 2 && std::fabs(h_peak.notch_hz - multiple * b_peak.notch_hz) <= 1.0f / span) return;
     }
-    if (supported_on_input_(t_arr, dedicated_heart ? h_arr : x_arr, n, h_peak))
+    // Old cycles in a dedicated channel can dominate long after it went flat.
+    if (supported_on_input_(t_arr, dedicated_heart ? h_arr : x_arr, n, h_peak,
+                            recent_n, dedicated_heart ? cfg_.min_heart_amp_rad : 0.0f))
       out.heart_rate = h_peak.freq_hz * 60.0f;
   }
 

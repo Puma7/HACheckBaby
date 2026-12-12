@@ -50,6 +50,11 @@ Step 4 also checks [R1 secondary-channel ambiguity](../research/campaign/harmoni
 
 The test counts two dedicated-channel cases separately. A genuine oscillator coinciding with the 2.16 Hz harmonic has ambiguous origin. A copy of 60% of the 0.10 rad harmonic without a second oscillator is a false output if reported. Both implementations may withhold these values. CI checks agreement within 0.001 cycles/min and frequency matches within 20 mHz plus 0.01 mHz for grid rounding. Passing establishes software agreement only. It cannot confirm physiological origin or accuracy on people.
 
+The [#20 regression](https://github.com/Puma7/HACheckBaby/issues/20) adds 24 synthetic runs. Each uses the infant profile, a fixed 70 cm distance, 10 or 20 Hz sampling and evaluations every 2 s through 30 s. The three phase fields carry `(b+h, b, h)`. The primary oscillator `b` has 0.60 rad peak amplitude at 42 cycles/min and the secondary `h` has 0.15 rad peak amplitude. Both processors must recover the primary at 12 s. One oscillator stops at 14 s while UART frames continue.
+
+- If `b` stops, `h` continues at 60, 76, 80, 82, 84, 85, 90, 92, 94, 96 or 144 cycles/min. From 18 through 30 s each evaluation must return `unusable` with both rates absent.
+- If `h` stops, its 138 cycles/min must be present at 12 s and absent from 18 through 30 s. The primary must remain periodic near 42 cycles/min.
+
 ```bash
 # 1. Unit tests & strict Clippy (default + FFI feature)
 cargo test --manifest-path firmware-rs/Cargo.toml --workspace
