@@ -990,7 +990,8 @@ async def test_disabled_during_startup_hold(hass, freezer, calls):
     assert not calls["push"]
 
 
-async def test_volume_failure_isolated_per_speaker(hass, freezer, tmp_path):
+@pytest.mark.parametrize("raise_error", [True, False])
+async def test_volume_failure_isolated_per_speaker(hass, freezer, tmp_path, raise_error):
     play = async_mock_service(hass, "media_player", "play_media")
     async_mock_service(hass, "media_player", "media_stop")
     async_mock_service(hass, "light", "turn_on")
@@ -1000,7 +1001,7 @@ async def test_volume_failure_isolated_per_speaker(hass, freezer, tmp_path):
     hass.states.async_set(bad, "idle", {"volume_level": 0.9})
 
     async def broken(call):
-        if bad in call.data["entity_id"]:
+        if raise_error and bad in call.data["entity_id"]:
             raise HomeAssistantError("failed volume")
 
     hass.services.async_register("media_player", "volume_set", broken)

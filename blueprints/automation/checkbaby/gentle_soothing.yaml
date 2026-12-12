@@ -173,9 +173,9 @@ actions:
                     {{ has_value(repeat.item) and is_number(actual)
                        and 0 <= actual | float <= volume / 100 }}
                   timeout: "00:00:02"
-                  continue_on_timeout: false
+                  continue_on_timeout: true
                 - condition: template
-                  value_template: "{{ states(state_sensor) in ['restless', 'awake'] }}"
+                  value_template: "{{ wait.completed and states(state_sensor) in ['restless', 'awake'] }}"
                 - action: media_player.play_media
                   target:
                     entity_id: "{{ repeat.item }}"

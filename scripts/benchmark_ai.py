@@ -43,6 +43,11 @@ pass the token via `HA_TOKEN` or `--token-file`, never on argv):
         --entity ai_task.ollama_gemma3 \
         --save-responses responses.json
 
+Optional paired evaluation: add a different "recheck_media_content_id" to a case.
+In live mode this opts in to one additional request after the normal recheck
+delay when the policy asks for it and the priority budget permits it.
+The first-look table never counts the second assessment as a first-look success.
+
 Offline re-scoring of saved responses (no network):
     python scripts/benchmark_ai.py --manifest cases.json --responses responses.json
 """
@@ -50,10 +55,12 @@ Offline re-scoring of saved responses (no network):
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from importlib import import_module, machinery
 import ipaddress
 import json
+import math
 import mimetypes
 import os
 from pathlib import Path
@@ -69,7 +76,8 @@ CORE_PKG = "_checkbaby_core"
 CORE_DIR = ROOT / "custom_components" / "checkbaby"
 
 if TYPE_CHECKING:
-    from custom_components.checkbaby.ai_policy import evaluate_assessment
+    from custom_components.checkbaby.ai_policy import Budget, CONFIRM_WINDOW_S, evaluate_assessment, needs_recheck
+    from custom_components.checkbaby.monitor import RECHECK_AFTER_S
     from custom_components.checkbaby.ai_schema import INSTRUCTIONS, STRUCTURE, parse_assessment
     from custom_components.checkbaby.profiles import AgeProfile
     from custom_components.checkbaby.types import AlertLevel
@@ -85,6 +93,10 @@ else:
     _ai_schema = import_module(f"{CORE_PKG}.ai_schema")
     _profiles = import_module(f"{CORE_PKG}.profiles")
     _types = import_module(f"{CORE_PKG}.types")
+    Budget = _ai_policy.Budget
+    CONFIRM_WINDOW_S = _ai_policy.CONFIRM_WINDOW_S
+    needs_recheck = _ai_policy.needs_recheck
+    RECHECK_AFTER_S = import_module(f"{CORE_PKG}.monitor").RECHECK_AFTER_S
     evaluate_assessment = _ai_policy.evaluate_assessment
     INSTRUCTIONS = _ai_schema.INSTRUCTIONS
     STRUCTURE = _ai_schema.STRUCTURE
@@ -111,6 +123,9 @@ class CaseResult:
     false_warnings: tuple[str, ...]
     actual_alerts: tuple[str, ...]
     verdict: str | None
+    first_levels: tuple[str, ...] = ()
+    recheck: str = "not requested"
+    recheck_levels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -346,11 +361,11 @@ def evaluate_case(
         if key in expected and getattr(assessment, key) == expected[key]:
             field_matches += 1
 
-    # Evaluate as a confirmed (two-look) check to measure final actionable warning/critical alerts.
-    confirmed = evaluate_assessment(assessment, assessment, profile)
+    # The first response cannot corroborate itself.
+    observed = evaluate_assessment(assessment, None, profile)
     actionable = {
         finding.kind.value
-        for finding in confirmed
+        for finding in observed
         if finding.level in (AlertLevel.WARNING, AlertLevel.CRITICAL)
     }
     missed = tuple(sorted(expected_alerts - actionable))
@@ -367,6 +382,76 @@ def evaluate_case(
         false_warnings=false_warn,
         actual_alerts=tuple(sorted(actionable)),
         verdict=assessment.verdict,
+        first_levels=_levels(observed),
+        recheck="no follow-up image" if needs_recheck(observed) else "not requested",
+    )
+
+
+def _levels(findings: list[Any]) -> tuple[str, ...]:
+    return tuple(sorted(f"{item.kind.value}={item.level.name.lower()}" for item in findings))
+
+
+def _timestamp(value: object) -> bool:
+    return type(value) in (float, int) and math.isfinite(value) and value >= 0
+
+
+def _score_observations(
+    entity_id: str,
+    case: dict[str, Any],
+    entry: dict[str, Any],
+    budget: Budget,
+    request: Callable[[str], dict[str, Any]] | None = None,
+) -> CaseResult:
+    """Score only observed responses. Replay the priority gate on the recorded timeline."""
+    result = evaluate_case(
+        entity_id=entity_id,
+        case=case,
+        raw_data=entry.get("data"),
+        latency_ms=entry.get("latency_ms"),
+        error=entry.get("error"),
+    )
+    reason = case.get("reason", "routine")
+    if reason in ("recheck", "no_breathing") and _timestamp(entry.get("started_s")):
+        budget.record(entry["started_s"], priority_reason=reason)
+    if not result.parsed or reason == "recheck":
+        return replace(result, recheck="not requested")
+    profile = AgeProfile(str(case.get("profile", "newborn")).lower())
+    first_at = entry.get("at_s")
+    first = parse_assessment(entry["data"], now=first_at if _timestamp(first_at) else 0.0)
+    if first is None or not needs_recheck(evaluate_assessment(first, None, profile)):
+        return result
+    second_id = case.get("recheck_media_content_id")
+    if not second_id:
+        return result
+    if not isinstance(second_id, str) or not second_id.strip() or second_id.strip() == case.get("media_content_id"):
+        return replace(result, recheck="distinct second image required")
+    if not _timestamp(first_at):
+        return replace(result, recheck="missing first timestamp")
+    due = first_at + RECHECK_AFTER_S
+    if not budget.allow_priority(due, "recheck"):
+        return replace(result, recheck="skipped by priority budget")
+    if request is not None:
+        time.sleep(max(0.0, due - time.monotonic()))
+        entry["recheck"] = request(second_id)
+    second = entry.get("recheck")
+    if not isinstance(second, dict):
+        return replace(result, recheck="missing second response")
+    if second.get("media_content_id") != second_id:
+        return replace(result, recheck="second image mismatch")
+    started = second.get("started_s")
+    at = second.get("at_s")
+    if not _timestamp(started) or not _timestamp(at) or started < due or at < started:
+        return replace(result, recheck="invalid second timing")
+    budget.record(started, priority_reason="recheck")
+    if at - first_at > CONFIRM_WINDOW_S:
+        return replace(result, recheck="outside confirmation window")
+    followup = parse_assessment(second.get("data"), now=at)
+    if second.get("error") or followup is None:
+        return replace(result, recheck="unusable second response")
+    return replace(
+        result,
+        recheck="observed",
+        recheck_levels=_levels(evaluate_assessment(followup, first, profile)),
     )
 
 
@@ -403,12 +488,17 @@ def render_markdown(summaries: list[ModelSummary], results: list[CaseResult]) ->
     lines = [
         "## CheckBaby AI Safe-Sleep Benchmark",
         "",
-        "| Model (`ai_task`) | Valid JSON | Field accuracy | Missed alerts | False warnings | Mean / p95 latency |",
+        "First assessments only. Follow-up findings are shown separately below.",
+        "",
+        "| Model (`ai_task`) | Usable answers | Field accuracy | Missed alerts | False warnings | Mean / p95 latency |",
         "|---|---:|---:|---:|---:|---:|",
     ]
     for summary in summaries:
         valid_pct = (100.0 * summary.parsed_cases / summary.total_cases) if summary.total_cases else 0.0
-        field_pct = (100.0 * summary.field_matches / summary.field_total) if summary.field_total else 100.0
+        accuracy = (
+            f"{summary.field_matches}/{summary.field_total} ({100 * summary.field_matches / summary.field_total:.0f}%)"
+            if summary.field_total else "N/A"
+        )
         latency = (
             f"{summary.mean_latency_ms:.0f} ms / {summary.p95_latency_ms:.0f} ms"
             if summary.mean_latency_ms is not None and summary.p95_latency_ms is not None
@@ -416,9 +506,17 @@ def render_markdown(summaries: list[ModelSummary], results: list[CaseResult]) ->
         )
         lines.append(
             f"| `{summary.entity_id}` | {summary.parsed_cases}/{summary.total_cases} ({valid_pct:.0f}%) "
-            f"| {summary.field_matches}/{summary.field_total} ({field_pct:.0f}%) "
+            f"| {accuracy} "
             f"| {summary.missed_alerts} | {summary.false_warnings} | {latency} |"
         )
+
+    lines.extend(["", "### Observations", "", "| Model | Case | First findings | Follow-up |", "|---|---|---|---|"])
+    for item in results:
+        first = ", ".join(item.first_levels) or ("none" if item.parsed else "unusable")
+        followup = item.recheck
+        if followup == "observed":
+            followup += " (" + (", ".join(item.recheck_levels) or "none") + ")"
+        lines.append(f"| `{item.entity_id}` | `{item.case_id}` | {first} | {followup} |")
 
     mismatches = [
         item for item in results if not item.parsed or item.missed_alerts or item.false_warnings
@@ -443,6 +541,7 @@ def run_offline(manifest: list[dict[str, Any]], saved: dict[str, Any]) -> list[C
     for entity_id, entity_cases in saved.items():
         if not isinstance(entity_cases, dict):
             continue
+        budget = Budget()
         for case in manifest:
             case_id = str(case["id"])
             entry = entity_cases.get(case_id)
@@ -456,15 +555,7 @@ def run_offline(manifest: list[dict[str, Any]], saved: dict[str, Any]) -> list[C
                     )
                 )
                 continue
-            results.append(
-                evaluate_case(
-                    entity_id=entity_id,
-                    case=case,
-                    raw_data=entry.get("data"),
-                    latency_ms=entry.get("latency_ms"),
-                    error=entry.get("error"),
-                )
-            )
+            results.append(_score_observations(entity_id, case, entry, budget))
     return results
 
 
@@ -513,36 +604,36 @@ def main(argv: list[str] | None = None) -> int:
         archive: dict[str, dict[str, Any]] = {}
         for entity_id in args.entity:
             archive[entity_id] = {}
+            budget = Budget()
             for case in manifest:
                 case_id = str(case["id"])
                 profile = AgeProfile(str(case.get("profile", "newborn")).lower())
                 reason = str(case.get("reason", "routine"))
-                media_id = str(case["media_content_id"])
-                mime = infer_mime_type(media_id, case.get("media_content_type"))
-                instructions = build_instructions(args.language, profile, reason)
-                data, latency_ms, err = call_ha_ai_task(
-                    ha_url=args.ha_url,
-                    token=token,
-                    entity_id=entity_id,
-                    instructions=instructions,
-                    media_content_id=media_id,
-                    media_content_type=mime,
-                    timeout_s=args.timeout,
-                )
-                archive[entity_id][case_id] = {
-                    "data": data,
-                    "latency_ms": round(latency_ms, 1),
-                    "error": err,
-                }
-                results.append(
-                    evaluate_case(
+                def request_image(media_id: str, *, followup: bool = True) -> dict[str, Any]:
+                    request_reason = "recheck" if followup else reason
+                    explicit = case.get("recheck_media_content_type" if followup else "media_content_type")
+                    started = time.monotonic()
+                    data, latency_ms, err = call_ha_ai_task(
+                        ha_url=args.ha_url,
+                        token=token,
                         entity_id=entity_id,
-                        case=case,
-                        raw_data=data,
-                        latency_ms=latency_ms,
-                        error=err,
+                        instructions=build_instructions(args.language, profile, request_reason),
+                        media_content_id=media_id,
+                        media_content_type=infer_mime_type(media_id, explicit),
+                        timeout_s=args.timeout,
                     )
-                )
+                    return {
+                        "media_content_id": media_id,
+                        "started_s": started,
+                        "at_s": time.monotonic(),
+                        "data": data,
+                        "latency_ms": round(latency_ms, 1),
+                        "error": err,
+                    }
+
+                entry = request_image(str(case["media_content_id"]), followup=False)
+                archive[entity_id][case_id] = entry
+                results.append(_score_observations(entity_id, case, entry, budget, request_image))
         if args.save_responses is not None:
             args.save_responses.write_text(json.dumps(archive, indent=2) + "\n", encoding="utf-8")
 
