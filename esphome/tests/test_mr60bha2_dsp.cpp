@@ -907,6 +907,7 @@ void test_position_integrity_and_config_epochs() {
   CHECK(proc.evaluate(0).status == VitalStatus::PERIODIC);
   for (int i=1;i<=70;++i) {
     feed_frame(proc,make_frame(FRAME_TARGET_INFO,{1,0,0,0}),i);
+    feed_frame(proc,distance_frame(0,0),i);
     feed_frame(proc,breath_frame(34),i);
     CHECK(!proc.evaluate(i).in_bed_valid);
   }
@@ -923,8 +924,13 @@ void test_position_integrity_and_config_epochs() {
   CHECK(proc.evaluate(74).status == VitalStatus::UNUSABLE);
   feed_frame(proc, breath_frame(18),75);
   CHECK(proc.evaluate(75).status == VitalStatus::UNUSABLE);
+  feed_frame(proc, breath_frame(36),76);
+  CHECK(proc.evaluate(76).status == VitalStatus::PERIODIC);
+  feed_frame(proc, targets_frame({{0.25f,0.70f,0,2}}),77);
+  feed_frame(proc, breath_frame(0),77);
+  CHECK(proc.evaluate(77).status == VitalStatus::UNUSABLE);
   proc.set_profile(Profile::ADULT);
-  CHECK(!proc.evaluate(75).in_bed_valid);
+  CHECK(!proc.evaluate(77).in_bed_valid);
 }
 
 }  // namespace

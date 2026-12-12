@@ -10,8 +10,8 @@ import pytest
 from helpers import FakeMqttClient, analyze, breathing
 
 from checkbaby_engine import signal
-from checkbaby_engine.capture import Frame, Roi, RtspSource, SyntheticSource
-from checkbaby_engine.config import MqttConfig
+from checkbaby_engine.capture import Frame, RtspSource, SyntheticSource
+from checkbaby_engine.config import MqttConfig, Roi
 from checkbaby_engine.publisher import Publisher
 from checkbaby_engine.runner import Engine
 from checkbaby_engine.signal import BreathingAnalyzer, SignalConfig, Status

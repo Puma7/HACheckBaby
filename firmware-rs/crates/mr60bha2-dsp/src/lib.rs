@@ -523,7 +523,7 @@ mod tests {
         for i in 3..=72 {
             let t = f64::from(i);
             feed_frame(&mut p, &make_frame(FRAME_TARGET_INFO, &[1, 0, 0, 0]), t);
-            feed_frame(&mut p, &distance_frame(0,0.0),t);
+            feed_frame(&mut p, &distance_frame(0, 0.0), t);
             assert!(!p.evaluate(t).in_bed_valid);
         }
         feed_frame(&mut p, &distance_frame(1, f32::NAN), 73.0);

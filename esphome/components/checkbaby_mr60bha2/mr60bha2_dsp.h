@@ -402,15 +402,15 @@ class Mr60bha2Processor {
     const bool fresh_alt = has_alt_pos_ && (now_s - last_alt_pos_s_) <= cfg_.uart_timeout_s;
 
     // Distance output (best available fresh estimate).
-    if (fresh_2d && targets_in_bed_ > 0) {
+    if (cfg_.use_2d_zone && fresh_2d && targets_in_bed_ > 0) {
       out.distance_cm = best_2d_distance_cm_;
     } else if (dist_valid_target) {
       out.distance_cm = last_distance_cm_;
-    } else if (fresh_2d && target_count_ > 0) {
+    } else if (cfg_.use_2d_zone && fresh_2d && target_count_ > 0) {
       out.distance_cm = closest_any_2d_cm_;
     } else if (fresh_alt && alt_pos_valid_target_) {
       out.distance_cm = alt_pos_dist_cm_;
-    } else if (fresh_2d || fresh_dist || fresh_alt) {
+    } else if ((cfg_.use_2d_zone && fresh_2d) || fresh_dist || fresh_alt) {
       out.distance_cm = 0.0f;
     }
 
@@ -504,7 +504,8 @@ class Mr60bha2Processor {
   void invalidate_tracking_() {
     has_any_frame_ = has_2d_ = has_distance_ = has_alt_pos_ = has_human_exist_ = false;
     presence_valid_ = presence_in_bed_ = cand_valid_ = false;
-    invalid_position_ = has_gross_motion_ = has_phase_ = false;
+    invalid_position_ = 0;
+    has_gross_motion_ = has_phase_ = false;
     phase_ts_count_ = phase_ts_head_ = 0;
     clear_breathing_evidence_();
   }
@@ -637,13 +638,15 @@ class Mr60bha2Processor {
     if (has_any_frame_ && (now_s < last_frame_s_ || now_s - last_frame_s_ > cfg_.uart_timeout_s))
       invalidate_tracking_();
     if (frame_type == FRAME_TARGET_INFO || frame_type == FRAME_DISTANCE || frame_type == FRAME_ALT_POSITION) {
+      // Only a valid packet from the same stream clears its fault.
+      const uint8_t bit = frame_type == FRAME_TARGET_INFO ? 1 : frame_type == FRAME_DISTANCE ? 2 : 4;
       if (!position_valid_(frame_type, data, len)) {
         ++invalid_frames_;
-        invalid_position_ = true;
+        invalid_position_ |= bit;
         update_presence_(false, false, now_s);
         return;
       }
-      invalid_position_ = false;
+      invalid_position_ &= static_cast<uint8_t>(~bit);
     }
     has_any_frame_ = true;
     last_frame_s_ = now_s;
@@ -670,6 +673,10 @@ class Mr60bha2Processor {
         const float rate = read_f32_le(data);
         if (!std::isfinite(rate) || rate < 0.0f) return;
         if (!has_raw_breath_ || now_s - last_raw_breath_s_ > 15.0) saw_valid_raw_breath_ = false;
+        const bool infant = cfg_.profile == Profile::INFANT;
+        consecutive_raw_ = has_raw_breath_ && now_s > last_raw_breath_s_ &&
+            now_s - last_raw_breath_s_ <= 15.0 && last_raw_breath_s_ > last_phase_s_ + 3.0 &&
+            raw_breath_rate_ >= (infant ? 20.0f : 9.0f) && raw_breath_rate_ <= (infant ? 90.0f : 36.0f);
         raw_breath_rate_ = rate;
         has_raw_breath_ = true;
         last_raw_breath_s_ = now_s;
@@ -780,6 +787,7 @@ class Mr60bha2Processor {
         const uint32_t n = read_u32_le(data);
         const size_t max_possible = (len - 4) / 16;
         const size_t count = std::min<size_t>(std::min<size_t>(n, max_possible), MAX_TARGETS);
+        const bool had_single = has_2d_ && target_count_ == 1 && targets_in_bed_ == 1;
         uint32_t active_targets = 0;
         targets_in_bed_ = 0;
         best_2d_distance_cm_ = 0.0f;
@@ -803,6 +811,11 @@ class Mr60bha2Processor {
           }
           const bool inside = in_2d_bed_zone_(x_cm, y_cm);
           if (inside) {
+            // A discontinuous track cannot inherit another target's evidence.
+            const float dx = x_cm - tracked_x_cm_, dy = y_cm - tracked_y_cm_;
+            if (had_single && dx*dx + dy*dy > 144.0f) clear_breathing_evidence_();
+            tracked_x_cm_ = x_cm;
+            tracked_y_cm_ = y_cm;
             ++targets_in_bed_;
             if (!have_in_bed || dist_cm < best_2d_distance_cm_) {
               best_2d_distance_cm_ = dist_cm;
@@ -1242,6 +1255,7 @@ class Mr60bha2Processor {
       const SpectrumPeak bp_peak = scan_uniform_goertzel_(b_grid, m, fs, b_min, b_max, 0.02f, 0.10f, 2.00f);
       const bool total_ok = (b_peak.stable && b_peak.amp >= cfg_.min_breath_amp_rad && b_peak.snr >= cfg_.min_breath_snr);
       const bool bp_ok = (bp_peak.stable && bp_peak.amp >= cfg_.min_breath_amp_rad && bp_peak.snr >= cfg_.min_breath_snr);
+      if (bp_ok && total_ok && std::fabs(bp_peak.freq_hz - b_peak.freq_hz) > 1.0f / span) return;
       if (bp_ok && (!total_ok || bp_peak.snr > b_peak.snr)) {
         b_peak = bp_peak;
       }
@@ -1288,6 +1302,10 @@ class Mr60bha2Processor {
     }
     if (has_raw_breath_ && post_motion_breath && (now_s - last_raw_breath_s_) <= 15.0) {
       if (raw_breath_rate_ >= (infant ? 20.0f : 9.0f) && raw_breath_rate_ <= (infant ? 90.0f : 36.0f)) {
+        if (has_phase_ && !saw_valid_raw_breath_ && !consecutive_raw_) {
+          out.quality = "warmup";
+          return;
+        }
         out.quality = "periodic";
         saw_valid_raw_breath_ = true;
         out.status = VitalStatus::PERIODIC;
@@ -1307,20 +1325,24 @@ class Mr60bha2Processor {
         out.breath_rate = raw_breath_rate_;
         return;
       }
+      saw_valid_raw_breath_ = false;
       out.quality = "out_of_profile";
     }
     out.status = VitalStatus::UNUSABLE;
   }
 
   // Reused per instance: keep large buffers off the ESPHome loop task stack.
-  float times_[PHASE_RING_CAP], totals_[PHASE_RING_CAP], breaths_[PHASE_RING_CAP], hearts_[PHASE_RING_CAP];
-  float total_grid_[DSP_GRID_CAP], channel_grid_[DSP_GRID_CAP], window_[DSP_GRID_CAP];
-  float frequencies_[SPECTRUM_BIN_CAP], amplitudes_[SPECTRUM_BIN_CAP];
+  float times_[PHASE_RING_CAP]{}, totals_[PHASE_RING_CAP]{}, breaths_[PHASE_RING_CAP]{}, hearts_[PHASE_RING_CAP]{};
+  float total_grid_[DSP_GRID_CAP]{}, channel_grid_[DSP_GRID_CAP]{}, window_[DSP_GRID_CAP]{};
+  float frequencies_[SPECTRUM_BIN_CAP]{}, amplitudes_[SPECTRUM_BIN_CAP]{};
 
   Config cfg_;
   Config applied_;
   uint32_t invalid_frames_ = 0;
-  bool invalid_position_ = false;
+  uint8_t invalid_position_ = 0;
+  bool consecutive_raw_ = false;
+  float tracked_x_cm_ = 0;
+  float tracked_y_cm_ = 0;
   bool timing_fault_ = false;
 
   // RX state

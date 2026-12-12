@@ -894,7 +894,11 @@ impl Mr60bha2Processor {
             frame_type,
             FRAME_TARGET_INFO | FRAME_DISTANCE | FRAME_ALT_POSITION
         ) {
-            let bit = match frame_type {FRAME_TARGET_INFO=>1, FRAME_DISTANCE=>2, _=>4};
+            let bit = match frame_type {
+                FRAME_TARGET_INFO => 1,
+                FRAME_DISTANCE => 2,
+                _ => 4,
+            };
             if !Self::position_valid(frame_type, data) {
                 self.invalid_frames = self.invalid_frames.wrapping_add(1);
                 self.invalid_position |= bit;
@@ -937,10 +941,15 @@ impl Mr60bha2Processor {
                 if !self.has_raw_breath || now_s - self.last_raw_breath_s > 15.0 {
                     self.saw_valid_raw_breath = false;
                 }
-                let band=match self.cfg.profile {Profile::Infant=>20.0..=90.0,Profile::Adult=>9.0..=36.0};
-                self.consecutive_raw=self.has_raw_breath && now_s>self.last_raw_breath_s &&
-                    now_s-self.last_raw_breath_s<=15.0 && self.last_raw_breath_s>self.last_phase_s+3.0 &&
-                    band.contains(&self.raw_breath_rate);
+                let band = match self.cfg.profile {
+                    Profile::Infant => 20.0..=90.0,
+                    Profile::Adult => 9.0..=36.0,
+                };
+                self.consecutive_raw = self.has_raw_breath
+                    && now_s > self.last_raw_breath_s
+                    && now_s - self.last_raw_breath_s <= 15.0
+                    && self.last_raw_breath_s > self.last_phase_s + 3.0
+                    && band.contains(&self.raw_breath_rate);
                 self.raw_breath_rate = rate;
                 self.has_raw_breath = true;
                 self.last_raw_breath_s = now_s;
@@ -1074,7 +1083,7 @@ impl Mr60bha2Processor {
                 let n = read_u32_le(&data[0..4]) as usize;
                 let max_possible = (data.len() - 4) / 16;
                 let count = n.min(max_possible).min(MAX_TARGETS);
-                let had_single=self.has_2d && self.target_count==1 && self.targets_in_bed==1;
+                let had_single = self.has_2d && self.target_count == 1 && self.targets_in_bed == 1;
                 let mut active_targets = 0u32;
                 self.targets_in_bed = 0;
                 self.best_2d_distance_cm = 0.0;
@@ -1102,11 +1111,13 @@ impl Mr60bha2Processor {
                     }
                     let inside = self.in_2d_bed_zone(x_cm, y_cm);
                     if inside {
-                        let dx=x_cm-self.tracked_x_cm;
-                        let dy=y_cm-self.tracked_y_cm;
-                        if had_single && dx*dx+dy*dy>144.0 {self.clear_breathing_evidence();}
-                        self.tracked_x_cm=x_cm;
-                        self.tracked_y_cm=y_cm;
+                        let dx = x_cm - self.tracked_x_cm;
+                        let dy = y_cm - self.tracked_y_cm;
+                        if had_single && dx * dx + dy * dy > 144.0 {
+                            self.clear_breathing_evidence();
+                        }
+                        self.tracked_x_cm = x_cm;
+                        self.tracked_y_cm = y_cm;
                         self.targets_in_bed += 1;
                         if !have_in_bed || dist_cm < self.best_2d_distance_cm {
                             self.best_2d_distance_cm = dist_cm;
@@ -1605,7 +1616,9 @@ impl Mr60bha2Processor {
             let bp_ok = bp_peak.stable
                 && bp_peak.amp >= self.cfg.min_breath_amp_rad
                 && bp_peak.snr >= self.cfg.min_breath_snr;
-            if bp_ok && total_ok && libm::fabsf(bp_peak.freq_hz-b_peak.freq_hz)>1.0/span {return;}
+            if bp_ok && total_ok && libm::fabsf(bp_peak.freq_hz - b_peak.freq_hz) > 1.0 / span {
+                return;
+            }
             if bp_ok && (!total_ok || bp_peak.snr > b_peak.snr) {
                 b_peak = bp_peak;
             }

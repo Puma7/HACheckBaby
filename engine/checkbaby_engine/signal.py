@@ -69,7 +69,7 @@ class Periodicity(NamedTuple):
     rate: float  # breaths per minute of the dominant in-band component
     confidence: float  # share of in-band power in that component above the noise floor, 0..1
     amplitude: float  # RMS of that component, in units of the input signal
-    uncertain: bool = False  # insufficient resolution or substantial motion that cannot be classified
+    uncertain: str = ""  # reason if the spectrum cannot support a decision
 
 
 class _Sample(NamedTuple):
@@ -80,7 +80,8 @@ class _Sample(NamedTuple):
 
 
 _NOT_PERIODIC = Periodicity(0.0, 0.0, 0.0)
-_UNRESOLVED = Periodicity(0.0, 0.0, 0.0, uncertain=True)
+_UNRESOLVED = Periodicity(0.0, 0.0, 0.0, uncertain="unresolved_spectrum")
+_BAND_EDGE = Periodicity(0.0, 0.0, 0.0, uncertain="band_edge")
 
 
 def estimate_periodicity(
@@ -157,7 +158,7 @@ def estimate_periodicity(
         # A few hundredths of a bin of uncertainty remain at a Hann peak.
         margin = 0.04 * freqs[1]
         if not config.band_low_hz + margin <= freq <= config.band_high_hz - margin:
-            return _UNRESOLVED
+            return _BAND_EDGE
     return Periodicity(60.0 * freq, min(1.0, excess / band_power), float(np.sqrt(excess)))
 
 
@@ -288,17 +289,35 @@ class BreathingAnalyzer:
                 return Result(Status.GROSS_MOTION, None, 0.0, motion, "gross_motion", observed_at)
             return _unusable("insufficient_data")
         ts = np.array([s.ts for s in run])
-        gaps = np.diff(ts)
-        span = float(ts[-1] - ts[0])
-        undersampled = float(gaps[gaps > 0.5 / cfg.band_high_hz].sum())
-        if (ts.size - 1) / span < cfg.min_fps or undersampled > 0.1 * span:
+        if not _regular(ts, cfg):
             return _unusable("irregular_timestamps")
-        found = estimate_periodicity(ts, np.stack([s.features for s in run]), cfg)
+        features = np.stack([s.features for s in run])
+        found = estimate_periodicity(ts, features, cfg)
+        if found.uncertain == "band_edge":
+            # A decaying peak from motion that ended many seconds ago can drift
+            # across a boundary. Only an independently quiet, complete recent
+            # window can resolve that case. An ongoing edge tone stays uncertain.
+            i = int(np.searchsorted(ts, ts[-1] - cfg.min_window_s, side="right")) - 1
+            if i > 0 and _regular(ts[i:], cfg):
+                recent = estimate_periodicity(ts[i:], features[i:], cfg)
+                if (
+                    not recent.uncertain
+                    and recent.confidence < cfg.periodic_confidence
+                    and recent.amplitude < cfg.min_amplitude
+                ):
+                    found = recent
         if found.uncertain:
-            return _unusable("unresolved_spectrum")
+            return _unusable(found.uncertain)
         if found.confidence >= cfg.periodic_confidence and found.amplitude >= cfg.min_amplitude:
             return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic", observed_at)
         return Result(Status.NO_MOTION, None, found.confidence, motion, "no_motion", observed_at)
+
+
+def _regular(ts: FloatArray, cfg: SignalConfig) -> bool:
+    gaps = np.diff(ts)
+    span = float(ts[-1] - ts[0])
+    undersampled = float(gaps[gaps > 0.5 / cfg.band_high_hz].sum())
+    return (ts.size - 1) / span >= cfg.min_fps and undersampled <= 0.1 * span
 
 
 def _unusable(reason: str) -> Result:
