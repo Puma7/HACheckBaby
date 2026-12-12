@@ -176,6 +176,45 @@ SCENARIO cardiac_only
 PHASE_SINE 0.0 121 0.1 0.0 0.0 0.15 1.5333333 0.0 0.70
 EVAL 12.0
 
+# Weak periodic motion must not become silence after a strong signal.
+SCENARIO weak04
+PHASE_SINE 0.0 141 0.1 0.60 0.50 0.0 0.0 0.0 0.70
+EVAL 14.0
+PHASE_SINE 14.1 40 0.1 0.04 0.50 0.0 0.0 0.0 0.70
+EVAL 18.0
+PHASE_SINE 18.1 360 0.1 0.04 0.50 0.0 0.0 0.0 0.70
+EVAL 54.0
+
+# History must not briefly restore a rate at t=20 after an amplitude drop.
+SCENARIO weak06
+PHASE_SINE 0.0 141 0.1 0.60 0.50 0.0 0.0 0.0 0.70
+EVAL 14.0
+PHASE_SINE 14.1 40 0.1 0.06 0.50 0.0 0.0 0.0 0.70
+EVAL 18.0
+PHASE_SINE 18.1 20 0.1 0.06 0.50 0.0 0.0 0.0 0.70
+EVAL 20.0
+PHASE_SINE 20.1 60 0.1 0.06 0.50 0.0 0.0 0.0 0.70
+EVAL 26.0
+
+# Out-of-band tones below input Nyquist that alias on the 128-point grid.
+SCENARIO alias95
+PHASE_SINE 0.0 241 0.05 0.29 9.50 0.0 0.0 0.0 0.70
+EVAL 12.0
+
+SCENARIO alias_exact
+PHASE_SINE 0.0 255 0.047244094488188976 0.20 9.883333333 0.0 0.0 0.0 0.70
+EVAL 12.0
+
+# A third harmonic in the mixed phase channel is ambiguous.
+SCENARIO harmonic3
+PHASE_SINE 0.0 121 0.1 0.60 0.70 0.12 2.10 0.0 0.70
+EVAL 12.0
+
+# True in-band tones, with the second clear of a breathing harmonic.
+SCENARIO in_band_pair
+PHASE_SINE 0.0 255 0.047244094488188976 0.60 0.70 0.12 2.40 0.0 0.70
+EVAL 12.0
+
 SCENARIO conflict
 TARGETS 1.0 1 0.70 0.50 0 1
 DIST 1.0 1 70.0

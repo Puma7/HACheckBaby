@@ -679,6 +679,33 @@ mod tests {
                 && l.contains("in_bed=1")
                 && l.contains("status=periodic")
         }));
+        // Pin expected outcomes, including the positive control. A matching
+        // regression in both implementations would otherwise pass comparison.
+        for (scenario, status, rates) in [
+            ("weak04 t=14.00", "periodic", "breath=30.0 heart=nan"),
+            ("weak04 t=18.00", "unusable", "breath=nan heart=nan"),
+            ("weak04 t=54.00", "unusable", "breath=nan heart=nan"),
+            ("weak06 t=14.00", "periodic", "breath=30.0 heart=nan"),
+            ("weak06 t=18.00", "unusable", "breath=nan heart=nan"),
+            ("weak06 t=20.00", "unusable", "breath=nan heart=nan"),
+            ("weak06 t=26.00", "unusable", "breath=nan heart=nan"),
+            ("alias95 t=12.00", "unusable", "breath=nan heart=nan"),
+            ("alias_exact t=12.00", "unusable", "breath=nan heart=nan"),
+            ("harmonic3 t=12.00", "periodic", "breath=42.0 heart=nan"),
+            (
+                "in_band_pair t=12.00",
+                "periodic",
+                "breath=42.0 heart=144.0",
+            ),
+        ] {
+            let prefix = format!("SCENARIO={scenario} status={status} ");
+            assert!(
+                lines
+                    .iter()
+                    .any(|l| l.starts_with(&prefix) && l.contains(rates)),
+                "expected {prefix}... {rates}"
+            );
+        }
     }
 
     #[test]

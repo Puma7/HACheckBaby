@@ -149,7 +149,7 @@ impl Default for Config {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 struct PhaseSample {
     t_s: f64,
     unwrapped_total: f32,
@@ -265,6 +265,54 @@ struct SpectrumPeak {
     notch_hz: f32,
 }
 
+// Fit offset + a*cos(wt) + b*sin(wt) to the recent native samples only.
+// Older, stronger cycles in the Hann window can otherwise sustain a stale rate.
+#[derive(Default)]
+struct RecentFit {
+    x: f32,
+    c: f32,
+    s: f32,
+    cc: f32,
+    cs: f32,
+    ss: f32,
+    xc: f32,
+    xs: f32,
+}
+
+impl RecentFit {
+    fn add(&mut self, value: f32, cosine: f32, sine: f32) {
+        self.x += value;
+        self.c += cosine;
+        self.s += sine;
+        self.cc += cosine * cosine;
+        self.cs += cosine * sine;
+        self.ss += sine * sine;
+        self.xc += value * cosine;
+        self.xs += value * sine;
+    }
+
+    fn supports(&self, count: usize, min_amp: f32) -> bool {
+        if count < 6 {
+            return false;
+        }
+        // Center all columns before solving, including for partial cycles.
+        let n = count as f32;
+        let u = self.cc - self.c * self.c / n;
+        let v = self.ss - self.s * self.s / n;
+        let w = self.cs - self.c * self.s / n;
+        let p = self.xc - self.x * self.c / n;
+        let q = self.xs - self.x * self.s / n;
+        let det = u * v - w * w;
+        if !det.is_finite() || det <= 1e-4 * n * n {
+            return false;
+        }
+        let a = (v * p - w * q) / det;
+        let b = (u * q - w * p) / det;
+        let power = a * a + b * b;
+        power.is_finite() && power >= min_amp * min_amp
+    }
+}
+
 pub struct Mr60bha2Processor {
     cfg: Config,
     applied: Config,
@@ -365,6 +413,14 @@ impl Default for Mr60bha2Processor {
 
 impl Mr60bha2Processor {
     pub fn new(cfg: Config) -> Self {
+        // A constant array avoids a full ring-sized stack temporary during
+        // initialization in the size-optimized RV32 build.
+        const EMPTY_RING: [PhaseSample; PHASE_RING_CAP] = [PhaseSample {
+            t_s: 0.0,
+            unwrapped_total: 0.0,
+            breath_phase: 0.0,
+            heart_phase: 0.0,
+        }; PHASE_RING_CAP];
         Self {
             cfg,
             applied: cfg,
@@ -423,7 +479,7 @@ impl Mr60bha2Processor {
             has_raw_heart: false,
             last_raw_heart_s: 0.0,
             raw_heart_rate: 0.0,
-            phase_ring: [PhaseSample::default(); PHASE_RING_CAP],
+            phase_ring: EMPTY_RING,
             phase_head: 0,
             phase_count: 0,
             phase_ts_ring: [0.0; PHASE_TS_CAP],
@@ -1499,27 +1555,66 @@ impl Mr60bha2Processor {
         var / (x.len() as f32)
     }
 
-    fn recent_rms(t: &[f32], x: &[f32], recent_start: f32) -> (f32, usize) {
+    // Test a grid winner at the original reception times. Resampling can fold
+    // higher frequencies into our bands. This cannot detect aliasing upstream.
+    fn supported_on_input(
+        t: &[f32],
+        x: &[f32],
+        peak: &SpectrumPeak,
+        recent_n: usize,
+        min_recent_amp: f32,
+    ) -> bool {
+        let reference = x[x.len() - 1];
+        let mean = x.iter().map(|&v| v - reference).sum::<f32>() / x.len() as f32;
+        let mut recent = RecentFit::default();
+        let omega = TWO_PI * peak.notch_hz;
+        let (mut c, mut s) = (0.0, 0.0);
+        for (i, (&ti, &xi)) in t.iter().zip(x).enumerate() {
+            let d = (xi - reference) - mean;
+            let angle = omega * ti;
+            let cosine = libm::cosf(angle);
+            let sine = libm::sinf(angle);
+            c += d * cosine;
+            s += d * sine;
+            if i >= x.len() - recent_n {
+                recent.add(xi - reference, cosine, sine);
+            }
+        }
+        // Require 2 * |C| / n >= peak.amp / 2.
+        let target = x.len() as f32 * peak.amp;
+        let power = c * c + s * s;
+        power.is_finite()
+            && 16.0 * power >= target * target
+            && (min_recent_amp == 0.0 || recent.supports(recent_n, min_recent_amp))
+    }
+
+    fn recent_rms(t: &[f32], x: &[f32], recent_start: f32) -> (f32, usize, bool) {
+        let reference = x[x.len() - 1];
         let mut mean = 0.0f32;
         let mut cnt = 0usize;
         for (&ti, &xi) in t.iter().zip(x.iter()) {
             if ti >= recent_start {
-                mean += xi;
+                mean += xi - reference;
                 cnt += 1;
             }
         }
         if cnt < 6 {
-            return (0.0, cnt);
+            return (0.0, cnt, false);
         }
         mean /= cnt as f32;
-        let mut var_sum = 0.0f32;
-        for (&ti, &xi) in t.iter().zip(x.iter()) {
-            if ti >= recent_start {
-                let d = xi - mean;
-                var_sum += d * d;
+        let (mut var_sum, mut last, mut product, mut power) = (0.0, 0.0, 0.0, 0.0);
+        for (i, &xi) in x[x.len() - cnt..].iter().enumerate() {
+            let d = (xi - reference) - mean;
+            var_sum += d * d;
+            if i != 0 {
+                product += d * last;
+                power += d * d + last * last;
             }
+            last = d;
         }
-        (libm::sqrtf(var_sum / (cnt as f32)), cnt)
+        // Positive short-lag structure vetoes silence, even at very low RMS.
+        let coherent = power > cnt as f32 * 1e-10 && 2.0 * product > 0.20 * power;
+        (libm::sqrtf(var_sum / cnt as f32), cnt, coherent)
     }
 
     fn evaluate_phase_dsp(&mut self, now_s: f64, out: &mut Output) {
@@ -1530,24 +1625,24 @@ impl Mr60bha2Processor {
         };
         let mut t_arr = [0.0f32; PHASE_RING_CAP];
         let mut x_arr = [0.0f32; PHASE_RING_CAP];
-        let mut b_arr = [0.0f32; PHASE_RING_CAP];
-        let mut h_arr = [0.0f32; PHASE_RING_CAP];
+        let mut channel = [0.0f32; PHASE_RING_CAP];
         let mut n = 0usize;
 
         let oldest = (self.phase_head + PHASE_RING_CAP - self.phase_count) % PHASE_RING_CAP;
         let cutoff = now_s - f64::from(self.cfg.phase_window_s);
-        for i in 0..self.phase_count {
-            let s = self.phase_ring[(oldest + i) % PHASE_RING_CAP];
-            if s.t_s >= cutoff
-                && (!self.has_gross_motion
-                    || s.t_s > self.last_gross_motion_s + f64::from(self.cfg.gross_motion_hold_s))
-            {
-                t_arr[n] = (s.t_s - cutoff) as f32;
-                x_arr[n] = s.unwrapped_total;
-                b_arr[n] = s.breath_phase;
-                h_arr[n] = s.heart_phase;
-                n += 1;
-            }
+        let samples = (0..self.phase_count)
+            .map(|i| &self.phase_ring[(oldest + i) % PHASE_RING_CAP])
+            .filter(|s| {
+                s.t_s >= cutoff
+                    && (!self.has_gross_motion
+                        || s.t_s
+                            > self.last_gross_motion_s + f64::from(self.cfg.gross_motion_hold_s))
+            });
+        for s in samples.clone() {
+            t_arr[n] = (s.t_s - cutoff) as f32;
+            x_arr[n] = s.unwrapped_total;
+            channel[n] = s.breath_phase;
+            n += 1;
         }
 
         let span = if n >= 2 { t_arr[n - 1] - t_arr[0] } else { 0.0 };
@@ -1564,23 +1659,25 @@ impl Mr60bha2Processor {
         out.quality = "low_confidence";
         let t_slice = &t_arr[..n];
         let x_slice = &x_arr[..n];
-        let b_slice = &b_arr[..n];
-        let h_slice = &h_arr[..n];
+        let b_slice = &channel[..n];
 
         let has_breath_channel = Self::array_variance(b_slice) > 1e-5;
 
         let recent_start = t_slice[n - 1] - self.cfg.recent_quiet_s;
-        let (total_recent, recent_n) = Self::recent_rms(t_slice, x_slice, recent_start);
+        let (total_recent, recent_n, total_coherent) =
+            Self::recent_rms(t_slice, x_slice, recent_start);
         if recent_n >= 6 {
-            let breath_recent = if has_breath_channel {
-                Self::recent_rms(t_slice, b_slice, recent_start).0
-            } else {
-                0.0
-            };
+            // A channel too weak to produce a rate can still disprove silence.
+            let (breath_recent, _, breath_coherent) =
+                Self::recent_rms(t_slice, b_slice, recent_start);
             let best_recent = total_recent.max(breath_recent);
             if best_recent < 0.45 * self.cfg.min_breath_amp_rad {
                 out.phase_amplitude = best_recent;
                 out.phase_snr = 0.0;
+                if total_coherent || breath_coherent || best_recent >= 0.005 {
+                    self.saw_valid_phase_breath = false;
+                    return;
+                }
                 if self.saw_valid_phase_breath {
                     out.quality = "quiet";
                     out.status = VitalStatus::NoMotion;
@@ -1605,6 +1702,7 @@ impl Mr60bha2Processor {
 
         let mut b_peak =
             Self::scan_uniform_goertzel(&x_grid[..m], fs, b_min, b_max, 0.02, 0.10, 2.00);
+        let mut b_input = x_slice;
         if has_breath_channel {
             let mut b_grid = [0.0f32; DSP_GRID_CAP];
             Self::resample_uniform(t_slice, b_slice, &mut b_grid[..m]);
@@ -1621,6 +1719,7 @@ impl Mr60bha2Processor {
             }
             if bp_ok && (!total_ok || bp_peak.snr > b_peak.snr) {
                 b_peak = bp_peak;
+                b_input = b_slice;
             }
         }
         out.phase_amplitude = b_peak.amp;
@@ -1634,12 +1733,30 @@ impl Mr60bha2Processor {
             return;
         }
 
+        if !Self::supported_on_input(
+            t_slice,
+            b_input,
+            &b_peak,
+            recent_n,
+            self.cfg.min_breath_amp_rad,
+        ) {
+            self.saw_valid_phase_breath = false;
+            return;
+        }
+
         self.saw_valid_phase_breath = true;
         out.quality = "periodic";
         out.status = VitalStatus::Periodic;
         out.breath_rate = b_peak.freq_hz * 60.0;
 
-        let h_peak = if Self::array_variance(h_slice) > 1e-5 {
+        // The breathing channel is no longer needed. Reuse its buffer with
+        // exactly the same filtered ring indices, including across wraparound.
+        let h_slice = &mut channel[..n];
+        for (value, sample) in h_slice.iter_mut().zip(samples) {
+            *value = sample.heart_phase;
+        }
+        let dedicated_heart = Self::array_variance(h_slice) > 1e-5;
+        let h_peak = if dedicated_heart {
             let mut h_grid = [0.0f32; DSP_GRID_CAP];
             Self::resample_uniform(t_slice, h_slice, &mut h_grid[..m]);
             Self::scan_uniform_goertzel(
@@ -1667,11 +1784,24 @@ impl Mr60bha2Processor {
             )
         };
 
-        if h_peak.stable
-            && h_peak.freq_hz - b_peak.freq_hz >= 1.0 / span
-            && h_peak.amp >= self.cfg.min_heart_amp_rad
-            && h_peak.snr >= self.cfg.min_heart_snr
+        if !h_peak.stable
+            || h_peak.freq_hz - b_peak.freq_hz < 1.0 / span
+            || h_peak.amp < self.cfg.min_heart_amp_rad
+            || h_peak.snr < self.cfg.min_heart_snr
         {
+            return;
+        }
+        if !dedicated_heart {
+            // A harmonic in the mixed signal cannot establish a second source.
+            let multiple = libm::roundf(h_peak.notch_hz / b_peak.notch_hz);
+            if multiple >= 2.0
+                && libm::fabsf(h_peak.notch_hz - multiple * b_peak.notch_hz) <= 1.0 / span
+            {
+                return;
+            }
+        }
+        let h_input = if dedicated_heart { h_slice } else { x_slice };
+        if Self::supported_on_input(t_slice, h_input, &h_peak, 0, 0.0) {
             out.heart_rate = h_peak.freq_hz * 60.0;
         }
     }

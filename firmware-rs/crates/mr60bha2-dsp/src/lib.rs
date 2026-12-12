@@ -118,6 +118,70 @@ mod tests {
     }
 
     #[test]
+    fn weak_motion_on_either_channel_invalidates_quiet_evidence() {
+        for (total_amp, breath_amp) in [(0.04, 0.04), (0.06, 0.06), (0.0007, 0.0), (0.0, 0.0007)] {
+            let mut p = Mr60bha2Processor::default();
+            for i in 0..=320 {
+                let t = f64::from(i) / 10.0;
+                let signal = libm::sin(core::f64::consts::PI * t) as f32;
+                let (total, breath) = match i {
+                    0..=140 => (0.60 * signal, 0.0),
+                    141..=260 => (total_amp * signal, breath_amp * signal),
+                    // Dropping to flat input cannot restore old evidence.
+                    _ => (0.0, 0.0),
+                };
+                feed_frame(&mut p, &distance_frame(1, 70.0), t);
+                feed_frame(&mut p, &phase_frame(total, breath, 0.0), t);
+                if i == 140 {
+                    assert_eq!(p.evaluate(t).status, VitalStatus::Periodic);
+                } else if i >= 180 && i % 20 == 0 {
+                    let out = p.evaluate(t);
+                    assert_eq!(out.status, VitalStatus::Unusable);
+                    assert_eq!(out.quality, "low_confidence");
+                    assert!(out.breath_rate.is_nan() && out.heart_rate.is_nan());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn check_native_support_on_the_selected_channel() {
+        // A 255-sample window is decimated exactly 2:1 on the 128-point grid.
+        // The high tones are indistinguishable from the low ones on that grid.
+        let grid_hz = 127.0 / 12.0;
+        for (b_hz, h_hz, expect_breath, expect_heart) in [
+            (0.70, 2.10, true, true),
+            (grid_hz - 0.70, 2.10, false, false),
+            (0.70, grid_hz - 2.10, true, false),
+        ] {
+            let mut p = Mr60bha2Processor::default();
+            // Pre-roll wraps the ring and leaves a sample outside the window.
+            for i in 0..=381 {
+                let t = 6.0 * f64::from(i) / 127.0;
+                let angle = core::f64::consts::TAU * t;
+                let b = (0.2 * libm::sin(b_hz * angle)) as f32;
+                let h = (0.12 * libm::sin(h_hz * angle)) as f32;
+                feed_frame(&mut p, &distance_frame(1, 70.0), t);
+                feed_frame(&mut p, &phase_frame(0.0, b, h), t);
+            }
+            let out = p.evaluate(18.0);
+            if expect_breath {
+                assert_eq!(out.status, VitalStatus::Periodic);
+                assert!((out.breath_rate - 42.0).abs() < 1.0);
+            } else {
+                assert_eq!(out.status, VitalStatus::Unusable);
+                assert!(out.breath_rate.is_nan());
+            }
+            if expect_heart {
+                // A dedicated channel may coincide with a harmonic.
+                assert!((out.heart_rate - 126.0).abs() < 1.0);
+            } else {
+                assert!(out.heart_rate.is_nan());
+            }
+        }
+    }
+
+    #[test]
     fn pending_empty_bed_and_post_motion_never_emit_false_no_motion() {
         let cfg = Config {
             leave_delay_s: 60.0,

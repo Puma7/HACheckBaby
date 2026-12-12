@@ -217,6 +217,7 @@ void test_breath_phase_channel_fallback_and_heart_phase() {
   auto out = proc.evaluate(14.0);
   CHECK(out.status == VitalStatus::PERIODIC);
   CHECK(std::fabs(out.breath_rate - 18.0f) < 2.5f);
+  CHECK(out.from_breath_channel && std::fabs(out.breath_fine_hz - 0.3f) < 0.01f);
   CHECK(std::fabs(out.heart_rate - 66.0f) < 4.0f);
 }
 
@@ -900,6 +901,144 @@ void test_evidence_epochs() {
   }
 }
 
+void test_weak_signal_is_not_quiet() {
+  // Earlier versions confused weak signals with flat input at t=18, or
+  // briefly restored the old rate at t=20 for a drop to 0.06 rad.
+  // With no new qualified cycles, losing a weak signal must not re-arm silence.
+  for (int mode : {0, 1, 2, 3, 4, 5, 6}) {
+    Mr60bha2Processor proc;
+    const float weak[] = {0, 0.04f, 0.001f, 0.001f, 0, 0.06f, 0.06f};
+    for (int i = 0; i <= 600; ++i) {
+      const double t = i / 10.0;
+      const float wave = static_cast<float>(std::sin(kTwoPi * 0.5 * t));
+      const float amp = i < 140 ? 0.6f : i >= 540 ? 0.0f : weak[mode];
+      const float b = amp * wave;
+      float total = (mode == 3 && i >= 140) ? 0.0f : b;
+      if (mode == 4 && i >= 140 && i < 540) total = (i % 2 == 0) ? 0.008f : -0.008f;
+      if (mode == 6 && i < 540) total += 0.08f * std::sin(kTwoPi * 2.0f * static_cast<float>(t));
+      feed_frame(proc, distance_frame(1,70), t);
+      feed_frame(proc, phase_frame(total, mode == 4 || mode == 6 ? 0.0f : b, 0), t);
+      if (i % 20 != 0) continue;
+      const auto out = proc.evaluate(t);
+      if (i == 120) {
+        CHECK(out.status == VitalStatus::PERIODIC);
+        CHECK(std::fabs(out.breath_fine_hz - 0.5f) < 0.01f);
+        CHECK(out.phase_start_s == 0 && out.phase_end_s == t);
+      }
+      if (i < 180) continue;
+      CHECK(out.status == (mode == 0 ? VitalStatus::NO_MOTION : VitalStatus::UNUSABLE));
+      CHECK(std::isnan(out.breath_fine_hz) && !out.from_breath_channel);
+      CHECK(std::isnan(out.phase_start_s) && std::isnan(out.phase_end_s));
+    }
+  }
+}
+
+void test_recent_amplitude_fit() {
+  // Partial cycles need an offset fit, including when a channel has a DC bias.
+  for (const auto profile : {Profile::INFANT, Profile::ADULT}) {
+    Mr60bha2Processor proc;
+    proc.set_profile(profile);
+    const double hz = profile == Profile::INFANT ? 0.37 : 0.24;
+    for (int i = 0; i <= 120; ++i) {
+      const double t = i/10.0;
+      const float b = static_cast<float>(1.2 + 0.09 * std::sin(kTwoPi * hz * t + 0.7));
+      feed_frame(proc, phase_frame(0, b, 0), t);
+    }
+    feed_frame(proc, distance_frame(1,70), 12);
+    const auto out = proc.evaluate(12);
+    CHECK(out.status == VitalStatus::PERIODIC && out.from_breath_channel);
+    CHECK(std::fabs(out.breath_fine_hz - hz) < 0.01);
+  }
+}
+
+void test_diagnostic_snapshot_validity() {
+  Mr60bha2Processor ready;
+  for (int i = 0; i <= 120; ++i) {
+    const double t = i/10.0;
+    const float b = static_cast<float>(0.6 * std::sin(kTwoPi * 0.5 * t));
+    feed_frame(ready, phase_frame(b,0,0), t);
+  }
+  feed_frame(ready, distance_frame(1,70), 12);
+  const auto out = ready.evaluate(12);
+  const double end = out.phase_end_s;
+  CHECK(ready.phase_current(end,12));
+  CHECK(!ready.phase_current(end,12.31));
+  CHECK(!ready.phase_current(end,11.99));
+  CHECK(!ready.phase_current(end,NAN));
+  CHECK(!ready.phase_current(NAN,12));
+  for (int mode : {0, 1, 2, 3, 4, 5, 6, 7}) {
+    auto proc = ready;
+    feed_frame(proc, phase_frame(0.18f,0,0), 12.1);
+    CHECK(proc.phase_current(end,12.1));
+    switch (mode) {
+      case 0: proc.reset_tracking(); break;
+      case 1: proc.set_profile(Profile::ADULT); break;
+      case 2: feed_frame(proc, phase_frame(2.5f,0,0), 12.2); break;  // gross motion
+      case 3: feed_frame(proc, phase_frame(0.4f,0,0), 12.3); break;  // timing fault
+      case 4:
+        feed_frame(proc, distance_frame(0,0), 12.2);
+        feed_frame(proc, distance_frame(1,70), 12.3);
+        break;
+      case 5: feed_frame(proc, targets_frame({{0,1.1f,0,1}}),12.2); break;  // conflict
+      case 6: feed_frame(proc, targets_frame({{0,0.7f,0,1},{0.1f,0.7f,0,2}}),12.2); break;
+      case 7: CHECK(proc.evaluate(12.1).phase_end_s == 12.1); break;
+    }
+    CHECK(!proc.phase_current(end,12.3));
+  }
+  for (int i = 121; i <= 221; ++i) feed_frame(ready, phase_frame(0,0,0), i/10.0);
+  CHECK(!ready.phase_current(end,22.1));  // phase is fresh, position is stale
+}
+
+void test_decimated_peaks_require_projected_input_energy() {
+  // Each out-of-band tone is below the original Nyquist frequency. The
+  // 128-sample grid folds it into the motion or heart search band.
+  for (int mode : {0, 1, 2, 3}) {
+    Mr60bha2Processor proc;
+    const bool exact = mode != 0;
+    const double sample_rate = exact ? 127.0/6.0 : 20.0;
+    const int intervals = exact ? 254 : 240;
+    const double f = exact ? 127.0/12.0 - (mode == 3 ? 2.3 : 0.7) : 9.5;
+    for (int i = 0; i <= intervals*4; ++i) {
+      const double t = i/sample_rate;
+      const float x = static_cast<float>((exact ? 0.20 : 0.29) * std::sin(kTwoPi * f * t));
+      const float total = mode == 3 ? static_cast<float>(0.6 * std::sin(kTwoPi * 0.7 * t))
+                                    : mode == 2 ? 0.0f : x;
+      feed_frame(proc, distance_frame(1,70), t);
+      feed_frame(proc, phase_frame(total, mode == 2 ? x : 0, mode == 3 ? x : 0), t);
+      if (i == 0 || i % intervals != 0) continue;
+      const auto out = proc.evaluate(t);
+      CHECK(std::isnan(out.heart_rate));
+      if (mode == 3) {
+        CHECK(out.status == VitalStatus::PERIODIC && std::fabs(out.breath_rate - 42.0f) < 1.0f);
+      } else {
+        CHECK(out.status == VitalStatus::UNUSABLE && std::isnan(out.breath_rate));
+      }
+    }
+  }
+}
+
+void test_harmonic_ambiguity_and_phase_view() {
+  for (int harmonic : {3, 4}) {
+    Mr60bha2Processor proc;
+    for (int i = 0; i <= 1200; ++i) {
+      const double t = i/25.0;
+      const double angle = kTwoPi * 0.7 * t;
+      const float x = static_cast<float>(0.6 * std::sin(angle) + 0.12 * std::sin(harmonic * angle));
+      feed_frame(proc, distance_frame(1,70), t);
+      feed_frame(proc, phase_frame(x,0,0), t);
+      if (i < 300 || i % 50 != 0) continue;
+      const auto out = proc.evaluate(t);
+      CHECK(out.status == VitalStatus::PERIODIC && std::fabs(out.breath_rate - 42.0f) < 1.0f);
+      CHECK(std::isnan(out.heart_rate));
+      CHECK(!out.from_breath_channel && std::fabs(out.breath_fine_hz - 0.70f) < 0.01f);
+      CHECK(proc.phase_sample_count() == PHASE_RING_CAP);
+      CHECK(proc.phase_sample(0).t_s == out.phase_start_s);
+      CHECK(proc.phase_sample(proc.phase_sample_count()-1).t_s == out.phase_end_s);
+      CHECK(out.phase_start_s == (i-255)/25.0 && out.phase_end_s == t);
+    }
+  }
+}
+
 void test_position_integrity_and_config_epochs() {
   Mr60bha2Processor proc;
   feed_frame(proc, distance_frame(1,70), 0);
@@ -937,6 +1076,11 @@ void test_position_integrity_and_config_epochs() {
 
 int main() {
   test_phase_rejection_and_recovery();
+  test_weak_signal_is_not_quiet();
+  test_recent_amplitude_fit();
+  test_diagnostic_snapshot_validity();
+  test_decimated_peaks_require_projected_input_energy();
+  test_harmonic_ambiguity_and_phase_view();
   test_evidence_epochs();
   test_position_integrity_and_config_epochs();
   test_protocol_and_checksum_resync();
