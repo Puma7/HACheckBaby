@@ -22,16 +22,27 @@ jobs:
           python - <<'PY'
           import json, pathlib, subprocess, sys
           import homeassistant
-          manifest = pathlib.Path(homeassistant.__file__).parent / "components/esphome/manifest.json"
-          requirements = json.loads(manifest.read_text())["requirements"]
-          subprocess.check_call([sys.executable, "-m", "pip", "install", *requirements])
-          import aioesphomeapi
+          components = pathlib.Path(homeassistant.__file__).parent / "components"
+          requirements = set()
+          for domain in ("esphome", "bluetooth", "usb", "zeroconf", "network", "dhcp"):
+              manifest = components / domain / "manifest.json"
+              requirements.update(json.loads(manifest.read_text()).get("requirements", []))
+          subprocess.check_call([sys.executable, "-m", "pip", "install", *sorted(requirements)])
+          from homeassistant.components.esphome.entry_data import RuntimeEntryData
           PY
       - run: pytest
       # Both checkers parse Home Assistant's own sources, so they must assume
       # the Python version this job runs.
       - run: mypy --python-version ${{ matrix.python-version }} custom_components/checkbaby/
       - run: pyright --pythonversion ${{ matrix.python-version }}
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s hardware
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openscad
+      - run: bash hardware/3d-prints/build_stls.sh --check
   engine:
     runs-on: ubuntu-latest
     defaults:
