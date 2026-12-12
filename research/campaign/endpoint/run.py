@@ -231,6 +231,8 @@ def checks():
         hz, _ = quadratic_phase(t, x, 45)
         assert abs(hz - 60 * (0.75 + 6 * slope)) < 0.01
     assert math.isnan(quadratic_phase(t, np.ones_like(t), 45)[0])
+    exact, gain = quadratic_phase(t, 0.32 * np.sin(2 * np.pi * 0.75 * t + 0.4), 45)
+    assert abs(exact - 45) < 1e-6 and gain == 0.0
     block = np.array([[30.0, 32.0, 33.0], [30.0, np.nan, 30.0]])
     out = list(
         measure(

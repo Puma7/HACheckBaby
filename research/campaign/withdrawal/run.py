@@ -109,7 +109,8 @@ def main() -> None:
         if path.is_dir() or path.suffix.lower() != ".csv":
             path = path / "results.csv"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(result, encoding="utf-8", newline="")
+        with path.open("x", encoding="utf-8", newline="") as output:
+            output.write(result)
     else:
         sys.stdout.write(result)
 

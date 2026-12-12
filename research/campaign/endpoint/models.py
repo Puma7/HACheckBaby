@@ -57,7 +57,8 @@ def quadratic_phase(t, x, seed):
     if final is None or not 20 <= endpoint <= 84:
         return math.nan, 0.0
     ref_error = np.sum(taper * base[0] ** 2)
-    gain = 1 - np.sum(taper * final[0] ** 2) / max(ref_error, 1e-12)
+    # A perfect seed offers no residual energy to improve on.
+    gain = 1 - np.sum(taper * final[0] ** 2) / ref_error if ref_error > 1e-12 else 0.0
     return float(endpoint), float(gain)
 
 

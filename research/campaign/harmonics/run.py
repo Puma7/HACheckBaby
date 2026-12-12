@@ -154,7 +154,7 @@ def main():
     rows = aggregate(trials, replay(trials))
     verify(rows, args.quick)
     if args.out:
-        with args.out.open("w", newline="", encoding="utf-8") as handle:
+        with args.out.open("x", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle, lineterminator="\n")
             writer.writerow((*Case._fields, *COUNTS))
             for case, counts in rows.items():
