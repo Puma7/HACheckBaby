@@ -67,6 +67,9 @@ class EvidenceR3Test(unittest.TestCase):
 
     def test_slips_and_low_amplitude_failures(self):
         shifts = table("r3/slip.csv")
+        for method in ("adaptive", "piecewise", "offset_test"):
+            self.assertEqual(shifts["stop", method]["reported"], 75)
+            self.assertEqual(shifts["stop", method]["windows"], 144)
         slip = shifts["slip", "offset_test"]
         self.assertLess(slip["within2"], 0.8 * slip["windows"])
         self.assertEqual((slip["within2"], slip["windows"]), (83, 144))
@@ -84,6 +87,38 @@ class EvidenceR3Test(unittest.TestCase):
         self.assertEqual(weak["step_drop", "veto"]["lost"], 6)
         for row in weak.values():
             self.assertEqual(row["reported"] + row["withheld"], row["windows"])
+
+    def test_paired_stop_times_and_noise(self):
+        rows = table("r3/stops.csv", ("scene", "age", "fs", "method"))
+        self.assertEqual(len(rows), 240)
+        for (scene, age, fs, method), row in rows.items():
+            self.assertEqual(row["windows"], 32)
+            ref = rows[scene, age, fs, "piecewise"]
+            if method == "floor":
+                self.assertLessEqual(row["reported"], ref["reported"])
+                if "within2" in row:
+                    hits = row["within2"] + row["lost_vs_step"]
+                    self.assertEqual(hits, ref["within2"])
+            if method == "adaptive":
+                self.assertEqual(row["reported"], ref["reported"])
+
+        def combined(scene, method, field):
+            return [
+                sum(rows[scene, age, fs, method][field] for fs in ("10", "25"))
+                for age in ("0.4", "0.6", "0.8", "1.0", "1.2")
+            ]
+
+        self.assertEqual(
+            combined("stop", "adaptive", "reported"), [64, 64, 59, 0, 0]
+        )
+        self.assertEqual(combined("stop", "floor", "reported"), [3, 1, 1, 0, 0])
+        self.assertEqual(
+            combined("loud", "floor", "reported"), [53, 50, 50, 45, 44]
+        )
+        self.assertGreater(rows["impulse", "0.6", "10", "floor"]["reported"], 1.6)
+        ref = rows["weak", "0.6", "10", "piecewise"]["within2"]
+        self.assertLess(rows["weak", "0.6", "10", "floor"]["within2"], 0.9 * ref)
+        self.assertEqual(sum(combined("step", "floor", "lost_vs_step")), 0)
 
     def test_aliases_and_fallback(self):
         mixture = table("interference/summary.csv")

@@ -30,6 +30,7 @@ SUITES = {
     "adaptive/weak": ("weak.csv", 2),
     "r3/run": ("summary.csv", 3),
     "r3/slip": ("slip.csv", 2),
+    "r3/stops": ("stops.csv", 4),
     "faint/run": ("summary.csv", 2),
     "interference/run": ("summary.csv", 2),
     "interference/center": ("center.csv", 2),
