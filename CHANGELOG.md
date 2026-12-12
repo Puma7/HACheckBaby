@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### MR60BHA2 controller 0.1.0-alpha.1 · bench only
+
+- Compare five movement estimates without reflashing. The ESPHome device page exposes Lab Algorithms, individual switches, three live parameters and paired diagnostic records. Reboot disables experiments. See the [experiment guide](docs/development/radar-lab.md) and [controller OTA instructions](docs/development/ota-and-runtime.md).
+- The live DSP changes even with the lab off. New checks reject ambiguous weak motion, unsupported interpolation peaks and additional harmonic collisions. Expect more withheld values. The [Rust library](firmware-rs/README.md) is now 0.1.1. These are separate from the Home Assistant package version and the radar module's version.
+- [Offline benchmarks](research/README.md) use synthetic signals. Physical timing, source attribution and accuracy remain unverified. Keep movement alerts off.
+
 ### Before upgrading
 
 - **Withdrawn guidance.** This section supersedes earlier claims about crib mounting, camera fit, collision checks, radar accuracy and alert readiness. Keep all devices, power supplies and the entire cable path at least 1 m from every part of the cot and out of reach. Attach nothing to the cot. Use independent supports that cannot fall into it. Retire previous prints. The revised [models](hardware/3d-prints/README.md) are bench prototypes only. The basic Reolink E1 requires a Home Hub or NVR for RTSP. Verify the exact camera revision.

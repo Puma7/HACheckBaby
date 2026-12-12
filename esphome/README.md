@@ -10,6 +10,10 @@ ESPHome on the XIAO ESP32-C6 processes the MR60BHA2 UART stream. Flashing the XI
 
 Checks include phase timing, spectral ambiguity and position conflicts. Uncertain attribution or poor signal quality can produce `unusable`. The `periodic` status denotes periodic movement. The `no_motion` status has no diagnostic meaning. See the [source guide](../docs/en/vital-sources.md) for raw values and outages.
 
+## Controller 0.1.0-alpha.1
+
+The [OTA guide](../docs/development/ota-and-runtime.md) covers installation and USB recovery. In the ESPHome device page in HA, select **Lab Algorithms → All** for a paired comparison on a test fixture. The [experiment guide](../docs/development/radar-lab.md) explains the five methods, switches, parameters and exported records. Restarting returns the lab to **Off**. Keep Lab entities out of CheckBaby inputs.
+
 ## Scan bands and observed limits
 
 The profile names identify signal-processing settings for bench tests. A frequency inside a scan band can still be rejected. In a software sweep, a clean 0.6 rad motion tone was combined with a 0.08 rad tone at 120/min. The table describes only the motion estimate.
@@ -26,7 +30,7 @@ These observations depend on sampling, window length and input signal. The secon
 1. In Home Assistant's **ESPHome Builder** (or local ESPHome CLI):
    - Copy the folder `esphome/components/checkbaby_mr60bha2/` into your ESPHome config directory under `components/checkbaby_mr60bha2/` (or uncomment the GitHub `external_components:` block in the YAML).
    - Copy `esphome/mr60bha2-checkbaby.yaml` into your ESPHome config directory and ensure `secrets.yaml` defines `wifi_ssid`, `wifi_password`, `api_encryption_key` (generate with `openssl rand -base64 32`), `ota_password`, and `fallback_ap_password`. On ESPHome `< 2026.9`, replace `channel_colors: GRB` with `rgb_order: GRB`.
-2. Connect the MR60BHA2 kit via USB-C and install the firmware (subsequent updates work over Wi-Fi OTA).
+2. Connect the MR60BHA2 kit via USB-C and install the controller firmware. Later OTA updates require a reachable controller and compatible credentials. Keep a working USB image.
 3. Add the ESPHome device in Home Assistant (**Settings → Devices & services → ESPHome**).
 
 ## Bench connectivity check
@@ -75,4 +79,4 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 /tmp/test_mr60bha2_dsp
 ```
 
-A parallel `no_std` Rust implementation of the exact same UART parser and DSP core (with `riscv32imac-unknown-none-elf` cross-compilation, C FFI bridge, UART capture replay CLI, and a shared C++/Rust conformance check) lives in [`firmware-rs/`](../firmware-rs/README.md).
+The [Rust project](../firmware-rs/README.md) implements the UART parser and live DSP with a C FFI, replay CLI and shared output checks. The optional experiments run in the ESPHome C++ component. The Rust library alone cannot boot or install OTA updates.

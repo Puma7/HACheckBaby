@@ -1,0 +1,54 @@
+# Fünf Verfahren am selben Radarsignal vergleichen
+
+[English](radar-lab.md) · [Installation und OTA](ota-and-runtime.de.md) · [Abnahmeprotokoll](radar-validation.de.md) · [Simulation der Firmware](../../research/embedded/README.de.md) · [14 Offline-Verfahren](../../research/README.de.md)
+
+**Controller 0.1.0-alpha.1 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
+
+## Ohne erneutes Flashen umschalten
+
+1. Installiere [YAML und Komponente](../../esphome/README.de.md) aus demselben Commit auf dem XIAO. Prüfe in Home Assistant unter **Einstellungen → Geräte & Dienste → ESPHome** am Gerät **Controller Firmware**. **Radar Firmware** bezeichnet das separate Modul.
+2. Beginne mit **Lab Algorithms → Off**. Protokolliere Profil, Kalibrierung, Quelle, Qualität, Zeit, UART-Fehler, maximale Schleifenpause und freien Stack unter WLAN-Last. Die normale Auswertung läuft immer. Die Lab-Entitäten gehören in keine CheckBaby-Eingabefelder oder Alarmregeln.
+3. Wähle **All**. Die Auswahl **A** bis **E** beschränkt die Ausgaben auf ein Verfahren. Ändere einzelne Schalter **Lab … Enabled**, um beliebige Kombinationen zu bilden. **Custom** übernimmt die bisherige Auswahl. Von **Off** aus ist sie leer, bis ein Schalter aktiv ist. Der letzte ausgeschaltete Schalter setzt den Modus auf **Off**.
+4. Lies die wirksamen Werte nach dem nächsten Aktualisierungsintervall ab. Eine Änderung verwirft laufende Berechnungen und alte Ergebnisse. Ein reiner Laborwechsel erhält den gemeinsamen Datenpuffer. Warte für einen neuen Versuch mindestens ein vollständiges Fenster mit stabilen Bedingungen ab. Nach Neustart oder OTA ist das Labor aus, Standardparameter und die YAML-Kalibrierung gelten wieder.
+5. Exportiere **Lab Record** lokal, wenn du Verfahren paaren willst. Vergleiche Zeitfenster derselben Referenzbewegung. Die übrigen Sensoren erreichen HA einzeln. Eine neue Methode, die noch nicht eingebaut ist, braucht ein Firmware-Update.
+
+## Was wird geschätzt?
+
+Nur eine aktuell als periodisch eingeordnete Phase mit eindeutiger Belegung und ohne grobe Bewegung startet einen Vergleich. Rohwerte des Moduls genügen dafür nicht. Alle Varianten hängen von derselben vorangehenden Auswahl von Kanal und Frequenz ab. Die Schätzung betrifft Bewegung in Zyklen/min. Keine Variante liefert einen experimentellen Puls an HA.
+
+| Wahl | Berechnung | Grenze |
+| --- | --- | --- |
+| A | Referenz aus Hann-Fenster und Goertzel-Suche auf einem Raster von 0,02 Hz | Rasterabstand 1,2/min, keine Genauigkeitsgarantie |
+| B | Parabel durch den Spitzenwert und seine Nachbarn aus A | Ein zweiter Ton kann das Maximum verschieben |
+| C | Sinus, Kosinus, Offset und linearen Trend gemeinsam an den UART-Empfangszeiten schätzen | Gleiche Gewichte, störanfällig an den Rändern |
+| D | Modell C mit zeitbezogenen Hann-Gewichten | Randwerte zählen weniger, schnelle Änderungen kommen später an |
+| E | Zwei getrennte Hann-Anpassungen, lineare Fortschreibung vom Mittelpunkt der zweiten Hälfte bis zur letzten Probe | Zielt auf das Fensterende. Ein Nachbarton kann eine falsche Steigung erzeugen |
+
+A und B nutzen das reguläre Fenster. Für C bis E lässt sich der jüngste Ausschnitt wählen. Bei 25 Hz begrenzen 256 Ringplätze die Spanne auf ungefähr 10,2 s. Die Zeitstempel markieren den Empfang im Controller. Das genaue Aufnahmeintervall im Modul ist unbekannt. Das Labor prüft keine unabhängige Zielidentität und kann Fehler vor der Abtastung nicht rückgängig machen.
+
+| Einstellung | Bereich | Startwert | Wirkung auf C bis E |
+| --- | --- | --- | --- |
+| Lab Fit Window | 6–12 s | 12 s | Maximale Länge des jüngsten Ausschnitts |
+| Lab Search Radius | 0,01–0,04 Hz | 0,02 Hz | Radius um A, für E je Hälfte das 4,25-Fache bis höchstens 0,12 Hz |
+| Lab Minimum Fit | 0,25–0,95 | 0,50 | Mindestanteil erklärter Energie nach Abzug des Trends, bei E der schlechtere Teilwert |
+
+Ein hoher Fit ist keine Wahrscheinlichkeit einer korrekten Zuordnung. Kurze Fenster, zu wenige Perioden oder ein unzureichend bestimmtes Maximum können eine Ausgabe verhindern. Ergebnisse mit kleinerem Fehler bei deutlich mehr Ausfällen sind nicht automatisch besser.
+
+## Messprotokoll
+
+**Lab Record** enthält `off`, `waiting` oder einen Datensatz. Bei einem Formatfehler steht dort `invalid`. Die 19 Felder sind durch Kommas getrennt, Dezimaltrennzeichen ist der Punkt.
+
+~~~text
+v1,id,end_s,profile,mask,window_s,radius_hz,min_fit,n,span_s,A,B,C,D,E,fit_C,fit_D,fit_E,cost_us
+~~~
+
+- `id` gehört zum Heartbeat bei Beginn der Auswertung und läuft nach 999999 auf 0 zurück. `end_s` ist die Zeit der letzten Probe seit Start der Controller-Uhr. Trenne Sitzungen nach Neustart, behalte zusätzlich den HA-Zeitstempel und synchronisiere die Referenz unabhängig.
+- `profile` ist I oder A für den jeweiligen Suchbereich. Die Bits 1, 2, 4, 8, 16 der Maske stehen für A bis E. `n` und `span_s` beschreiben den für die Anpassungen verfügbaren Ausschnitt. `nan` bedeutet deaktiviert oder verworfen. Beachte die Maske.
+- `cost_us` summiert die gemessene Rechenzeit für Kopie und Teilschritte ohne Wartezeit und HA-Übertragung. Der Controller bearbeitet zwischen UART-Abfragen bis zu acht Schritte zu höchstens 32 Proben. Nach 1,5 ms beginnt kein weiterer Schritt in diesem Durchlauf. Ein einzelner Schritt kann länger dauern.
+- Bei verlorener Gültigkeit oder verpasster Frist wird die Vergleichsmessung verworfen. Der letzte abgeschlossene Datensatz kann während der nächsten Berechnung sichtbar bleiben. Paare nur über die gespeicherte ID. Ein Verlauf mit einzelnen Statuswechseln zählt weder alle ausgefallenen Fenster noch die Dauer von Ausfällen.
+
+## Welche Entscheidung folgt aus dem Versuch?
+
+Wiederhole denselben Ablauf mit Labor aus, einzelnen Varianten und allen Varianten unter hoher WLAN-Last. Prüfe vorab festgelegte Zeitpunkte mit konstantem Signal, Rampen, abruptem Stopp, schwachem Restsignal, Fremdbewegung, leerem Aufbau und Verbindungsabbruch. Erfasse Abdeckung und Fehler gegenüber der unabhängigen Referenz, falsche Ausgaben ohne Ziel, Zeit bis zur Rücknahme, UART-Verwerfungen, verpasste Fristen, größte Rechenscheibe und kleinste Stackreserve. Brich bei Neustarts, Datenverlust, verzögerten regulären Meldungen oder instabilen Zeitstempeln ab. Veröffentliche keine personenbezogenen Daten.
+
+Die reguläre Auswertung dieser Version prüft zusätzlich schwache kohärente Restsignale, die jüngste Amplitude und die Unterstützung eines Spektralmaximums auf den ursprünglichen Zeitpunkten. Im Mischkanal verwirft sie weitere mögliche Oberwellen als Pulskandidaten. Das kann häufiger zu fehlenden Werten führen. Diese Änderungen gelten auch bei **Off**. Für einen Vergleich mit der Vorgängerversion ist deren gesicherter Build oder ein separates Replay erforderlich. Eine Übernahme eines Versuchsverfahrens in die reguläre Auswertung erfordert eine gesonderte Prüfung.
