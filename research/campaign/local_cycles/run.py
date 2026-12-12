@@ -98,18 +98,10 @@ def make(seed, fs, scene):
 def estimates(samples):
     result = []
     for sample, row in zip(samples, SOURCE["native"](samples), strict=True):
-        status, count, *raw = row.split()
-        rates = [float(v) for v in raw]
-        n = int(count)
-        if len(rates) != 5 or bool(n) != (status == "periodic"):
-            raise ValueError(f"Unexpected reference result {row}")
+        n, rates = SOURCE["accepted_suffix"](sample, row)
         extra = EMPTY
         if n:
-            if n != min(256, len(sample.x)) or not math.isfinite(rates[0]):
-                raise ValueError("Unexpected DSP support")
             extra = local(sample.time[-n:], sample.x[-n:], rates[0])
-        elif not all(math.isnan(v) for v in rates):
-            raise ValueError("Rate despite rejected input")
         result.append([*rates, *extra])
     return np.array(result)
 

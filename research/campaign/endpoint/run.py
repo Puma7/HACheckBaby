@@ -118,6 +118,22 @@ def native(samples):
         return result.stdout.splitlines()
 
 
+def accepted_suffix(sample, line):
+    """Validate a native result and keep the exact suffix selected after motion."""
+    status, count, *raw = line.split()
+    rates = np.array(raw, dtype=float)
+    if len(rates) != 5 or np.any(np.isinf(rates)):
+        raise ValueError(line)
+    n = int(count)
+    if bool(n) != (status == "periodic"):
+        raise ValueError("unexpected gate outcome on these synthetic traces")
+    if n and (not 16 <= n <= min(256, len(sample.x)) or not np.isfinite(rates[0])):
+        raise ValueError("unexpected winning window")
+    if not n and np.any(np.isfinite(rates)):
+        raise ValueError("estimate escaped the gate")
+    return n, rates
+
+
 def run(split, indices):
     scenes = SCENES + (CHALLENGE if split == "evaluation" else ())
     samples = [
@@ -125,19 +141,7 @@ def run(split, indices):
     ]
     estimates = []
     for s, line in zip(samples, native(samples), strict=True):
-        status, n, *raw = line.split()
-        rates = np.array(raw, dtype=float)
-        if len(rates) != 5 or np.any(np.isinf(rates)):
-            raise ValueError(line)
-        n = int(n)
-        if bool(n) != (status == "periodic"):
-            raise ValueError("unexpected gate outcome on these synthetic traces")
-        if n and (
-            status != "periodic" or n != min(256, len(s.x)) or not np.isfinite(rates[0])
-        ):
-            raise ValueError("unexpected winning window")
-        if not n and np.any(np.isfinite(rates)):
-            raise ValueError("estimate escaped the gate")
+        n, rates = accepted_suffix(s, line)
         # No simulated phase wraps or dedicated second channel. These are precisely
         # the selected suffix timestamps and the total samples (up to an offset).
         extra = (
@@ -221,6 +225,22 @@ def measure(split, scene, ids, truth, values):
 
 
 def checks():
+    sample = generate(8002, 25, "impulses")
+    # A recorded post-impulse result has a valid 135-sample suffix.
+    n, rates = accepted_suffix(sample, "periodic 135 33.6 33.83 34.01 33.95 nan")
+    if n != 135 or not np.isnan(rates[-1]):
+        raise ValueError("Shortened suffix lost")
+    for row in (
+        "periodic 257 33.6 33.83 34.01 33.95 nan",
+        "periodic 15 33.6 33.83 34.01 33.95 nan",
+        "periodic 135 nan 33.83 34.01 33.95 nan",
+        "unusable 0 33.6 nan nan nan nan",
+    ):
+        try:
+            accepted_suffix(sample, row)
+        except ValueError:
+            continue
+        raise ValueError(f"Bad native output accepted: {row}")
     t = np.arange(121) / 10
     for slope in (-0.016, 0.0, 0.016):
         x = (

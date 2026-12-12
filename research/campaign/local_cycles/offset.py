@@ -36,20 +36,10 @@ def crossings(t, x, prior):
 def estimates(samples):
     results = []
     for s, row in zip(samples, SOURCE["native"](samples), strict=True):
-        status, count, *raw = row.split()
-        rates = [float(v) for v in raw]
-        n = int(count)
-        if bool(n) != (status == "periodic") or len(rates) != 5:
-            raise ValueError(f"Native result {row}")
+        n, rates = SOURCE["accepted_suffix"](s, row)
         extra = [math.nan] * 4
         if n:
-            # A motion transient can shorten the accepted suffix. Preserve
-            # the native decision exactly, including post-motion windows.
-            if not 16 <= n <= min(256, len(s.x)) or not math.isfinite(rates[0]):
-                raise ValueError("Unexpected DSP support")
             extra = crossings(s.time[-n:], s.x[-n:].astype(float), rates[0])
-        elif not all(math.isnan(r) for r in rates):
-            raise ValueError("Native gate bypass")
         results.append([rates[4], *extra])
     return np.array(results)
 
