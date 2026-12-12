@@ -513,7 +513,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 status, rate, last_frame = frame
                 observed = now - max(0.0, wall_time - last_frame)
             usable = status != "unusable"
-            previous_occupancy = usable and self._in_bed_since is not None and observed < self._in_bed_since
+            since = self._in_bed_since
+            if status == "gross_motion" and since is None and (place.presence_entity or place.distance_entity):
+                # The first poll may still be queued. Unlike a rate, a motion
+                # event updates a shared clock that cannot be undone afterwards.
+                since = self._occupancy_report_time(place, now)
+            previous_occupancy = usable and since is not None and observed < since
             signals.set_vital(
                 VITAL_VIDEO,
                 valid=usable and not previous_occupancy,
@@ -756,11 +761,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if not someone_in_bed:
                 self._in_bed_since = None
             elif self._in_bed_since is None:
-                reports = (
-                    self._sample_time(entity_id, now, _DISTANCE_MAX_AGE)
-                    for entity_id in (place.presence_entity, place.distance_entity) if entity_id
-                )
-                self._in_bed_since = max(now if stamp is None else stamp for stamp in reports)
+                self._in_bed_since = self._occupancy_report_time(place, now)
         if place.door_entity:
             door = self._is_on(place.door_entity)
             # Clear door_open if the sensor drops out, so child alerts cannot stay paused forever.
@@ -867,21 +868,29 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._health(SOURCE_VITAL_SENSOR, valid or status == "bed_empty" or conflict, now, pending=conflict)
         return breathing
 
+    def _occupancy_report_time(self, place: SleepPlace, now: float) -> float:
+        """Latest input time for a place with external bed sensors."""
+        reports = (
+            self._sample_time(entity_id, now, _DISTANCE_MAX_AGE)
+            for entity_id in (place.presence_entity, place.distance_entity) if entity_id
+        )
+        return max(now if stamp is None else stamp for stamp in reports)
+
     def _check_video_occupancy(self) -> None:
         """MQTT frames can arrive before the first poll of a new occupancy."""
         signals = self.monitor.signals
         reading = signals.vitals.get(VITAL_VIDEO)
-        if reading is None or reading.updated is None:
-            return
         since = self._in_bed_since
         if signals.presence is False:
-            signals.vitals.pop(VITAL_VIDEO)
-        elif since is not None and reading.updated < since:
-            if reading.valid:
-                # The engine is connected, but has yet to observe this occupancy.
-                self.monitor.watchdog.set_healthy(SOURCE_ENGINE, True, reading.updated, pending=True)
-            signals.vitals.pop(VITAL_VIDEO)
-        elif since is not None and reading.last_breathing is not None and reading.last_breathing < since:
+            signals.vitals.pop(VITAL_VIDEO, None)
+        elif since is None:
+            return
+        elif reading is None or reading.updated is None or reading.updated < since:
+            # A previous frame can already have been discarded while empty.
+            # Requiring a new one must not renew the engine's heartbeat.
+            self.monitor.watchdog.require_observation(SOURCE_ENGINE)
+            signals.vitals.pop(VITAL_VIDEO, None)
+        elif reading.last_breathing is not None and reading.last_breathing < since:
             # A current no_motion frame may already have followed an old periodic one.
             reading.last_breathing = None
 

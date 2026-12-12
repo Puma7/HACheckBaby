@@ -10,7 +10,7 @@ from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from custom_components.checkbaby.const import (
-    CONF_BREATH_RATE_ENTITY, CONF_CRY_ENTITY, CONF_ENGINE_ID, CONF_FRIGATE_CAMERA, CONF_HEART_RATE_ENTITY,
+    CONF_BREATH_RATE_ENTITY, CONF_CRY_ENTITY, CONF_DISTANCE_ENTITY, CONF_ENGINE_ID, CONF_FRIGATE_CAMERA, CONF_HEART_RATE_ENTITY,
     CONF_LEVEL_ENTITY, CONF_MOTION_ENTITY,
     CONF_PERSON_IS_CAREGIVER, CONF_PRESENCE_ENTITY, CONF_VITAL_HEARTBEAT_ENTITY, CONF_VITAL_STATUS_ENTITY,
 )
@@ -234,7 +234,7 @@ async def test_delayed_video_frame_cannot_resolve_an_incident_on_reoccupancy(
     async_fire_mqtt_message(hass, live + "availability", "online")
     async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
     await advance(hass, freezer, 2)
-    assert co.data.breathing
+    assert co.data.breathing and co.monitor.watchdog.ready(co._now())
     co.monitor.alerts.raise_alert(AlertKind.NO_BREATHING, AlertLevel.CRITICAL, {"sources": ["video"]}, co._now())
     hass.states.async_set("binary_sensor.bed", "off")
     await advance(hass, freezer, 2)
@@ -243,6 +243,7 @@ async def test_delayed_video_frame_cannot_resolve_an_incident_on_reoccupancy(
     await advance(hass, freezer, 2)
     hass.states.async_set("binary_sensor.bed", "on")
     await advance(hass, freezer, 2)
+    assert co.data.breathing is None and not co.monitor.watchdog.ready(co._now())
     async_fire_mqtt_message(hass, live + "state", old)
     await advance(hass, freezer, 2)
     assert co.data.breathing is None and AlertKind.NO_BREATHING in co.monitor.alerts.active
@@ -250,6 +251,7 @@ async def test_delayed_video_frame_cannot_resolve_an_incident_on_reoccupancy(
     async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
     await advance(hass, freezer, 2)
     assert co.data.breathing and AlertKind.NO_BREATHING not in co.monitor.alerts.active
+    assert co.monitor.watchdog.ready(co._now())
 
 
 @pytest.mark.parametrize("arrival", ["old", "old_then_quiet", "current"])
@@ -281,6 +283,54 @@ async def test_video_frames_received_before_the_first_occupancy_poll(
     else:
         assert co.data.breathing is None
         assert not co.monitor.watchdog.ready(co._now())
+
+
+@pytest.mark.parametrize("old_motion", [True, False])
+async def test_pre_poll_motion_only_vetoes_silence_for_the_current_occupancy(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes, old_motion: bool
+) -> None:
+    entry = make_entry(place={CONF_ENGINE_ID: "crib", CONF_PRESENCE_ENTITY: "binary_sensor.bed"})
+    hass.states.async_set("binary_sensor.bed", "off")
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    live = "checkbaby/engine/crib/"
+    async_fire_mqtt_message(hass, live + "availability", "online")
+    motion = _engine_frame("gross_motion")
+    await advance(hass, freezer, 2)
+    with patch.object(co, "async_refresh_now"):
+        hass.states.async_set("binary_sensor.bed", "on")
+        async_fire_mqtt_message(hass, live + "state", motion if old_motion else _engine_frame("gross_motion"))
+        await advance(hass, freezer, 2)
+        async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
+        await advance(hass, freezer, 2)
+    co.async_refresh_now()
+    assert co.data.breathing
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("no_motion"))
+    await advance(hass, freezer, 2)
+    signals = co.monitor.signals
+    assert (signals.last_gross is None) == old_motion
+    assert signals.vitals["video"].quiet_for(co._now(), signals.last_gross) == (2 if old_motion else None)
+
+
+async def test_distance_debounce_does_not_transfer_an_empty_bed_frame(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_ENGINE_ID: "crib", CONF_DISTANCE_ENTITY: "sensor.distance"})
+    hass.states.async_set("sensor.distance", "0")
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    live = "checkbaby/engine/crib/"
+    async_fire_mqtt_message(hass, live + "availability", "online")
+    await advance(hass, freezer, 62)
+    hass.states.async_set("sensor.distance", "70")
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
+    await advance(hass, freezer, 2)
+    assert co.data.in_bed is False and co.data.state is ChildState.EMPTY and co.data.breathing is None
+    await advance(hass, freezer, 10)
+    assert co.data.in_bed and co.data.breathing is None and not co.monitor.watchdog.ready(co._now())
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
+    await advance(hass, freezer, 2)
+    assert co.data.breathing and co.monitor.watchdog.ready(co._now())
 
 
 async def test_retained_and_synthetic_frames_never_arm_the_engine(
