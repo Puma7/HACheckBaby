@@ -78,6 +78,87 @@ async def test_disagreeing_occupancy_excludes_vitals(
     assert co.data.breathing and "radar_disagreement" not in co.data.problems
 
 
+async def test_reoccupancy_cannot_reuse_a_positive_raw_rate(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={
+        CONF_PRESENCE_ENTITY: "binary_sensor.bed", CONF_BREATH_RATE_ENTITY: "sensor.rate",
+        CONF_HEART_RATE_ENTITY: "sensor.pulse",
+    })
+    hass.states.async_set("binary_sensor.bed", "on")
+    hass.states.async_set("sensor.rate", "40")
+    hass.states.async_set("sensor.pulse", "115")
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    await turn_on(hass, entry, "breathing_alert")
+    co = entry.runtime_data.coordinator
+    await advance(hass, freezer, 2)
+    assert co.data.breathing and co.heart_rate == 115
+    hass.states.async_set("binary_sensor.bed", "off")
+    await advance(hass, freezer, 6)
+    assert co.data.in_bed is False
+    hass.states.async_set("binary_sensor.bed", "on")
+    await advance(hass, freezer, 2)
+    assert co.data.in_bed and co.data.breathing is None and co.heart_rate is None
+    await _radar_reports(hass, freezer, "sensor.rate", "0", 24, audio=False)
+    assert AlertKind.NO_BREATHING not in co.monitor.alerts.active
+
+    hass.states.async_set("sensor.rate", "40")
+    await advance(hass, freezer, 6)
+    assert co.data.breathing
+    await _radar_reports(hass, freezer, "sensor.rate", "0", 24, audio=False)
+    assert AlertKind.NO_BREATHING in co.monitor.alerts.active
+    # A positive reading while empty cannot close the unanswered incident on return.
+    hass.states.async_set("binary_sensor.bed", "off")
+    await advance(hass, freezer, 2)
+    hass.states.async_set("sensor.rate", "40")
+    await advance(hass, freezer, 2)
+    hass.states.async_set("binary_sensor.bed", "on")
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None and AlertKind.NO_BREATHING in co.monitor.alerts.active
+    hass.states.async_set("sensor.rate", "40", force_update=True)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing and AlertKind.NO_BREATHING not in co.monitor.alerts.active
+
+
+@pytest.mark.parametrize("counter", [True, False])
+async def test_new_occupancy_requires_current_status_and_independent_rates(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes, counter: bool
+) -> None:
+    place = {
+        CONF_PRESENCE_ENTITY: "binary_sensor.bed", CONF_VITAL_STATUS_ENTITY: "sensor.status",
+        CONF_HEART_RATE_ENTITY: "sensor.pulse", CONF_BREATH_RATE_ENTITY: "sensor.rate",
+    }
+    if counter:
+        place[CONF_VITAL_HEARTBEAT_ENTITY] = "sensor.frame"
+    entry = make_entry(place=place)
+    hass.states.async_set("binary_sensor.bed", "on")
+    hass.states.async_set("sensor.status", "periodic")
+    hass.states.async_set("sensor.frame", "1")
+    hass.states.async_set("sensor.rate", "40")
+    hass.states.async_set("sensor.pulse", "115")
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    await advance(hass, freezer, 2)
+    assert co.data.breathing and co.heart_rate == 115
+    hass.states.async_set("binary_sensor.bed", "off")
+    await advance(hass, freezer, 2)
+    hass.states.async_set("binary_sensor.bed", "on")
+    hass.states.async_set("sensor.frame", "1", force_update=True)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None and co.heart_rate is None
+    if counter:
+        hass.states.async_set("sensor.frame", "2")
+    else:
+        hass.states.async_set("sensor.status", "periodic", force_update=True)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing and co.data.breathing_rate is None and co.heart_rate is None
+    hass.states.async_set("sensor.rate", "40", force_update=True)
+    hass.states.async_set("sensor.pulse", "115", force_update=True)
+    await advance(hass, freezer, 4)
+    assert co.data.breathing_rate == 40 and co.heart_rate == 115
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_raw_low_requires_opt_in_and_confirmed_presence(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes, enabled: bool

@@ -166,7 +166,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._test_due: bool | None = None
         # The end of the sleep whose wake window was already noted.
         self._subscribe_generation = 0
-        self._in_bed_since: datetime | None = None
+        self._in_bed_since: float | None = None
         # Since when the radar shows a rate too slow to be breathing (its 1.0).
         self._low_rate_since: float | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
@@ -707,11 +707,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         someone_in_bed = False
         if external:
             in_bed, someone_in_bed = self._bed_presence(place, now)
-        # Since when the bed sources agree that someone is in it; a 0 reported before that is stale.
+        # Anchor a new occupancy to the input reports, not the later poll or the
+        # end of distance debouncing. Older rates cannot qualify the new session.
         if not someone_in_bed:
             self._in_bed_since = None
         elif self._in_bed_since is None:
-            self._in_bed_since = dt_util.utcnow()
+            reports = (
+                self._sample_time(entity_id, now, _DISTANCE_MAX_AGE)
+                for entity_id in (place.presence_entity, place.distance_entity) if entity_id
+            )
+            self._in_bed_since = max(now if stamp is None else stamp for stamp in reports)
         if place.door_entity:
             door = self._is_on(place.door_entity)
             # Clear door_open if the sensor drops out, so child alerts cannot stay paused forever.
@@ -737,20 +742,20 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._problem("motion_stale", signals.motion.stuck(now), now)
         signals.temperature = self._celsius(place.temperature_entity)
         signals.humidity = self._number(place.humidity_entity)
-        show_heart = in_bed is not False
+        show_heart = not external or (someone_in_bed and in_bed is True)
         if place.vital_status_entity:
             show_heart = self._poll_status(place, now, in_bed, someone_in_bed)
         elif external:
             monitor.set_presence(in_bed, now, delay_s=LEAVE_S if place.distance_entity else 0.0)
         if not place.vital_status_entity and place.breath_rate_entity:
-            stamp = self._sample_time(place.breath_rate_entity, now, VITAL_STALE_S)
+            stamp = self._radar_sample_time(place.breath_rate_entity, now)
             raw = self._number(place.breath_rate_entity) if stamp is not None else None
             rate = breathing_rate(
                 raw,
-                someone_in_bed=someone_in_bed and self._reported_since(place.breath_rate_entity, self._in_bed_since),
+                someone_in_bed=someone_in_bed,
                 low_is_no_breathing=self.settings.radar_low_rate,
             )
-            if in_bed is False:
+            if external and (not someone_in_bed or in_bed is not True):
                 rate = None
             signals.set_vital(
                 VITAL_RADAR, valid=rate is not None, breathing=bool(rate), moving=False, rate=rate,
@@ -770,8 +775,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         # A radar keeps showing its last heart rate once the person is out of range.
         self.heart_rate = (
             None
-            if not show_heart
-            else filter_heart_rate(self._number(place.heart_rate_entity, max_age_s=VITAL_STALE_S))
+            if not show_heart or self._radar_sample_time(place.heart_rate_entity, now) is None
+            else filter_heart_rate(self._number(place.heart_rate_entity))
         )
         if place.camera_entity:
             camera = self.hass.states.get(place.camera_entity)
@@ -793,12 +798,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             valid = breathing = moving = False
         else:
             self._disagreement_since = None
+        if self._in_bed_since is not None and stamp < self._in_bed_since:
+            # A cached positive status (including a repeated counter) is no
+            # evidence that movement has resumed in the newly occupied bed.
+            valid = breathing = moving = False
         persistent = self._disagreement_since is not None and now - self._disagreement_since >= _BED_SYNC_S
         self._problem("radar_disagreement", persistent, now)
         self.monitor.set_presence(bed if external else radar_bed, now, delay_s=LEAVE_S)
-        rate = breathing_rate(
-            self._number(place.breath_rate_entity, max_age_s=VITAL_STALE_S), someone_in_bed=False
-        ) if breathing else None
+        rate = None
+        if breathing and self._radar_sample_time(place.breath_rate_entity, now) is not None:
+            rate = breathing_rate(self._number(place.breath_rate_entity), someone_in_bed=False)
         self.monitor.signals.set_vital(
             VITAL_RADAR, valid=valid, breathing=breathing, moving=moving, rate=rate, now=stamp
         )
@@ -876,10 +885,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """
         return entity_id.startswith("sensor.") and bool(place.in_bed_states or place.empty_states)
 
-    def _reported_since(self, entity_id: str, since: datetime | None) -> bool:
-        """True if the entity reported at or after `since`."""
-        state = self.hass.states.get(entity_id)
-        return since is not None and state is not None and state.last_reported >= since
+    def _radar_sample_time(self, entity_id: str | None, now: float) -> float | None:
+        """Only accept a fresh report from the current occupancy."""
+        stamp = self._sample_time(entity_id, now, VITAL_STALE_S)
+        if stamp is None or (self._in_bed_since is not None and stamp < self._in_bed_since):
+            return None
+        return stamp
 
     def _distance_cm(self, entity_id: str) -> float | None:
         """A radar distance in centimetres; a sensor without a unit is taken as centimetres."""
