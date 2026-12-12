@@ -26,6 +26,7 @@ SUITES = {
     "endpoint/run": ("results.csv", 3),
     "local_cycles/run": ("summary.csv", 3),
     "local_cycles/offset": ("offset.csv", 3),
+    "adaptive/run": ("summary.csv", 3),
 }
 ERROR_METRICS = {"mae", "p95", "mae_A_common", "delta_mae", "shared_mae", "shared_ref_mae"}
 # These columns are measured in cycles/min. Never relax counts or group membership.
