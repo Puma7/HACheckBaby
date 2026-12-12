@@ -12,15 +12,15 @@ from homeassistant.core import CoreState, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
-from custom_components.checkbaby.alerts import AlertManager
+from custom_components.checkbaby.alerts import AlertManager, Notification
 from custom_components.checkbaby.config_flow import validate_place
 from custom_components.checkbaby.const import (
     CONF_AI_CONSENT, CONF_AI_ENTITIES, CONF_CAMERA_ENTITY, CONF_CRY_ENTITY, CONF_ENGINE_ID,
-    CONF_HEARTBEAT_BUTTONS, CONF_LOCAL_ALARM, CONF_NOTIFY_SERVICES, CONF_PLACE_NAME, DOMAIN,
+    CONF_CRITICAL_TTS_SERVICES, CONF_HEARTBEAT_BUTTONS, CONF_LOCAL_ALARM, CONF_NOTIFY_SERVICES, CONF_PLACE_NAME, DOMAIN,
 )
 from custom_components.checkbaby.coordinator import CheckBabyCoordinator
 from custom_components.checkbaby.notifier import Notifier
-from custom_components.checkbaby.types import AlertKind as K, AlertLevel as L
+from custom_components.checkbaby.types import AlertKind as K, AlertLevel as L, Audience, Stage
 
 from .conftest import PARENT_A, PARENT_B, SIREN, advance, make_entry, setup, turn_on
 from .test_actions import GOOD_ANSWER
@@ -266,6 +266,83 @@ async def test_restored_warning_gets_working_buttons_once_ha_is_ready(
     c._handle_action(SimpleNamespace(data={"action": seen}))
     await hass.async_block_till_done(wait_background_tasks=True)
     assert incident.acked and not c.notifier.local_on
+
+
+@pytest.mark.parametrize("speech", [True, False])
+async def test_clear_cannot_overtake_a_critical_push(hass, pushes, speech):
+    entry = make_entry(place=PLACE, options={
+        CONF_NOTIFY_SERVICES: [PARENT_A, PARENT_B],
+        CONF_CRITICAL_TTS_SERVICES: [PARENT_A] if speech else [],
+    })
+    await setup(hass, entry)
+    notifier = entry.runtime_data.coordinator.notifier
+    for phone in pushes.values():
+        phone.clear()
+    await asyncio.gather(*(
+        notifier.async_handle(Notification(K.NO_BREATHING, L.CRITICAL, stage, Audience.ALL))
+        for stage in (Stage.FIRST, Stage.ACKNOWLEDGED)
+    ))
+    for name in (PARENT_A, PARENT_B):
+        messages = [call.data["message"] for call in pushes[name]]
+        assert messages.count("TTS") == int(speech and name == PARENT_A)
+        tagged = [msg for msg in messages if msg != "TTS"]
+        assert len(tagged) == 2 and tagged[0] != "clear_notification"
+        assert tagged[-1] == "clear_notification"
+
+
+async def test_clear_skips_queued_repeats_but_waits_for_inflight_push(hass, pushes):
+    entry = make_entry(place=PLACE, options={
+        CONF_NOTIFY_SERVICES: [PARENT_A], CONF_CRITICAL_TTS_SERVICES: [PARENT_A],
+    })
+    await setup(hass, entry)
+    notifier = entry.runtime_data.coordinator.notifier
+    started, release = asyncio.Event(), asyncio.Event()
+    tagged = []
+
+    async def blocked(call):
+        if call.data["message"] != "TTS":
+            tagged.append(call.data["message"])
+            started.set()
+            await release.wait()
+
+    hass.services.async_register("notify", PARENT_A, blocked)
+
+    def send(stage):
+        return notifier.async_handle(Notification(K.NO_BREATHING, L.CRITICAL, stage, Audience.ALL))
+
+    first = asyncio.create_task(send(Stage.FIRST))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        following = asyncio.gather(*(send(Stage.REPEAT) for _ in range(4)), send(Stage.ACKNOWLEDGED))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert len(tagged) == 1 and not following.done()
+    finally:
+        release.set()
+        await first
+    await following
+    assert len(tagged) == 2 and tagged[-1] == "clear_notification"
+
+
+async def test_same_tag_queue_has_a_shared_time_budget(hass, pushes, monkeypatch):
+    entry = make_entry(place=PLACE)
+    await setup(hass, entry)
+    notifier = entry.runtime_data.coordinator.notifier
+    monkeypatch.setattr("custom_components.checkbaby.notifier._DELIVERY_SECONDS", 0.1)
+    calls = []
+
+    async def stalled(*args, **kwargs):
+        calls.append(args)
+        await asyncio.Event().wait()
+
+    payload = {"message": "test", "data": {"tag": "same"}}
+    with patch.object(type(hass.services), "async_call", stalled):
+        results = await asyncio.wait_for(asyncio.gather(*(
+            notifier._async_notify([PARENT_A], payload) for _ in range(8)
+        )), 2)
+    assert results == [([], [PARENT_A])] * 8
+    assert 1 <= len(calls) <= 2
+    assert await notifier._async_notify([PARENT_A], payload) == ([PARENT_A], [])
 
 
 async def test_one_stalled_phone_does_not_block_the_other(hass, pushes):

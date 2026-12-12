@@ -10,6 +10,7 @@ fired. This log keeps them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any
 
 MAX_ENTRIES = 2000
@@ -27,6 +28,8 @@ class _Source:
     gaps: list[list[float | None]] = field(default_factory=list[list[float | None]])
     # [start, end] of the sleep this source was watched in.
     watched: list[list[float | None]] = field(default_factory=list[list[float | None]])
+    # Offline time is an interruption, never evidence of sleep or sensor coverage.
+    offline: list[list[float | None]] = field(default_factory=list[list[float | None]])
 
     def mark(self, ok: bool, now: float) -> None:
         """Open or end a gap as the reading turns unusable or usable."""
@@ -41,6 +44,43 @@ class _Source:
         for intervals in (self.gaps, self.watched):
             if intervals and intervals[-1][1] is None:
                 intervals[-1][1] = now
+
+    def interrupt(self, last: float | None, resumed_at: float) -> None:
+        """Bound historical intervals before the first post-restart observation."""
+        if last is not None and last < resumed_at and self.watched and self.watched[-1][1] is None:
+            self.offline.append([last, resumed_at])
+        for intervals in (self.watched, self.gaps, self.offline):
+            closed: list[list[float | None]] = []
+            cursor = -math.inf
+            for start, end in intervals:
+                if end is None:
+                    end = last
+                if start is None or end is None or not math.isfinite(start) or not math.isfinite(end):
+                    continue
+                start = max(start, cursor)
+                end = min(end, resumed_at)
+                if start < end:
+                    closed.append([start, end])
+                    cursor = end
+            intervals[:] = closed[-MAX_ENTRIES:]
+
+    def outages(self, since: float, until: float) -> list[float]:
+        """One uninterrupted loss can span sensor failure, a restart and reconnection."""
+        spans = sorted(
+            (max(start, since), min(end if end is not None else until, until))
+            for start, end in self.gaps + self.offline if start is not None
+        )
+        durations: list[float] = []
+        cursor = -math.inf
+        for start, end in spans:
+            if start >= end:
+                continue
+            if start > cursor:
+                durations.append(end - start)
+            else:
+                durations[-1] += max(0.0, end - cursor)
+            cursor = max(cursor, end)
+        return durations
 
 
 class VitalLog:
@@ -94,17 +134,23 @@ class VitalLog:
             )
             if watched <= 0:
                 continue
-            gaps = [
+            unusable = sum(
                 _overlap(float(start or 0.0), end if end is not None else until, since, until)
                 for start, end in source.gaps
-            ]
-            gaps = [gap for gap in gaps if gap > 0]
+            )
+            offline = sum(
+                _overlap(start, end, since, until)
+                for start, end in source.offline if start is not None and end is not None
+            )
+            outages = source.outages(since, until)
             sources[name] = {
                 "watched_seconds": round(watched),
-                "usable_percent": round(100.0 * max(0.0, watched - sum(gaps)) / watched),
-                "dropouts": len(gaps),
-                "longest_dropout_seconds": round(max(gaps, default=0.0)),
+                "usable_percent": round(100.0 * max(0.0, watched - unusable) / watched),
+                "dropouts": len(outages),
+                "longest_dropout_seconds": round(max(outages, default=0.0)),
             }
+            if offline:
+                sources[name]["offline_seconds"] = round(offline)
         hints = [shadow for moment, shadow in self.hints if since <= moment <= until]
         return {
             "sources": sources,
@@ -116,28 +162,28 @@ class VitalLog:
         """Return a JSON-serialisable copy."""
         return {
             "sources": {
-                name: {"gaps": source.gaps, "watched": source.watched} for name, source in self._sources.items()
+                name: {"gaps": source.gaps, "watched": source.watched, "offline": source.offline}
+                for name, source in self._sources.items()
             },
             "hints": [[moment, shadow] for moment, shadow in self.hints],
             "last": self._last,
         }
 
-    def restore(self, raw: dict[str, Any] | None) -> None:
+    def restore(self, raw: dict[str, Any] | None, *, resumed_at: float | None = None) -> None:
         """Take over stored data; malformed entries are dropped.
 
-        A stretch that was open stays open: while Home Assistant was down no
-        source had a usable reading, so a gap is opened at the last update
-        (if none is open), and the next update ends the stretch if the child
-        is no longer asleep.
+        Monitor supplies the new clock boundary to split offline time from
+        watched sleep. Standalone replay without a restart timestamp keeps
+        the legacy assumption of an outage until the next observation.
         """
         if not isinstance(raw, dict):
             return
         last = raw.get("last")
-        last = float(last) if isinstance(last, (int, float)) else None
+        last = float(last) if isinstance(last, (int, float)) and math.isfinite(last) else None
         sources = raw.get("sources")
         for name, item in (sources if isinstance(sources, dict) else {}).items():
             source = _Source()
-            for target, key in ((source.gaps, "gaps"), (source.watched, "watched")):
+            for target, key in ((source.gaps, "gaps"), (source.watched, "watched"), (source.offline, "offline")):
                 stored = item.get(key) if isinstance(item, dict) else None
                 for interval in stored if isinstance(stored, list) else []:
                     try:
@@ -145,14 +191,18 @@ class VitalLog:
                         target.append([float(start), None if end is None else float(end)])
                     except (TypeError, ValueError):
                         continue
-            if last is not None and source.watched and source.watched[-1][1] is None:
+            if resumed_at is not None:
+                source.interrupt(last, resumed_at)
+            elif last is not None and source.watched and source.watched[-1][1] is None:
                 source.mark(False, last)
             self._sources[str(name)] = source
-        self._last = last
+        self._last = last if resumed_at is None else None
         hints = raw.get("hints")
         for entry in hints if isinstance(hints, list) else []:
             try:
                 moment, shadow = entry
-                self.hints.append((float(moment), bool(shadow)))
+                stamp = float(moment)
+                if math.isfinite(stamp) and (resumed_at is None or stamp <= resumed_at):
+                    self.hints.append((stamp, bool(shadow)))
             except (TypeError, ValueError):
                 continue

@@ -67,6 +67,12 @@ class Watchdog:
         if source is not None:
             source.last_seen = now
 
+    def require_observation(self, name: str) -> None:
+        """Previous observations no longer qualify, even if the source is online."""
+        source = self._sources.get(name)
+        if source is not None and source.healthy:
+            source.pending = True
+
     def set_healthy(self, name: str, healthy: bool, now: float, *, pending: bool = False) -> None:
         """A source can be online while its observation still needs confirmation."""
         source = self._sources.get(name)

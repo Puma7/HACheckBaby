@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, fields
-import math
+import sys
 from typing import Any
 
 from .profiles import AgeProfile
@@ -19,6 +19,30 @@ LIMITS: dict[str, tuple[float, float]] = {
     "humidity_min": (20, 50), "humidity_max": (45, 80),
     "escalate_s": (60, 600), "morning_report_hour": (0, 12), "function_test_days": (0, 90),
 }
+
+_PAIRS = (("temp_min", "temp_max"), ("humidity_min", "humidity_max"))
+
+
+def _checked(name: str, default: Any, value: Any, *, stored: bool) -> Any:
+    """Validate a single field, with narrowly scoped legacy storage conversions."""
+    if isinstance(default, bool):
+        if isinstance(value, bool):
+            return value
+        if stored and name == "armed" and type(value) is int and value in (0, 1):
+            return bool(value)
+    elif isinstance(default, float):
+        # A finite upper bound also rejects integers too large to convert to float.
+        low, high = LIMITS.get(name, (0.0, sys.float_info.max))
+        if type(value) in (float, int) and low <= value <= high:
+            return float(value)
+    elif isinstance(default, (Mode, Sensitivity, VitalFusion)):
+        if isinstance(value, type(default)) or (stored and isinstance(value, str)):
+            return type(default)(value)
+    elif name == "on_duty" and stored and type(value) is int:
+        return str(value)
+    elif (name == "active_place" and value is None) or (isinstance(value, str) and value.strip()):
+        return value
+    raise ValueError(f"Invalid setting: {name}")
 
 
 @dataclass
@@ -69,10 +93,8 @@ class Settings:
 
     def validate(self) -> None:
         """Reject contradictory thresholds before they silently disable a rule."""
-        for key, (low, high) in LIMITS.items():
-            value = getattr(self, key)
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
-                raise ValueError(f"{key} must be between {low} and {high}")
+        for item in fields(self):
+            _checked(item.name, item.default, getattr(self, item.name), stored=False)
         if self.temp_min > self.temp_max or self.humidity_min > self.humidity_max:
             raise ValueError("The lower limit must not exceed the upper limit")
 
@@ -82,41 +104,38 @@ class Settings:
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any] | None) -> Settings:
-        """Build settings from stored data; unknown or invalid values fall back to defaults."""
+        """Build settings without Home Assistant notification handling."""
+        return cls() if raw is None else cls.restore_checked(raw)[0]
+
+    @classmethod
+    def restore_checked(cls, raw: object, *, full_snapshot: bool = False) -> tuple[Settings, set[str]]:
+        """Return safe settings plus known field names to review, never stored values."""
         result = cls()
-        if not raw:
-            return result
+        rejected: set[str] = set()
+        if not isinstance(raw, dict) or not raw:
+            return cls(privacy=True, ai_enabled=False), {"privacy", "ai_enabled", "armed"}
+        # Older stores can contain just the armed flag. In a complete snapshot
+        # missing switches must not silently enable images or disarm monitoring.
+        if full_snapshot:
+            rejected.update({"privacy", "ai_enabled", "armed"}.difference(raw))
         for item in fields(cls):
             if item.name not in raw:
                 continue
-            default = getattr(result, item.name)
-            value = raw[item.name]
             try:
-                if isinstance(default, bool):
-                    if value not in (True, False):
-                        continue
-                    coerced: Any = bool(value)
-                elif isinstance(default, (Mode, Sensitivity, VitalFusion)):
-                    coerced = type(default)(value)
-                elif isinstance(default, float):
-                    if isinstance(value, bool):
-                        continue
-                    coerced = float(value)
-                    low, high = LIMITS.get(item.name, (0.0, math.inf))
-                    if not math.isfinite(coerced) or not low <= coerced <= high:
-                        continue
-                elif item.name == "active_place":
-                    coerced = None if value is None else str(value)
-                else:
-                    coerced = str(value)
-            except (TypeError, ValueError, OverflowError):
-                continue
-            setattr(result, item.name, coerced)
-        if result.temp_min > result.temp_max:
-            result.temp_min, result.temp_max = cls.temp_min, cls.temp_max
-        if result.humidity_min > result.humidity_max:
-            result.humidity_min, result.humidity_max = cls.humidity_min, cls.humidity_max
-        return result
+                setattr(result, item.name, _checked(item.name, item.default, raw[item.name], stored=True))
+            except ValueError:
+                rejected.add(item.name)
+        if "privacy" in rejected or "active_place" in rejected:
+            result.privacy = True
+            rejected.add("privacy")
+        if "ai_enabled" in rejected:
+            result.ai_enabled = False
+        for lower, upper in _PAIRS:
+            if getattr(result, lower) > getattr(result, upper):
+                rejected.update((lower, upper))
+                setattr(result, lower, getattr(cls, lower))
+                setattr(result, upper, getattr(cls, upper))
+        return result, rejected
 
 
 def prone_alert_applies(profile: AgeProfile) -> bool:

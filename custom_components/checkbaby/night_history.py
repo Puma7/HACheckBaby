@@ -84,6 +84,11 @@ class NightHistory:
         """True once the night has been recorded."""
         return any(record["night"] == night for record in self.nights)
 
+    def discard_open_samples(self) -> None:
+        """A rollback can overlap the running sums, which have no individual timestamps."""
+        if self._open is not None and not self.closed(self._open):
+            self._open, self._breath, self._heart, self._last = None, _Sum(), _Sum(), None
+
     def close(self, night: float, *, coughs: int, slept_s: float, wakeups: int) -> dict[str, Any]:
         """Record the night and return its comparison with the nights before."""
         breath, heart = self.means(night)
