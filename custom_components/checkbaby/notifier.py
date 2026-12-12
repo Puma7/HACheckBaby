@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 _PUSH_STAGES = (Stage.FIRST, Stage.UPGRADE, Stage.REPEAT, Stage.ESCALATE)
+_DELIVERY_SECONDS = 5.0
 
 
 def as_list(value: Any) -> list[str]:
@@ -196,10 +197,9 @@ class Notifier:
                     level=note.level,
                     detail=note.detail,
                 )
-                results = await asyncio.gather(
-                    self._async_notify(services, payload), self._async_notify(tts_targets, tts_payload)
+                return await self._async_notify(
+                    services, payload, spoken=[(name, tts_payload) for name in tts_targets]
                 )
-                return results[0]
         return await self._async_notify(services, payload)
 
     async def async_send_text(
@@ -226,29 +226,38 @@ class Notifier:
         payload = {"title": title, "message": message, "data": {"tag": tag}}
         await self._async_notify(self.services_for(audience), payload)
 
-    async def _async_notify(self, services: list[str], payload: dict[str, Any]) -> tuple[list[str], list[str]]:
-        """Send to each service; return which accepted the message and which did not."""
-        async def deliver(name: str) -> bool:
+    async def _async_notify(
+        self, services: list[str], payload: dict[str, Any], *,
+        spoken: list[tuple[str, dict[str, Any]]] | None = None,
+    ) -> tuple[list[str], list[str]]:
+        """Schedule tagged sends in issue order, independently of optional speech."""
+        async def deliver(name: str, message: dict[str, Any]) -> bool:
             if not self._hass.services.has_service("notify", name):
                 _LOGGER.warning("Notify service notify.%s does not exist", name)
                 return False
-            tag = str(payload["data"].get("tag", "tts"))
+            tag = str(message["data"].get("tag", "tts"))
             lock = self._sending.setdefault((name, tag), asyncio.Lock())
             try:
                 # A clear must follow its push on this phone. Other phones,
                 # persistent notices and TTS never wait behind this lock.
-                async with lock, asyncio.timeout(5):
-                    data = dict(payload["data"])
+                # Bound the entire wait as well as each service call. Allow
+                # one stalled predecessor to time out before sending a clear.
+                async with asyncio.timeout(2 * _DELIVERY_SECONDS), lock, asyncio.timeout(_DELIVERY_SECONDS):
+                    data = dict(message["data"])
                     if self._coordinator.settings.privacy:
                         data.pop("image", None)
                         data.pop("entity_id", None)
-                    await self._hass.services.async_call("notify", name, {**payload, "data": data}, blocking=True)
+                    await self._hass.services.async_call("notify", name, {**message, "data": data}, blocking=True)
             except Exception:  # noqa: BLE001 - handle each destination independently
                 _LOGGER.exception("Sending to notify.%s failed", name)
                 return False
             return True
 
-        results = await asyncio.gather(*(deliver(name) for name in services))
+        # A nested gather only for TTS-enabled alerts lets a concurrent clear
+        # reach the per-tag lock first. Submit all calls at the same depth.
+        calls = [deliver(name, payload) for name in services]
+        calls.extend(deliver(name, message) for name, message in spoken or [])
+        results = (await asyncio.gather(*calls))[:len(services)]
         return ([n for n, ok in zip(services, results) if ok], [n for n, ok in zip(services, results) if not ok])
 
     def heartbeat_targets(self, armed: bool, healthy: bool) -> list[str]:
