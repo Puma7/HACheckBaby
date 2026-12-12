@@ -1,9 +1,9 @@
 //! Host CLI for CheckBaby MR60BHA2 DSP:
 //! - `conformance <scenarios.txt>`: run shared C++/Rust conformance scenarios and emit canonical lines
-//! - `replay <capture_file> [--profile infant|adult] [--step-ms 10] [--eval-s 2.0]`:
+//! - `replay <capture_file> [--profile infant|adult] [--eval-s 2.0]`:
 //!   replay a real raw-binary or hex-dumped UART capture from an MR60BHA2 module and inspect
-//!   radar firmware version, 0x0A13 phase frame rate, frame-type counts, checksum errors, and
-//!   vital status transitions.
+//!   version, frame-type counts and checksums. Only timestamped hex supports
+//!   acquisition cadence and vital status estimates.
 //!
 //! NOT A MEDICAL DEVICE. Output is a breathing-movement hint only.
 
@@ -333,25 +333,15 @@ fn split_hex_line(line: &str, format: ReplayFormat, line_no: usize) -> Result<(O
                 return Ok((None, line));
             };
             let rest_trimmed = rest.trim();
-            let second = rest_trimmed.split_whitespace().next().unwrap_or("");
-            // Distinguish timestamps from plain spaced hex bytes (e.g. `01 00 01 00 ...`):
-            // - A token containing '.' that parses as a finite float is unambiguously a timestamp.
-            // - An all-digit integer token is treated as a timestamp unless it looks like a
-            //   fixed-width spaced hex token (e.g. 2-char hex byte followed by 2-char hex bytes,
-            //   or equal even-length hex words such as `0100 0100`).
-            let looks_like_timestamp = if first.contains('.') {
-                first.parse::<f64>().is_ok_and(f64::is_finite)
-            } else if !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit()) {
-                let spaced_hex_bytes = first.len() == 2 && second.len() == 2;
-                let equal_even_hex_words =
-                    first.len() >= 2 && first.len() % 2 == 0 && second.len() == first.len();
-                !spaced_hex_bytes && !equal_even_hex_words && first.parse::<f64>().is_ok_and(f64::is_finite)
-            } else {
-                false
-            };
-
-            if looks_like_timestamp {
-                let ts = first.parse::<f64>().unwrap();
+            // Integer prefixes can be hex words. Only auto-detect an
+            // unambiguous fractional timestamp. Explicit timestamped-hex
+            // accepts integer seconds as well.
+            if first.contains('.') {
+                let ts = first.parse::<f64>()
+                    .map_err(|e| format!("line {}: invalid timestamp: {e}", line_no + 1))?;
+                if !ts.is_finite() {
+                    return Err(format!("line {}: non-finite timestamp", line_no + 1));
+                }
                 Ok((Some(ts), rest_trimmed))
             } else {
                 Ok((None, line))
@@ -361,14 +351,20 @@ fn split_hex_line(line: &str, format: ReplayFormat, line_no: usize) -> Result<(O
     }
 }
 
+fn format_replay_line(label: &str, t: f64, out: &Output) -> String {
+    format!(
+        "{} source={} position_source={} quality={} invalid_frames={}",
+        format_eval_line(label, t, out), out.source, out.position_source, out.quality, out.invalid_frames
+    )
+}
+
 fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String> {
     let path = args.first().ok_or_else(|| {
-        "usage: mr60bha2-cli replay <file> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--step-ms 10] [--eval-s 2.0] [--bed-yaw deg] [--bed-zone x_min,x_max,y_min,y_max]"
+        "usage: mr60bha2-cli replay <file> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--eval-s 2.0] [--bed-yaw deg] [--bed-zone x_min,x_max,y_min,y_max] [--bed-distance min,max]"
             .to_string()
     })?;
     let mut cfg = Config::default();
     let mut format = ReplayFormat::Auto;
-    let mut step_ms: f64 = 10.0;
     let mut eval_s: f64 = 2.0;
 
     let mut idx = 1;
@@ -391,17 +387,6 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
                     Some("timestamped-hex") => ReplayFormat::TimestampedHex,
                     other => return Err(format!("invalid --format {other:?}")),
                 };
-            }
-            "--step-ms" => {
-                idx += 1;
-                step_ms = args
-                    .get(idx)
-                    .ok_or("missing --step-ms value")?
-                    .parse::<f64>()
-                    .map_err(|e| e.to_string())?;
-                if !step_ms.is_finite() || step_ms <= 0.0 {
-                    return Err("--step-ms must be positive".to_string());
-                }
             }
             "--eval-s" => {
                 idx += 1;
@@ -426,6 +411,18 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
                 }
                 cfg.bed_yaw_deg = yaw;
             }
+            "--bed-distance" => {
+                idx += 1;
+                let range = args.get(idx).ok_or("missing --bed-distance value")?;
+                let (lo, hi) = range.split_once(',').ok_or("--bed-distance expects min,max")?;
+                let lo = lo.trim().parse::<f32>().map_err(|e| e.to_string())?;
+                let hi = hi.trim().parse::<f32>().map_err(|e| e.to_string())?;
+                if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || lo >= hi {
+                    return Err("--bed-distance requires finite 0 <= min < max".to_string());
+                }
+                cfg.bed_distance_min_cm = lo;
+                cfg.bed_distance_max_cm = hi;
+            }
             "--bed-zone" => {
                 idx += 1;
                 let raw_zone = args.get(idx).ok_or("missing --bed-zone value")?;
@@ -435,15 +432,13 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
                 if vals.len() != 4 || vals.iter().any(|v| !v.is_finite()) {
                     return Err("--bed-zone expects x_min,x_max,y_min,y_max (4 finite numbers)".to_string());
                 }
-                if vals[0] > vals[1] || vals[2] < 0.0 || vals[2] > vals[3] {
-                    return Err("--bed-zone requires x_min <= x_max and 0 <= y_min <= y_max".to_string());
+                if vals[0] >= vals[1] || vals[2] < 0.0 || vals[2] >= vals[3] {
+                    return Err("--bed-zone requires x_min < x_max and 0 <= y_min < y_max".to_string());
                 }
                 cfg.bed_x_min_cm = vals[0];
                 cfg.bed_x_max_cm = vals[1];
                 cfg.bed_y_min_cm = vals[2];
                 cfg.bed_y_max_cm = vals[3];
-                cfg.bed_distance_min_cm = vals[2];
-                cfg.bed_distance_max_cm = vals[3];
             }
             other => return Err(format!("unknown flag '{other}'")),
         }
@@ -472,20 +467,28 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
     if is_text_hex {
         let text = std::str::from_utf8(&raw)
             .map_err(|e| format!("invalid UTF-8 for hex capture: {e}"))?;
-        let mut synthetic_t = 0.0f64;
+        let mut timed = None;
         for (line_no, line) in text.lines().enumerate() {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
             let (parsed_ts, hex_part) = split_hex_line(trimmed, format, line_no)?;
-            let t_s = match parsed_ts {
-                Some(ts) => ts,
-                None => {
-                    synthetic_t += step_ms * 0.001;
-                    synthetic_t
+            if timed.is_some_and(|v| v != parsed_ts.is_some()) {
+                return Err(format!("line {}: mixed timed and untimed records, specify --format", line_no + 1));
+            }
+            timed = Some(parsed_ts.is_some());
+            let bytes = parse_hex(hex_part)?;
+            let Some(t_s) = parsed_ts else {
+                for b in bytes {
+                    proc.feed_with(b, 0.0, |ft| *counts.entry(ft).or_insert(0) += 1);
                 }
+                continue;
             };
+            // Prevent a non-progressing evaluation cursor for epoch logs.
+            if !(t_s + eval_s).is_finite() || t_s + eval_s <= t_s {
+                return Err(format!("line {}: unrepresentable evaluation interval", line_no + 1));
+            }
             if let Some(prev_t) = last_t {
                 if t_s < prev_t {
                     return Err(format!(
@@ -508,12 +511,11 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
             // logged with the same timestamp are all visible at `t_s`.
             while *eval_cursor < t_s {
                 let out = proc.evaluate(*eval_cursor);
-                writeln!(out_w, "{}", format_eval_line("replay", *eval_cursor, &out))
+                writeln!(out_w, "{}", format_replay_line("replay", *eval_cursor, &out))
                     .map_err(|e| e.to_string())?;
                 *eval_cursor += eval_s;
             }
 
-            let bytes = parse_hex(hex_part)?;
             for b in bytes {
                 proc.feed_with(b, t_s, |ft| {
                     *counts.entry(ft).or_insert(0) += 1;
@@ -524,43 +526,37 @@ fn run_replay(args: &[String], out_w: &mut impl io::Write) -> Result<(), String>
         if let (Some(eval_cursor), Some(final_t)) = (next_eval.as_mut(), last_t) {
             while *eval_cursor <= final_t {
                 let out = proc.evaluate(*eval_cursor);
-                writeln!(out_w, "{}", format_eval_line("replay", *eval_cursor, &out))
+                writeln!(out_w, "{}", format_replay_line("replay", *eval_cursor, &out))
                     .map_err(|e| e.to_string())?;
                 *eval_cursor += eval_s;
             }
         }
     } else {
-        // Raw binary stream: assume 115200 baud (~11,520 B/s).
-        let bytes_per_s = 11520.0f64;
-        let mut eval_cursor = eval_s;
-        for (i, &b) in raw.iter().enumerate() {
-            let t_s = (i as f64) / bytes_per_s;
-            while eval_cursor < t_s {
-                let out = proc.evaluate(eval_cursor);
-                writeln!(out_w, "{}", format_eval_line("replay", eval_cursor, &out))
-                    .map_err(|e| e.to_string())?;
-                eval_cursor += eval_s;
-            }
-            proc.feed_with(b, t_s, |ft| {
-                *counts.entry(ft).or_insert(0) += 1;
-            });
-            last_t = Some(t_s);
-        }
-        if let Some(final_t) = last_t {
-            while eval_cursor <= final_t {
-                let out = proc.evaluate(eval_cursor);
-                writeln!(out_w, "{}", format_eval_line("replay", eval_cursor, &out))
-                    .map_err(|e| e.to_string())?;
-                eval_cursor += eval_s;
-            }
+        // A byte stream records neither idle periods nor acquisition times.
+        // The zero is a parser placeholder. Never evaluate a timed status from it.
+        for b in raw {
+            proc.feed_with(b, 0.0, |ft| *counts.entry(ft).or_insert(0) += 1);
         }
     }
 
-    let final_t = last_t.unwrap_or(0.0);
-    let final_out = proc.evaluate(final_t);
     writeln!(out_w, "--- SUMMARY ---").map_err(|e| e.to_string())?;
-    writeln!(out_w, "{}", format_eval_line("final", final_t, &final_out))
-        .map_err(|e| e.to_string())?;
+    if let Some(final_t) = last_t {
+        let final_out = proc.evaluate(final_t);
+        writeln!(out_w, "{}", format_replay_line("final", final_t, &final_out))
+            .map_err(|e| e.to_string())?;
+    } else {
+        let info = proc.evaluate(0.0);
+        let fw = if info.has_firmware {
+            format!("{}.{}.{}", info.fw_major, info.fw_sub, info.fw_modified)
+        } else {
+            "none".to_string()
+        };
+        writeln!(out_w, "UNTIMED frames={} phase_frames={} cksum_err={} fw={}",
+            info.frames_ok, info.phase_frames_ok, info.checksum_errors, fw)
+            .map_err(|e| e.to_string())?;
+        writeln!(out_w, "Counts only. For timing and estimates use --format timestamped-hex.")
+            .map_err(|e| e.to_string())?;
+    }
     for (ft, cnt) in &counts {
         writeln!(out_w, "FRAME 0x{ft:04X} ({}) = {cnt}", frame_name(*ft))
             .map_err(|e| e.to_string())?;
@@ -578,7 +574,7 @@ fn main() -> ExitCode {
         },
         Some("replay") => run_replay(&args[1..], &mut stdout),
         _ => Err(
-            "usage:\n  mr60bha2-cli conformance <scenarios.txt>\n  mr60bha2-cli replay <capture.bin|hex> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--step-ms 10] [--eval-s 2.0] [--bed-yaw deg] [--bed-zone x_min,x_max,y_min,y_max]"
+            "usage:\n  mr60bha2-cli conformance <scenarios.txt>\n  mr60bha2-cli replay <capture.bin|hex> [--profile infant|adult] [--format auto|binary|hex|timestamped-hex] [--eval-s 2.0] [--bed-yaw deg] [--bed-zone x_min,x_max,y_min,y_max] [--bed-distance min,max]"
                 .to_string(),
         ),
     };
@@ -630,7 +626,10 @@ mod tests {
         run_conformance(scenarios.to_str().unwrap(), &mut out).unwrap();
         let text = String::from_utf8(out).unwrap();
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 31);
+        let expected = fs::read_to_string(&scenarios).unwrap().lines()
+            .filter(|line| line.trim_start().starts_with("EVAL ")).count();
+        assert!(expected >= 31);
+        assert_eq!(lines.len(), expected);
         assert!(lines.iter().any(|l| {
             l.contains("SCENARIO=infant_phase_and_breath_hold")
                 && l.contains("status=periodic")
@@ -667,7 +666,7 @@ mod tests {
             l.contains("SCENARIO=corner_mount_rotated_crib_zone_rejects_parent")
                 && l.contains("t=1.50")
                 && l.contains("targets=2 in_bed_targets=1")
-                && l.contains("status=periodic")
+                && l.contains("status=unusable")
         }));
         assert!(lines.iter().any(|l| {
             l.contains("SCENARIO=corner_mount_rotated_crib_zone_rejects_parent")
@@ -680,6 +679,60 @@ mod tests {
                 && l.contains("in_bed=1")
                 && l.contains("status=periodic")
         }));
+    }
+
+    #[test]
+    fn replay_requires_time_for_rates_and_rejects_bursts() {
+        let path = env::temp_dir().join(format!("checkbaby_timing_{}.log", std::process::id()));
+        let mut binary = Vec::new();
+        let mut plain = String::new();
+        let mut timed = String::new();
+        let mut burst = String::new();
+        let mut target = vec![1, 0, 0, 0];
+        target.extend_from_slice(&0.0f32.to_le_bytes());
+        target.extend_from_slice(&0.70f32.to_le_bytes());
+        target.extend_from_slice(&[0, 0, 0, 0, 1, 0, 0, 0]);
+        for i in 0..=120 {
+            let time = f64::from(i) / 10.0;
+            let mut add_frame = |frame: Vec<u8>| {
+                let hex = hex_str(&frame);
+                binary.extend_from_slice(&frame);
+                plain.push_str(&format!("{hex}\n"));
+                timed.push_str(&format!("{time:.3} {hex}\n"));
+                burst.push_str(&format!("{:.3} {hex}\n", (time * 2.0).ceil() / 2.0));
+            };
+            if i % 5 == 0 {
+                add_frame(encode_vec(FRAME_TARGET_INFO, &target));
+            }
+            let mut phase = [0u8; 12];
+            let x = 0.6 * (TWO_PI * 1.3 * time as f32).sin();
+            phase[..4].copy_from_slice(&x.to_le_bytes());
+            add_frame(encode_vec(FRAME_PHASE, &phase));
+        }
+        let replay = |input: &[u8]| {
+            fs::write(&path, input).unwrap();
+            let mut out = Vec::new();
+            run_replay(&[path.to_string_lossy().into_owned()], &mut out)
+                .map(|()| String::from_utf8(out).unwrap())
+        };
+        let regular = replay(timed.as_bytes()).unwrap();
+        assert!(regular.contains("SCENARIO=final t=12.00 status=periodic"));
+        assert!(regular.contains("breath=78.0 heart=nan"));
+        assert!(regular.contains("phase_hz=10.0"));
+        assert!(regular.contains("source=phase position_source=2d quality=periodic"));
+        let coalesced = replay(burst.as_bytes()).unwrap();
+        assert!(!coalesced.contains("status=periodic"));
+        assert!(!coalesced.contains("heart=162.0"));
+        for input in [binary.as_slice(), plain.as_bytes()] {
+            let summary = replay(input).unwrap();
+            assert!(summary.contains("UNTIMED frames=146"));
+            assert!(summary.contains("FRAME 0x0A13 (0x0A13 Phase) = 121"));
+            for forbidden in ["SCENARIO=", "phase_hz=", "breath=", "heart=", "status="] {
+                assert!(!summary.contains(forbidden));
+            }
+        }
+        assert!(replay(b"0.0 01\n01\n").is_err());
+        let _ = fs::remove_file(path);
     }
 
     #[test]
@@ -727,6 +780,13 @@ mod tests {
         assert!(text_hex.lines().any(|l| l.contains("SCENARIO=final t=2.10") && l.contains("sc=2")));
         assert!(text_hex.contains("fw=1.6.12"));
         assert!(text_hex.contains("dist=70.0"));
+        let mut radial = Vec::new();
+        run_replay(
+            &[hex_path.to_string_lossy().into_owned(), "--bed-zone".into(),
+              "0,75,90,135".into(), "--bed-distance".into(), "50,85".into()],
+            &mut radial,
+        ).unwrap();
+        assert!(String::from_utf8(radial).unwrap().contains("status=periodic"));
         assert!(text_hex.contains("FRAME 0xFFFF (0xFFFF Firmware) = 1"));
         assert!(text_hex.contains("FRAME 0x0A16 (0x0A16 Distance) = 1"));
 
@@ -766,8 +826,8 @@ mod tests {
         run_replay(&[spaced_path.to_string_lossy().into_owned()], &mut out_spaced).unwrap();
         let text_spaced = String::from_utf8(out_spaced).unwrap();
         assert!(text_spaced.contains("fw=1.6.12"));
-        assert!(text_spaced.contains("dist=70.0"));
-        assert!(text_spaced.contains("status=periodic"));
+        assert!(text_spaced.contains("UNTIMED"));
+        assert!(!text_spaced.contains("status="));
         assert!(text_spaced.contains("FRAME 0xFFFF (0xFFFF Firmware) = 1"));
         assert!(text_spaced.contains("FRAME 0x0A16 (0x0A16 Distance) = 1"));
         assert!(text_spaced.contains("FRAME 0x0A14 (0x0A14 BreathRate) = 1"));
@@ -814,7 +874,8 @@ mod tests {
         .unwrap();
         let text_bin = String::from_utf8(out_bin).unwrap();
         assert!(text_bin.contains("fw=1.6.12"));
-        assert!(text_bin.contains("dist=70.0"));
+        assert!(text_bin.contains("UNTIMED"));
+        assert!(!text_bin.contains("phase_hz="));
         assert!(text_bin.contains("FRAME 0x0A14 (0x0A14 BreathRate) = 1"));
 
         // False-positive header claiming 25-byte payload enclosing BOTH fw (13 B) + breath (13 B):
@@ -845,7 +906,7 @@ mod tests {
         t_payload.extend_from_slice(&0.90f32.to_le_bytes());
         t_payload.extend_from_slice(&0i32.to_le_bytes());
         t_payload.extend_from_slice(&2i32.to_le_bytes());
-        let corner_path = tmp.join("checkbaby_test_corner.hex");
+        let corner_path = tmp.join(format!("checkbaby_test_corner_{pid}.hex"));
         let corner_content = format!(
             "1.00 {}\n1.00 {}\n",
             hex_str(&encode_vec(FRAME_TARGET_INFO, &t_payload)),
@@ -866,12 +927,14 @@ mod tests {
         .unwrap();
         let text_corner = String::from_utf8(out_corner).unwrap();
         assert!(text_corner.contains("targets=2 in_bed_targets=1"));
-        assert!(text_corner.contains("status=periodic"));
+        assert!(text_corner.contains("status=unusable"));
 
         // Reject invalid flags / non-positive intervals / out-of-range yaw or bed-zone.
         for bad_args in [
             vec![bin_path.to_string_lossy().into_owned(), "--eval-s".to_string(), "0".to_string()],
             vec![bin_path.to_string_lossy().into_owned(), "--bed-yaw".to_string(), "120".to_string()],
+            vec![bin_path.to_string_lossy().into_owned(), "--bed-distance".to_string(), "75,75".to_string()],
+            vec![bin_path.to_string_lossy().into_owned(), "--bed-distance".to_string(), "0,nan".to_string()],
             vec![bin_path.to_string_lossy().into_owned(), "--bed-zone".to_string(), "50,10,20,120".to_string()],
             vec![bin_path.to_string_lossy().into_owned(), "--bed-zone".to_string(), "0,60,-5,120".to_string()],
         ] {

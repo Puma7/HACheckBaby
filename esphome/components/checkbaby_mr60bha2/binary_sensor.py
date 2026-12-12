@@ -3,7 +3,7 @@
 import esphome.codegen as cg
 from esphome.components import binary_sensor
 import esphome.config_validation as cv
-from esphome.const import DEVICE_CLASS_MOTION, DEVICE_CLASS_OCCUPANCY
+from esphome.const import DEVICE_CLASS_MOTION, DEVICE_CLASS_OCCUPANCY, ENTITY_CATEGORY_DIAGNOSTIC
 
 from . import CONF_CHECKBABY_MR60BHA2_ID, CheckBabyMR60BHA2Component
 
@@ -11,6 +11,7 @@ DEPENDENCIES = ["checkbaby_mr60bha2"]
 
 CONF_IN_BED = "in_bed"
 CONF_MOTION = "motion"
+CONF_CONFIG_REJECTED = "config_rejected"
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -22,6 +23,10 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional(CONF_MOTION): binary_sensor.binary_sensor_schema(
             device_class=DEVICE_CLASS_MOTION,
             icon="mdi:motion-sensor",
+        ),
+        cv.Optional(CONF_CONFIG_REJECTED): binary_sensor.binary_sensor_schema(
+            device_class="problem",
+            entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
         ),
     }
 )
@@ -35,3 +40,6 @@ async def to_code(config):
     if motion_cfg := config.get(CONF_MOTION):
         sens = await binary_sensor.new_binary_sensor(motion_cfg)
         cg.add(hub.set_motion_binary_sensor(sens))
+    if rejected_cfg := config.get(CONF_CONFIG_REJECTED):
+        sens = await binary_sensor.new_binary_sensor(rejected_cfg)
+        cg.add(hub.set_config_rejected_binary_sensor(sens))

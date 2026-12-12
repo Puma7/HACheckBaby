@@ -2,6 +2,10 @@
 #include <cstdio>
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
+#ifdef USE_ESP32
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 
 namespace esphome {
 namespace checkbaby_mr60bha2 {
@@ -60,11 +64,30 @@ void CheckBabyMR60BHA2Component::loop() {
   const uint32_t now_ms = millis();
   const double now_s = this->clock_.update(now_ms);
 
-  uint8_t byte = 0;
-  while (this->available()) {
-    if (this->read_byte(&byte)) {
-      this->processor_.feed(byte, now_s);
+  // Bound work to the queue snapshot. UART bytes carry no acquisition
+  // timestamps. Do not spread an old burst out at an assumed sample rate.
+  // Repeated phase timestamps in a normal pass are rejected by the DSP.
+  const uint32_t gap = this->loop_started_ ? now_ms - this->last_loop_ms_ : 0U;
+  this->max_loop_gap_ms_ = std::max(this->max_loop_gap_ms_, gap);
+  this->last_loop_ms_ = now_ms;
+  const size_t queued = this->available();
+  const size_t capacity = this->parent_->get_rx_buffer_size();
+  // Leave room for one hardware FIFO before the software ring fills. The
+  // UART API has no reliable per-frame overflow bit. Fail closed on suspicion.
+  const size_t limit = capacity > 128 ? capacity - 128 : capacity;
+  bool discard = gap >= 250U || (queued > 0 && (!this->loop_started_ || queued >= limit));
+  this->loop_started_ = true;
+  for (size_t i = 0; i < queued; ++i) {
+    uint8_t byte;
+    if (!this->read_byte(&byte)) {
+      discard = true;
+      break;
     }
+    if (!discard) this->processor_.feed(byte, now_s);
+  }
+  if (discard) {
+    ++this->uart_discard_events_;
+    this->processor_.reset_tracking();
   }
 
   if (now_ms - this->last_publish_ms_ < this->publish_interval_ms_) {
@@ -72,12 +95,18 @@ void CheckBabyMR60BHA2Component::loop() {
   }
   this->last_publish_ms_ = now_ms;
 
+  const uint32_t start_us = micros();
   [[maybe_unused]] const auto out = this->processor_.evaluate(now_s);
+  const uint32_t elapsed_us = micros() - start_us;
+  this->max_eval_us_ = std::max(this->max_eval_us_, elapsed_us);
 
   // Publish every interval: Home Assistant's ESPHome integration drops identical
   // text_sensor states, so numeric sensors with force_update: true and the
   // incrementing heartbeat counter prove liveness while vital_status stays steady.
 #ifdef USE_TEXT_SENSOR
+  if (this->source_text_sensor_ != nullptr) this->source_text_sensor_->publish_state(out.source);
+  if (this->position_source_text_sensor_ != nullptr) this->position_source_text_sensor_->publish_state(out.position_source);
+  if (this->quality_text_sensor_ != nullptr) this->quality_text_sensor_->publish_state(out.quality);
   if (this->vital_status_text_sensor_ != nullptr) {
     this->vital_status_text_sensor_->publish_state(checkbaby_mr60bha2_dsp::vital_status_str(out.status));
   }
@@ -101,6 +130,9 @@ void CheckBabyMR60BHA2Component::loop() {
   }
 #endif
 #ifdef USE_BINARY_SENSOR
+  if (this->config_rejected_binary_sensor_ != nullptr) {
+    this->config_rejected_binary_sensor_->publish_state(this->config_rejected_);
+  }
   if (this->in_bed_binary_sensor_ != nullptr) {
     if (out.in_bed_valid) {
       this->in_bed_binary_sensor_->publish_state(out.in_bed);
@@ -137,6 +169,17 @@ void CheckBabyMR60BHA2Component::loop() {
   if (this->checksum_errors_sensor_ != nullptr) {
     this->checksum_errors_sensor_->publish_state(static_cast<float>(out.checksum_errors));
   }
+  if (this->invalid_frames_sensor_ != nullptr) this->invalid_frames_sensor_->publish_state(out.invalid_frames);
+  if (this->max_eval_us_sensor_ != nullptr) this->max_eval_us_sensor_->publish_state(this->max_eval_us_);
+  if (this->max_loop_gap_ms_sensor_ != nullptr) this->max_loop_gap_ms_sensor_->publish_state(this->max_loop_gap_ms_);
+  if (this->uart_discard_events_sensor_ != nullptr) {
+    this->uart_discard_events_sensor_->publish_state(this->uart_discard_events_);
+  }
+#ifdef USE_ESP32
+  if (this->loop_stack_free_sensor_ != nullptr) {
+    this->loop_stack_free_sensor_->publish_state(uxTaskGetStackHighWaterMark(nullptr));
+  }
+#endif
   if (this->heartbeat_sensor_ != nullptr) {
     this->heartbeat_counter_ = (this->heartbeat_counter_ + 1U) % 1000000U;
     this->heartbeat_sensor_->publish_state(static_cast<float>(this->heartbeat_counter_));

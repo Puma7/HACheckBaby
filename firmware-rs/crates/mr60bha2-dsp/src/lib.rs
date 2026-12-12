@@ -18,8 +18,8 @@ pub use dsp::{Config, MonotonicMillis, Mr60bha2Processor, Output, Profile, Vital
 pub use protocol::{
     calc_checksum, encode_frame, normalize_range_cm, wrap_pi, FRAME_ALT_POSITION,
     FRAME_BREATH_RATE, FRAME_DISTANCE, FRAME_FIRMWARE, FRAME_HEART_RATE, FRAME_HUMAN_EXIST,
-    FRAME_PHASE, FRAME_POINT_CLOUD, FRAME_SOF, FRAME_STATUS_CODE, FRAME_TARGET_INFO,
-    MAX_FRAME_LEN, MAX_PAYLOAD_LEN,
+    FRAME_PHASE, FRAME_POINT_CLOUD, FRAME_SOF, FRAME_STATUS_CODE, FRAME_TARGET_INFO, MAX_FRAME_LEN,
+    MAX_PAYLOAD_LEN,
 };
 
 #[cfg(test)]
@@ -99,7 +99,11 @@ mod tests {
         for i in 0..=140 {
             let t = (i as f64) * 0.1;
             if i % 5 == 0 {
-                feed_frame(&mut proc, &targets_frame(&[(0.0, 0.65, 0, 1)], FRAME_TARGET_INFO), t);
+                feed_frame(
+                    &mut proc,
+                    &targets_frame(&[(0.0, 0.65, 0, 1)], FRAME_TARGET_INFO),
+                    t,
+                );
             }
             let total = 0.6 * libm::sinf(TWO_PI * f_breath * (t as f32))
                 + 0.08 * libm::sinf(TWO_PI * f_heart * (t as f32));
@@ -120,16 +124,28 @@ mod tests {
             ..Default::default()
         };
         let mut proc = Mr60bha2Processor::new(cfg);
-        feed_frame(&mut proc, &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO), 1.0);
+        feed_frame(
+            &mut proc,
+            &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO),
+            1.0,
+        );
         feed_frame(&mut proc, &breath_frame(32.0), 1.0);
         assert_eq!(proc.evaluate(1.5).status, VitalStatus::Periodic);
 
         // Doppler gross motion clears cached pre-movement breathing evidence.
-        feed_frame(&mut proc, &targets_frame(&[(0.0, 0.60, 3, 1)], FRAME_TARGET_INFO), 2.0);
+        feed_frame(
+            &mut proc,
+            &targets_frame(&[(0.0, 0.60, 3, 1)], FRAME_TARGET_INFO),
+            2.0,
+        );
         assert_eq!(proc.evaluate(2.5).status, VitalStatus::GrossMotion);
 
         // Lingering raw rate during motion hold must not re-arm breathing.
-        feed_frame(&mut proc, &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO), 3.0);
+        feed_frame(
+            &mut proc,
+            &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO),
+            3.0,
+        );
         feed_frame(&mut proc, &breath_frame(32.0), 3.0);
         for s in 7..=36 {
             feed_frame(
@@ -144,12 +160,20 @@ mod tests {
         }
 
         // Re-establish breathing, then start empty-bed transition -> must be Unusable during debounce.
-        feed_frame(&mut proc, &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO), 38.0);
+        feed_frame(
+            &mut proc,
+            &targets_frame(&[(0.0, 0.60, 0, 1)], FRAME_TARGET_INFO),
+            38.0,
+        );
         feed_frame(&mut proc, &breath_frame(34.0), 38.0);
         assert_eq!(proc.evaluate(38.5).status, VitalStatus::Periodic);
 
         for s in 40..=65 {
-            feed_frame(&mut proc, &targets_frame(&[], FRAME_TARGET_INFO), f64::from(s));
+            feed_frame(
+                &mut proc,
+                &targets_frame(&[], FRAME_TARGET_INFO),
+                f64::from(s),
+            );
             feed_frame(&mut proc, &distance_frame(0, 0.0), f64::from(s));
             feed_frame(&mut proc, &breath_frame(0.0), f64::from(s));
             assert_eq!(proc.evaluate(f64::from(s)).status, VitalStatus::Unusable);
@@ -166,12 +190,20 @@ mod tests {
         assert!((out.distance_cm - 72.0).abs() < 0.1);
 
         // Legacy 4-byte float (0.68 m)
-        feed_frame(&mut proc, &make_frame(FRAME_DISTANCE, &0.68f32.to_le_bytes()), 2.0);
+        feed_frame(
+            &mut proc,
+            &make_frame(FRAME_DISTANCE, &0.68f32.to_le_bytes()),
+            2.0,
+        );
         assert!((proc.evaluate(2.5).distance_cm - 68.0).abs() < 0.1);
 
         // 0x0A04 empty (0,0) slot skipped; 0x0A17 fallback respects 2D zone
         let mut proc2 = Mr60bha2Processor::default();
-        feed_frame(&mut proc2, &targets_frame(&[(0.0, 0.0, 0, 0)], FRAME_TARGET_INFO), 1.0);
+        feed_frame(
+            &mut proc2,
+            &targets_frame(&[(0.0, 0.0, 0, 0)], FRAME_TARGET_INFO),
+            1.0,
+        );
         assert_eq!(proc2.evaluate(1.5).target_count, 0);
         let mut alt = Vec::with_capacity(8);
         alt.extend_from_slice(&0.10f32.to_le_bytes());
@@ -215,10 +247,19 @@ mod tests {
         let mut proc2 = Mr60bha2Processor::default();
         feed_frame(
             &mut proc2,
-            &targets_frame(&[(1e30, 0.0, 0, 1), (0.0, 0.65, i32::MIN, 2)], FRAME_TARGET_INFO),
+            &targets_frame(
+                &[(1e30, 0.0, 0, 1), (0.0, 0.65, i32::MIN, 2)],
+                FRAME_TARGET_INFO,
+            ),
             1.0,
         );
-        let out2 = proc2.evaluate(1.5);
+        assert_eq!(proc2.evaluate(1.5).invalid_frames, 1);
+        feed_frame(
+            &mut proc2,
+            &targets_frame(&[(0.0, 0.65, i32::MIN, 2)], FRAME_TARGET_INFO),
+            2.0,
+        );
+        let out2 = proc2.evaluate(2.5);
         assert_eq!(out2.target_count, 1);
         assert_eq!(out2.targets_in_bed, 1);
         assert!(out2.distance_cm.is_finite());
@@ -272,7 +313,10 @@ mod tests {
 
         feed_frame(
             &mut proc,
-            &targets_frame(&[(-0.467, 0.406, 0, 1), (0.00, 0.90, 0, 2)], FRAME_TARGET_INFO),
+            &targets_frame(
+                &[(-0.467, 0.406, 0, 1), (0.00, 0.90, 0, 2)],
+                FRAME_TARGET_INFO,
+            ),
             1.0,
         );
         feed_frame(&mut proc, &breath_frame(38.0), 1.0);
@@ -280,7 +324,7 @@ mod tests {
         assert_eq!(out.target_count, 2);
         assert_eq!(out.targets_in_bed, 1);
         assert!(out.in_bed_valid && out.in_bed);
-        assert_eq!(out.status, VitalStatus::Periodic);
+        assert_eq!(out.status, VitalStatus::Unusable);
 
         // Parent alone outside left crib rail -> targets_in_bed = 0 -> Unusable then BedEmpty.
         feed_frame(
@@ -289,6 +333,11 @@ mod tests {
             3.0,
         );
         assert_eq!(proc.evaluate(3.5).status, VitalStatus::Unusable);
+        feed_frame(
+            &mut proc,
+            &targets_frame(&[(-0.467, 0.406, 0, 1)], FRAME_TARGET_INFO),
+            9.0,
+        );
         feed_frame(
             &mut proc,
             &targets_frame(&[(-0.467, 0.406, 0, 1)], FRAME_TARGET_INFO),
@@ -302,7 +351,10 @@ mod tests {
         proc_r.set_bed_yaw_deg(-35.0);
         feed_frame(
             &mut proc_r,
-            &targets_frame(&[(0.467, 0.406, 0, 1), (0.00, 0.90, 0, 2)], FRAME_TARGET_INFO),
+            &targets_frame(
+                &[(0.467, 0.406, 0, 1), (0.00, 0.90, 0, 2)],
+                FRAME_TARGET_INFO,
+            ),
             1.0,
         );
         feed_frame(&mut proc_r, &breath_frame(36.0), 1.0);
@@ -313,7 +365,11 @@ mod tests {
 
         // Non-finite yaw fails closed.
         proc_r.set_bed_yaw_deg(f32::NAN);
-        feed_frame(&mut proc_r, &targets_frame(&[(0.00, 0.90, 0, 2)], FRAME_TARGET_INFO), 2.0);
+        feed_frame(
+            &mut proc_r,
+            &targets_frame(&[(0.00, 0.90, 0, 2)], FRAME_TARGET_INFO),
+            2.0,
+        );
         assert_eq!(proc_r.evaluate(2.5).targets_in_bed, 0);
     }
 
@@ -331,5 +387,157 @@ mod tests {
         assert!(Config::try_from(raw).is_err());
         raw.bed_yaw_deg = f32::NAN;
         assert!(Config::try_from(raw).is_err());
+    }
+
+    #[test]
+    fn rejects_bursts_undersampling_and_heart_leakage() {
+        for hz in [3, 5, 10, 25] {
+            for burst in [0.0, 0.3, 0.5] {
+                let mut p = Mr60bha2Processor::default();
+                for i in 0..=12 * hz {
+                    let t = f64::from(i) / f64::from(hz);
+                    let stamp = if burst > 0.0 {
+                        libm::ceil(t / burst) * burst
+                    } else {
+                        t
+                    };
+                    feed_frame(&mut p, &distance_frame(1, 70.0), stamp);
+                    feed_frame(
+                        &mut p,
+                        &phase_frame(0.6 * libm::sinf(TWO_PI * 1.3 * t as f32), 0.0, 0.0),
+                        stamp,
+                    );
+                }
+                let o = p.evaluate(12.0);
+                if hz >= 10 && burst == 0.0 {
+                    assert_eq!(o.status, VitalStatus::Periodic);
+                    assert!((o.breath_rate - 78.0).abs() < 1.0);
+                } else {
+                    assert_eq!(o.status, VitalStatus::Unusable);
+                }
+                assert!(o.heart_rate.is_nan());
+            }
+        }
+        for rate in [85.0, 90.0, 92.0, 94.0, 96.0, 144.0] {
+            let mut p = Mr60bha2Processor::default();
+            for i in 0..=300 {
+                let t = f64::from(i) / 10.0;
+                let b = if i < 140 {
+                    0.6 * libm::sinf(TWO_PI * 0.7 * t as f32)
+                } else {
+                    0.0
+                };
+                let h = 0.15 * libm::sinf(TWO_PI * rate / 60.0 * t as f32);
+                feed_frame(&mut p, &distance_frame(1, 70.0), t);
+                feed_frame(&mut p, &phase_frame(b + h, b, h), t);
+                if i == 120 {
+                    assert_eq!(p.evaluate(t).status, VitalStatus::Periodic);
+                }
+            }
+            assert_eq!(p.evaluate(30.0).status, VitalStatus::Unusable);
+        }
+    }
+
+    #[test]
+    fn fixed_noise_controls() {
+        for colored in [false, true] {
+            let mut seed = 17u32;
+            for _ in 0..1000 {
+                let mut p = Mr60bha2Processor::default();
+                let mut last = 0.0;
+                for i in 0..=120 {
+                    let t = f64::from(i) / 10.0;
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let noise = (0.4 * (f64::from(seed) / 2147483648.0 - 1.0)) as f32;
+                    last = if colored {
+                        0.65 * last + 0.35 * noise
+                    } else {
+                        noise
+                    };
+                    feed_frame(&mut p, &phase_frame(last, 0.0, 0.0), t);
+                }
+                feed_frame(&mut p, &distance_frame(1, 70.0), 12.0);
+                assert_eq!(p.evaluate(12.0).status, VitalStatus::Unusable);
+            }
+        }
+    }
+
+    #[test]
+    fn evidence_epochs() {
+        for mode in 0..4 {
+            let mut p = Mr60bha2Processor::default();
+            if mode == 3 {
+                feed_frame(
+                    &mut p,
+                    &targets_frame(&[(0.0, 0.7, 4, 1)], FRAME_TARGET_INFO),
+                    0.0,
+                );
+            }
+            for i in 0..=300 {
+                let t = f64::from(i) / 10.0;
+                let wave = libm::sinf(TWO_PI * 0.7 * t as f32);
+                let total = match mode {
+                    0 if i > 120 => 0.0,
+                    1 if i > 120 => 0.07 * wave,
+                    2 if i > 120 => 0.1 * wave + 0.4 * libm::sinf(TWO_PI * 0.15 * t as f32),
+                    3 if i >= 40 => 0.0,
+                    _ => 0.6 * wave,
+                };
+                feed_frame(&mut p, &distance_frame(1, 70.0), t);
+                if mode != 0 || i <= 200 {
+                    feed_frame(&mut p, &phase_frame(total, 0.0, 0.0), t);
+                }
+                if mode == 0 && i == 160 {
+                    feed_frame(&mut p, &breath_frame(37.0), t);
+                }
+                if i % 20 == 0 {
+                    let o = p.evaluate(t);
+                    if mode != 3 && i == 120 {
+                        assert_eq!(o.status, VitalStatus::Periodic);
+                    }
+                    if mode == 0 && i == 200 {
+                        assert_eq!(o.status, VitalStatus::NoMotion);
+                    }
+                    if (mode == 3 && i > 40) || i >= 260 {
+                        assert_eq!(o.status, VitalStatus::Unusable);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn position_integrity_profile_and_raw_marker() {
+        let mut p = Mr60bha2Processor::default();
+        for (t, rate, status) in [
+            (0.0, 34.0, VitalStatus::Periodic),
+            (1.0, 1.0, VitalStatus::RawLow),
+            (2.0, 0.0, VitalStatus::NoMotion),
+        ] {
+            feed_frame(&mut p, &distance_frame(1, 70.0), t);
+            feed_frame(&mut p, &breath_frame(rate), t);
+            let o = p.evaluate(t);
+            assert_eq!(o.status, status);
+            assert_eq!(o.breath_rate, rate);
+        }
+        for i in 3..=72 {
+            let t = f64::from(i);
+            feed_frame(&mut p, &make_frame(FRAME_TARGET_INFO, &[1, 0, 0, 0]), t);
+            feed_frame(&mut p, &distance_frame(0,0.0),t);
+            assert!(!p.evaluate(t).in_bed_valid);
+        }
+        feed_frame(&mut p, &distance_frame(1, f32::NAN), 73.0);
+        assert_eq!(p.evaluate(73.0).invalid_frames, 71);
+        feed_frame(
+            &mut p,
+            &targets_frame(&[(0.70, 0.50, 0, 1)], FRAME_TARGET_INFO),
+            74.0,
+        );
+        feed_frame(&mut p, &distance_frame(1, 70.0), 74.0);
+        assert!(!p.evaluate(74.0).in_bed_valid);
+        p.set_bed_zone(50.0, 45.0, 25.0, 120.0);
+        assert_eq!(p.evaluate(75.0).quality, "invalid_config");
+        p.set_bed_zone(-45.0, 45.0, 25.0, 120.0);
+        assert!(!p.evaluate(76.0).in_bed_valid);
     }
 }
