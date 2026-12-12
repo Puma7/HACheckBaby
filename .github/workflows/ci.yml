@@ -37,6 +37,17 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest
       - run: python -m mypy
+  esphome-c6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install esphome==2026.11.3
+      - name: Validate both configurations and link the production C6 firmware
+        run: python esphome/check_build.py
   esphome-dsp:
     runs-on: ubuntu-latest
     steps:
