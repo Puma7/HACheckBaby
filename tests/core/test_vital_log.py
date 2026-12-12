@@ -139,6 +139,9 @@ def test_monitor_records_a_dropout_and_a_shadow_hint() -> None:
     assert summary["breathing_hints_shadow"] == 1
 
     restored = Night()
+    # This exercises a same-time restart. A rollback is tested separately
+    # and must discard events beyond the new clock boundary.
+    restored.advance(night.now - restored.now)
     restored.monitor.restore(night.monitor.to_dict())
     assert restored.monitor.vital_log.summary(start, night.now)["breathing_hints"] == 1
 
