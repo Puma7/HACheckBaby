@@ -104,7 +104,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     def _tap(call: ServiceCall) -> None:
         """A parent taps a button on the notification."""
         action = {"seen": "CHECKBABY_ACK", "quiet": "CHECKBABY_SNOOZE"}[call.data["button"]]
-        hass.bus.async_fire("mobile_app_notification_action", {"action": f"{action}_{call.data['entry_id']}"})
+        prefix = f"{action}_{call.data['entry_id']}_"
+        for push in reversed(lab.pushes):
+            for item in push["data"].get("actions", []):
+                if item["action"].startswith(prefix):
+                    hass.bus.async_fire("mobile_app_notification_action", {"action": item["action"]})
+                    return
+        raise ValueError("No matching action was delivered to a simulated phone")
 
     @callback
     def _reset(call: ServiceCall) -> None:

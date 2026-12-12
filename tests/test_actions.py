@@ -50,7 +50,7 @@ from .conftest import (
     state_of,
     turn_on,
 )
-from .test_monitoring import _real, _sound, _start
+from .test_monitoring import _engine_frame, _radar_reports, _real, _sound, _start
 
 Pushes = dict[str, list[ServiceCall]]
 
@@ -560,7 +560,7 @@ async def test_function_test_end_to_end_and_its_reminder(
         async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "ON")
         await _sound(hass, freezer, 4)  # the level changes: sound arrives
         # "Seen" on the phone.
-        hass.bus.async_fire("mobile_app_notification_action", {"action": f"CHECKBABY_ACK_{config_entry.entry_id}"})
+        hass.bus.async_fire("mobile_app_notification_action", {"action": _real(pushes[PARENT_A])[-1]["data"]["actions"][0]["action"]})
         async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "OFF")
         await _sound(hass, freezer, 2)
         assert notices(hass)["function_test"].startswith("Testkind: function test passed.")
@@ -727,9 +727,8 @@ async def test_priority_ai_bypasses_exhausted_budget_and_includes_context(
     # and its result is pushed as a cross-modal follow-up to ALL parents without clearing NO_BREATHING.
     select = entity_id(hass, entry, "select", "on_duty")
     await hass.services.async_call("select", "select_option", {"entity_id": select, "option": PARENT_A}, blocking=True)
-    await _sound(hass, freezer, 15)
-    hass.states.async_set("sensor.radar_status", "no_motion")
-    await _sound(hass, freezer, 25)
+    await _radar_reports(hass, freezer, "sensor.radar_status", "periodic", 16)
+    await _radar_reports(hass, freezer, "sensor.radar_status", "no_motion", 26)
     assert len(ai.calls) == 2
     assert "Priority check" in ai.calls[1]["instructions"]
     assert state_of(hass, entry, "sensor", "alert_reason") == "no_breathing"
@@ -774,9 +773,8 @@ async def test_shadow_no_breathing_does_not_send_ai_followup_push(
     await turn_on(hass, entry, "ai_assessment_enabled")
     # breathing_alert stays OFF (default shadow / record-only mode).
 
-    await _sound(hass, freezer, 15)
-    hass.states.async_set("sensor.shadow_radar_status", "no_motion")
-    await _sound(hass, freezer, 25)
+    await _radar_reports(hass, freezer, "sensor.shadow_radar_status", "periodic", 16)
+    await _radar_reports(hass, freezer, "sensor.shadow_radar_status", "no_motion", 26)
 
     assert len(ai.calls) == 1
     assert "no_breathing_ai" not in notices(hass)
@@ -806,6 +804,7 @@ async def test_priority_ai_is_capped_and_deduplicated_on_flapping_vital_sensor(
     await turn_on(hass, entry, "ai_assessment_enabled")
     await turn_on(hass, entry, "breathing_alert")
 
+    async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "online")
     # Exhaust routine hourly budget of 1.
     await _call(hass, "assess_now")
     assert len(ai.calls) == 1
@@ -813,16 +812,16 @@ async def test_priority_ai_is_capped_and_deduplicated_on_flapping_vital_sensor(
     async def trigger_cycle(wait_before_s: int) -> None:
         for _ in range(max(1, wait_before_s // 2)):
             async_fire_mqtt_message(
-                hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0})
+                hass, "checkbaby/engine/crib/state", _engine_frame("periodic", 38.0)
             )
             await _sound(hass, freezer, 2)
         for _ in range(12):
             async_fire_mqtt_message(
-                hass, "checkbaby/engine/crib/state", json.dumps({"status": "no_motion", "rate": None})
+                hass, "checkbaby/engine/crib/state", _engine_frame("no_motion", None)
             )
             await _sound(hass, freezer, 2)
         async_fire_mqtt_message(
-            hass, "checkbaby/engine/crib/state", json.dumps({"status": "periodic", "rate": 38.0})
+            hass, "checkbaby/engine/crib/state", _engine_frame("periodic", 38.0)
         )
         await _sound(hass, freezer, 2)
 

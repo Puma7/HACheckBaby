@@ -38,8 +38,9 @@ def evaluate_assessment(
     current: Assessment, previous: Assessment | None, profile: AgeProfile
 ) -> list[Desired]:
     """Return the AI alerts that should be active after this assessment."""
-    confirming = previous if previous and current.at - previous.at <= CONFIRM_WINDOW_S else None
-    confident = current.confidence >= MIN_CONFIDENCE
+    recent = previous if previous and 0 < current.at - previous.at <= CONFIRM_WINDOW_S else None
+    confirming = recent if recent and recent.view_ok and recent.confidence >= MIN_CONFIDENCE else None
+    confident = current.view_ok and current.confidence >= MIN_CONFIDENCE
     desired: list[Desired] = []
     detail = {"reason": current.reason, "confidence": current.confidence}
 
@@ -67,7 +68,7 @@ def evaluate_assessment(
         desired.append(Desired(AlertKind.HAZARD, hazard_level, {**detail, "hazards": list(current.hazards)}))
 
     if not current.view_ok:
-        confirmed = confirming is not None and not confirming.view_ok
+        confirmed = recent is not None and not recent.view_ok
         level = AlertLevel.WARNING if confirmed else AlertLevel.INFO
         desired.append(Desired(AlertKind.CAMERA_VIEW, level, detail))
 

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
+import math
+from typing import Any
 
 # The learned noise floor follows the level with this time constant.
 BASELINE_TAU_S = 600.0
@@ -20,6 +23,39 @@ CAREGIVER_LINGER_S = 20.0
 # A door left ajar longer than this stops holding "attended" on its own, so
 # leaving the nursery door slightly open cannot silently disable monitoring all night.
 DOOR_ATTENDED_MAX_S = 1800.0
+# A missed OFF from an event-driven detector must not veto an entire night.
+SUPPRESSOR_MAX_S = 1800.0
+
+
+def _wire_number(value: Any) -> float:
+    """Reject booleans, numeric strings and non-finite JSON numbers."""
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ValueError
+    return float(value)
+
+
+def engine_observation(payload: str, wall_time: float, previous: float | None) -> tuple[str, float | None, float] | None:
+    """Validate a live frame. Source time is UTC; slight positive clock skew is tolerated."""
+    try:
+        data = json.loads(payload)
+        if not isinstance(data, dict) or data["synthetic"] is not False:
+            return None
+        stamp = _wire_number(data["ts"])
+        if not -0.5 <= wall_time - stamp <= VITAL_STALE_S or (previous is not None and stamp <= previous):
+            return None
+        if not 0 <= _wire_number(data["confidence"]) <= 1 or _wire_number(data["motion"]) < 0:
+            return None
+        status = data["status"]
+        rate = data["rate"]
+        if status == "periodic":
+            rate = _wire_number(rate)
+            if not 6 <= rate <= 120:
+                return None
+        elif status not in ("gross_motion", "no_motion", "unusable") or rate is not None:
+            return None
+        return str(status), rate, stamp
+    except (TypeError, KeyError, ValueError, OverflowError, RecursionError):
+        return None
 
 
 @dataclass
@@ -51,6 +87,10 @@ class Flag:
         """Seconds the flag has been on, 0 if it is off."""
         return max(0.0, now - self.since) if self.active else 0.0
 
+    def stuck(self, now: float) -> bool:
+        """A continuous affirmative signal needs explicit review after the limit."""
+        return self.active_for(now) >= SUPPRESSOR_MAX_S
+
     def inactive_for(self, now: float) -> float:
         """Seconds the flag has been off; infinite if it was never reported."""
         if self.updated is None:
@@ -72,7 +112,7 @@ class VitalReading:
 
     def usable(self, now: float) -> bool:
         """Valid and fresh."""
-        return self.valid and self.updated is not None and now - self.updated <= VITAL_STALE_S
+        return self.valid and self.updated is not None and 0 <= now - self.updated <= VITAL_STALE_S
 
     def quiet_for(self, now: float, last_gross: float | None) -> float | None:
         """Seconds without breathing movement, after breathing had been seen.
@@ -83,13 +123,14 @@ class VitalReading:
         lifted out, and it cannot be told apart from anything worse, so it is
         never counted. The source has to see breathing again first.
         """
-        if not self.usable(now) or self.last_breathing is None or self.valid_since is None:
+        if not self.usable(now) or self.last_breathing is None or self.valid_since is None or self.updated is None:
             return None
         if last_gross is not None and self.last_breathing < last_gross + BREATHING_AFTER_MOVEMENT_S:
             return None
         if self.breathing or self.moving:
             return 0.0
-        return now - max(self.last_breathing, self.valid_since)
+        # A stopped publisher supplies no further evidence of stillness.
+        return self.updated - max(self.last_breathing, self.valid_since)
 
 
 @dataclass
@@ -122,6 +163,8 @@ class Signals:
 
     def set_level(self, level_db: float, margin_db: float, now: float) -> None:
         """Record a sound level, learn the noise floor and derive `loud`."""
+        if not math.isfinite(level_db):
+            return
         if self.level_db is None or abs(level_db - self.level_db) > 0.01:
             self.level_changed = now
         previous = self.level_updated
@@ -133,7 +176,7 @@ class Signals:
         if self.flat_detection and level_db == 0.0:
             self.loud.set(False, now)
             return
-        if self.baseline_db is None:
+        if self.baseline_db is None or not math.isfinite(self.baseline_db):
             self.baseline_db = level_db
         is_loud = level_db > self.baseline_db + margin_db
         self.loud.set(is_loud, now)
@@ -168,10 +211,15 @@ class Signals:
     ) -> None:
         """Record a vital reading and when the source last saw a sign of life."""
         reading = self.vitals.setdefault(source, VitalReading())
-        if valid and not reading.valid:
-            reading.valid_since = now
-        if not valid:
+        if valid and reading.valid and reading.updated == now and reading.breathing == breathing and reading.moving == moving:
+            # Re-polling must not requalify a reading after caregiver/empty reset.
+            reading.rate = rate if breathing else None
+            return
+        if not valid or not reading.usable(now):
+            reading.last_breathing = None
             reading.valid_since = None
+        if valid and reading.valid_since is None:
+            reading.valid_since = now
         reading.valid = valid
         reading.breathing = valid and breathing
         reading.moving = valid and moving
@@ -180,7 +228,7 @@ class Signals:
         if reading.breathing:
             reading.last_breathing = now
         if reading.moving:
-            self.last_gross = now
+            self.last_gross = max(now, self.last_gross or now)
 
     def forget_breathing(self) -> None:
         """Someone was with the child: every source has to see breathing anew."""
@@ -196,8 +244,8 @@ class Signals:
         door = self.door_open.recently_active(now, within) and self.door_open.active_for(now) < DOOR_ATTENDED_MAX_S
         return (
             door
-            or self.person.recently_active(now, within)
-            or self.adult_at_bed.recently_active(now, within)
+            or (not self.person.stuck(now) and self.person.recently_active(now, within))
+            or (not self.adult_at_bed.stuck(now) and self.adult_at_bed.recently_active(now, within))
         )
 
     def distress(self, cry_confirm_s: float, scream_confirm_s: float, now: float) -> bool:

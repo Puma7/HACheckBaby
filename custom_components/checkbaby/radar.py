@@ -28,6 +28,10 @@ import math
 # A rate below this is not a breathing rate: nobody asleep breathes that slowly.
 # The MR60BHA2 shows 1.0 when it sees no breathing movement, or has lost the chest.
 MIN_BREATH_RATE = 5.0
+# Interface bounds for this integration, not medical thresholds.
+MAX_BREATH_RATE = 120.0
+HEARTBEAT_MAX_AGE_S = 8.0
+HEARTBEAT_MODULUS = 1_000_000
 # Plausible human heart rate bounds (covers adults and newborns up to 220 bpm);
 # rejects 0.0 (nobody in range) and sensor artefacts before they enter NightHistory.
 MIN_HEART_RATE = 30.0
@@ -54,13 +58,36 @@ def breathing_rate(rate: float | None, *, someone_in_bed: bool, low_is_no_breath
     `low_is_no_breathing` is set: then it counts like 0 ("no breathing movement"),
     under the same condition. The time until the alarm debounces the dips.
     """
-    if rate is None or not math.isfinite(rate) or rate < 0:
+    if rate is None or not math.isfinite(rate) or not 0 <= rate <= MAX_BREATH_RATE:
         return None
     if rate == 0 or (low_is_no_breathing and rate < MIN_BREATH_RATE):
         return 0.0 if someone_in_bed else None
     if rate < MIN_BREATH_RATE:
         return None
     return rate
+
+
+@dataclass
+class RadarHeartbeat:
+    """Track changes of the device counter, not repeats by a state cache."""
+
+    counter: int | None = None
+    observed_at: float | None = None
+
+    def observe(self, counter: float | None, stamp: float, now: float) -> tuple[float | None, bool]:
+        """Return the sample time and whether a previous qualification must be discarded."""
+        if counter is None or not 0 <= counter < HEARTBEAT_MODULUS or int(counter) != counter:
+            return None, True
+        interrupted = self.observed_at is not None and now - self.observed_at > HEARTBEAT_MAX_AGE_S
+        if counter != self.counter:
+            if self.counter is not None:
+                # Permit a small jump over wrap for missed reports. A reset begins a new session.
+                interrupted |= not 0 < (counter - self.counter) % HEARTBEAT_MODULUS <= 8
+            self.counter = int(counter)
+            self.observed_at = stamp
+        if self.observed_at is None or not 0 <= now - self.observed_at <= HEARTBEAT_MAX_AGE_S:
+            return None, True
+        return self.observed_at, interrupted
 
 
 def is_low(rate: float | None) -> bool:

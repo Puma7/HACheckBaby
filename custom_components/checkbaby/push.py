@@ -29,16 +29,18 @@ def build_push(
     camera_entity: str | None,
     dashboard_path: str,
     include_image: bool = True,
+    action_id: str = "",
 ) -> dict[str, Any]:
     """Return the service data for notify.mobile_app_*."""
+    action_target = f"{entry_id}_{action_id}" if action_id else entry_id
     data: dict[str, Any] = {
         "tag": notification_tag(entry_id, kind),
         "group": f"checkbaby_{entry_id}",
         "url": dashboard_path,
         "clickAction": dashboard_path,
         "actions": [
-            {"action": f"{ACTION_ACK}_{entry_id}", "title": text(language, "action_ack")},
-            {"action": f"{ACTION_SNOOZE}_{entry_id}", "title": text(language, "action_snooze")},
+            {"action": f"{ACTION_ACK}_{action_target}", "title": text(language, "action_ack")},
+            {"action": f"{ACTION_SNOOZE}_{action_target}", "title": text(language, "action_snooze")},
             {"action": "URI", "title": text(language, "action_live"), "uri": dashboard_path},
         ],
         # Deliver now or not at all, and wake the phone.

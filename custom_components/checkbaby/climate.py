@@ -23,7 +23,7 @@ TOG_OPTIONS: tuple[str, ...] = (*(step[1] for step in _TOG_STEPS), "tog_0_2")
 
 def tog_recommendation(temperature: float | None) -> str | None:
     """Return the sleeping bag suggestion for a room temperature."""
-    if temperature is None:
+    if temperature is None or not math.isfinite(temperature):
         return None
     for upper, label in _TOG_STEPS:
         if temperature < upper:

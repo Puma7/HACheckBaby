@@ -75,9 +75,8 @@ async def _assess_now(call: ServiceCall) -> ServiceResponse:
 
 async def _quick_check(call: ServiceCall) -> ServiceResponse:
     coordinator = _coordinator(call)
-    if call.data[ATTR_WITH_AI]:
-        await coordinator.async_assess("manual", manual=True)
-    result = coordinator.quick_check()
+    assessment = await coordinator.async_assess("manual", manual=True) if call.data[ATTR_WITH_AI] else None
+    result = coordinator.quick_check(assessment)
     if call.data[ATTR_NOTIFY]:
         await coordinator.notifier.async_send_text(result["summary"], topic="quick_check")
     return result

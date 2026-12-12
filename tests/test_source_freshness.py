@@ -1,0 +1,161 @@
+"""HA input contracts, including events that never arrive."""
+
+from types import SimpleNamespace
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+import pytest
+from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+
+from custom_components.checkbaby.const import (
+    CONF_CRY_ENTITY, CONF_ENGINE_ID, CONF_FRIGATE_CAMERA, CONF_HEART_RATE_ENTITY, CONF_LEVEL_ENTITY,
+    CONF_PERSON_IS_CAREGIVER, CONF_PRESENCE_ENTITY, CONF_VITAL_HEARTBEAT_ENTITY, CONF_VITAL_STATUS_ENTITY,
+)
+from custom_components.checkbaby.types import AlertKind, ChildState
+
+from .conftest import CAMERA, advance, make_entry, setup, turn_on
+from .test_monitoring import BASE, Pushes, _engine_frame, _radar_reports, _sound, _start
+
+
+@pytest.mark.parametrize("final", ["periodic", "no_motion"])
+async def test_stalled_counter_is_not_a_measurement(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes, final: str
+) -> None:
+    entry = make_entry(place={
+        CONF_VITAL_STATUS_ENTITY: "sensor.status", CONF_VITAL_HEARTBEAT_ENTITY: "sensor.frame",
+        CONF_HEART_RATE_ENTITY: "sensor.heart",
+    })
+    hass.states.async_set("sensor.status", "periodic")
+    hass.states.async_set("sensor.frame", "1")
+    hass.states.async_set("sensor.heart", "115")
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    await turn_on(hass, entry, "breathing_alert")
+    await advance(hass, freezer, 2)
+    co = entry.runtime_data.coordinator
+    assert co.data.breathing
+    hass.states.async_set("sensor.status", final)
+    await _radar_reports(hass, freezer, "sensor.frame", "2", 28, audio=False)
+    assert co.data.breathing is None and co.heart_rate is None
+    assert "vital_sensor" in co.data.problems
+    assert AlertKind.NO_BREATHING not in co.monitor.alerts.active
+    hass.states.async_set("sensor.status", "periodic")
+    hass.states.async_set("sensor.frame", "3")
+    await advance(hass, freezer, 2)
+    assert co.data.breathing
+    hass.states.async_set("sensor.frame", "unavailable")
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None
+
+
+@pytest.mark.parametrize(("bed","radar"), [("on","bed_empty"), ("off","periodic"), ("unavailable","periodic")])
+async def test_disagreeing_occupancy_excludes_vitals(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes, bed: str, radar: str
+) -> None:
+    entry = make_entry(place={
+        CONF_VITAL_STATUS_ENTITY: "sensor.status", CONF_PRESENCE_ENTITY: "binary_sensor.bed",
+        CONF_HEART_RATE_ENTITY: "sensor.heart",
+    })
+    hass.states.async_set("sensor.heart", "120")
+    hass.states.async_set("sensor.status", radar)
+    hass.states.async_set("binary_sensor.bed", bed)
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None and co.heart_rate is None and co.data.in_bed is None
+    assert "radar_disagreement" not in co.data.problems
+    await advance(hass, freezer, 4)
+    assert "radar_disagreement" in co.data.problems and co.data.state is ChildState.UNKNOWN
+    hass.states.async_set("sensor.status", "periodic")
+    hass.states.async_set("binary_sensor.bed", "on")
+    await advance(hass, freezer, 2)
+    assert co.data.breathing and "radar_disagreement" not in co.data.problems
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_raw_low_requires_opt_in_and_confirmed_presence(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes, enabled: bool
+) -> None:
+    entry = make_entry(place={CONF_VITAL_STATUS_ENTITY: "sensor.status", CONF_PRESENCE_ENTITY: "binary_sensor.bed"})
+    hass.states.async_set("sensor.status", "periodic")
+    hass.states.async_set("binary_sensor.bed", "on")
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    if enabled:
+        await turn_on(hass, entry, "radar_low_rate")
+    await advance(hass, freezer, 2)
+    await _radar_reports(hass, freezer, "sensor.status", "raw_low", 24, audio=False)
+    co = entry.runtime_data.coordinator
+    assert (AlertKind.NO_BREATHING in co.monitor.alerts.active) == enabled
+    hass.states.async_set("binary_sensor.bed", "off")
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None
+
+
+async def test_retained_and_synthetic_frames_never_arm_the_engine(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_ENGINE_ID: "crib"})
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    assert co.data.state is ChildState.UNKNOWN
+    lab = "checkbaby/lab/engine/crib/availability"
+    live = "checkbaby/engine/crib/"
+    async_fire_mqtt_message(hass, lab, "online")
+    await advance(hass, freezer, 2)
+    assert "engine_simulated" in co.data.problems and co.data.breathing is None
+    async_fire_mqtt_message(hass, lab, "offline")
+    async_fire_mqtt_message(hass, live + "availability", "online")
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36), retain=True)
+    await advance(hass, freezer, 2)
+    assert "engine" in co.data.problems and co.data.breathing is None
+    frame = _engine_frame("periodic", 36)
+    async_fire_mqtt_message(hass, live + "state", frame)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing
+    async_fire_mqtt_message(hass, live + "state", frame)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
+    await advance(hass, freezer, 16)
+    assert "engine" in co.data.problems and co.data.state is ChildState.UNKNOWN
+
+
+async def test_lost_frigate_resets_do_not_pause_crying(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_FRIGATE_CAMERA: CAMERA, CONF_PERSON_IS_CAREGIVER: True})
+    await _start(hass, entry, freezer)
+    co = entry.runtime_data.coordinator
+    async_fire_mqtt_message(hass, f"{BASE}/person", "1")
+    async_fire_mqtt_message(hass, f"{BASE}/motion", "ON")
+    async_fire_mqtt_message(hass, f"{BASE}/audio/dBFS", "NaN")
+    async_fire_mqtt_message(hass, f"{BASE}/person", "inf")
+    await advance(hass, freezer, 2)
+    assert co.data.attended
+    async_fire_mqtt_message(hass, "frigate/available", "offline")
+    async_fire_mqtt_message(hass, "frigate/available", "online")
+    async_fire_mqtt_message(hass, f"{BASE}/person", "1", retain=True)
+    async_fire_mqtt_message(hass, f"{BASE}/audio/crying", "ON")
+    await _sound(hass, freezer, 20)
+    assert not co.data.attended and not co.data.motion
+    assert AlertKind.CRYING in co.monitor.alerts.active
+    late = co._mqtt_callback(lambda *_: pytest.fail("late handler ran"))
+    co._subscribe_generation += 1
+    late(SimpleNamespace())
+
+
+async def test_level_entity_must_still_report(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_CRY_ENTITY: "binary_sensor.cry", CONF_LEVEL_ENTITY: "sensor.level"})
+    hass.states.async_set("binary_sensor.cry", "off")
+    hass.states.async_set("sensor.level", "-50")
+    await setup(hass, entry)
+    await advance(hass, freezer, 62)
+    co = entry.runtime_data.coordinator
+    assert "audio_level" in co.data.problems
+    hass.states.async_set("sensor.level", "-50", force_update=True)
+    await advance(hass, freezer, 2)
+    assert "audio_level" not in co.data.problems
