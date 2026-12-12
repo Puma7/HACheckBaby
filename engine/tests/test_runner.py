@@ -54,7 +54,35 @@ class ScriptedSource:
 def _engine(source: ScriptedSource, clock: Clock) -> tuple[Engine, FakeMqttClient]:
     client = FakeMqttClient()
     publisher = Publisher(MqttConfig(), "nursery", client)
-    return Engine(source, BreathingAnalyzer(), publisher, clock=clock, sleep=lambda _s: None), client
+    return Engine(source, BreathingAnalyzer(), publisher, clock=clock, monotonic=clock, sleep=lambda _s: None), client
+
+
+@pytest.mark.parametrize("prior_stall", [True, False])
+def test_clock_correction_during_a_stall_cannot_revive_old_frames(prior_stall: bool) -> None:
+    clock = Clock()
+    scene = SyntheticSource(breathing(40), duration_s=20, start_ts=clock.now)
+    source = ScriptedSource(scene, clock)
+    steady = Clock()
+    client = FakeMqttClient()
+    publisher = Publisher(MqttConfig(), "nursery", client)
+    engine = Engine(source, BreathingAnalyzer(), publisher, clock=clock, monotonic=steady)
+    for i in range(161):
+        steady.now = scene.start_ts + i / 8
+        engine.step()
+    assert client.on("/state")[-1].json["status"] == "periodic"
+    if prior_stall:
+        for _ in range(40):
+            steady.now += 0.25
+            engine.step()
+        assert client.on("/state")[-1].json["status"] == "unusable"
+        clock.now -= 9.25
+    else:
+        # A long block and a simultaneous rollback leave wall time increasing.
+        clock.now += 0.75
+    steady.now += 10.25
+    engine.step()
+    assert client.on("/state")[-1].json["status"] == "unusable"
+    assert client.on("/state")[-1].json["ts"] == clock.now
 
 
 def test_breathing_scene_ends_up_as_periodic_state_messages() -> None:

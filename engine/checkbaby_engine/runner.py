@@ -22,6 +22,7 @@ class Engine:
         publisher: Publisher,
         *,
         clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         eval_interval_s: float = 1.0,
         read_timeout_s: float = 0.25,
@@ -30,6 +31,9 @@ class Engine:
         self._analyzer = analyzer
         self._publisher = publisher
         self._clock = clock
+        self._monotonic = monotonic
+        self._wall_offset: float | None = None
+        self._last_step: float | None = None
         self._sleep = sleep
         self._eval_interval_s = eval_interval_s
         self._read_timeout_s = read_timeout_s
@@ -59,9 +63,20 @@ class Engine:
                 self._source_failed = True
             self._sleep(self._read_timeout_s)
         now = self._clock()
-        if self._last_eval is not None and 0.0 <= now - self._last_eval < self._eval_interval_s:
+        steady = self._monotonic()
+        offset = now - steady
+        if (self._wall_offset is not None and abs(offset - self._wall_offset) > 0.25) or (
+            self._last_step is not None and now < self._last_step
+        ):
+            # A stalled reader cannot signal the clock change. In particular a
+            # rollback must not make an expired observation appear fresh again.
+            self._analyzer.reset()
+            self._last_eval = None
+        self._wall_offset = offset
+        self._last_step = now
+        if self._last_eval is not None and 0.0 <= steady - self._last_eval < self._eval_interval_s:
             return
-        self._last_eval = now
+        self._last_eval = steady
         try:
             result = self._analyzer.evaluate(now)
         except Exception as err:

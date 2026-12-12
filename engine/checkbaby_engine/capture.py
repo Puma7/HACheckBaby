@@ -78,6 +78,7 @@ class RtspSource:
         *,
         opener: Callable[[str], Any] | None = None,
         clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
         backoff_s: tuple[float, float] = (1.0, 30.0),
         backoff_wait: Callable[[float], bool] | None = None,
         stale_after_s: float = 2.0,
@@ -90,6 +91,8 @@ class RtspSource:
         self._frame_width = frame_width
         self._opener = opener or _open_av
         self._clock = clock
+        self._monotonic = monotonic
+        self._wall_offset: float | None = None
         self._backoff_s = backoff_s
         self._frames: queue.Queue[Frame] = queue.Queue(maxsize=64)
         self._stop = threading.Event()
@@ -99,7 +102,7 @@ class RtspSource:
         self._previous_pts: float | None = None
         self._last_kept: float | None = None
         self._reset_pending = True
-        self._backlogged = False
+        self._backlog_since: float | None = None
 
     def read(self, timeout: float) -> Frame | None:
         if self._thread is None:
@@ -126,12 +129,17 @@ class RtspSource:
                     self._anchor = None
                     self._previous_pts = self._last_kept = None
                     self._reset_pending = True
-                    self._backlogged = False
+                    self._backlog_since = None
                     for av_frame in container.decode(video=0):
                         if self._stop.is_set():
                             return
                         delay = self._backoff_s[0]
                         self._handle(av_frame)
+                        # A slow camera clock and accumulating delivery lag cannot
+                        # be distinguished from PTS alone. Reopen the transport
+                        # instead of promoting delayed frames on the same stream.
+                        if self._backlog_timed_out():
+                            raise TimeoutError("persistent video backlog")
                 finally:
                     container.close()
                 _LOGGER.warning("stream ended: %s", masked)
@@ -142,6 +150,18 @@ class RtspSource:
                 return
             delay = min(delay * 2.0, self._backoff_s[1])
 
+    def _backlog_timed_out(self) -> bool:
+        since = self._backlog_since
+        return since is not None and self._monotonic() - since >= max(30.0, 2 * self._stale_after_s)
+
+    def _discard_queue(self) -> None:
+        self._reset_pending = True
+        while True:
+            try:
+                self._frames.get_nowait()
+            except queue.Empty:
+                return
+
     def _handle(self, av_frame: Any) -> None:
         ts = self._timestamp(av_frame.time)
         if ts is None or ts == self._last_kept:
@@ -151,18 +171,21 @@ class RtspSource:
         image = crop_and_downsize(gray, self._roi, self._frame_width)
         if self._frames.full():
             # Do not silently sample every nth frame under overload.
-            self._reset_pending = True
-            while not self._frames.empty():
-                try:
-                    self._frames.get_nowait()
-                except queue.Empty:
-                    break
+            self._discard_queue()
         self._frames.put_nowait(Frame(ts, image, self._reset_pending))
         self._reset_pending = False
 
     def _timestamp(self, media_time: float | None) -> float | None:
-        """Track the smallest delivery offset. Increased latency is not a new clock."""
+        """Measure relative lag on a steady clock and publish Unix observation time."""
+        arrival = self._monotonic()
         now = self._clock()
+        wall_offset = now - arrival
+        if self._wall_offset is not None and abs(wall_offset - self._wall_offset) > 0.25:
+            # The mapping to Unix time changed. Do not mix frames across
+            # the step or erase a real backlog measured on the steady clock.
+            self._discard_queue()
+            self._last_kept = None
+        self._wall_offset = wall_offset
         if media_time is None or not math.isfinite(media_time):
             # Arrival time alone cannot establish frame age.
             self._reset_pending = True
@@ -171,24 +194,25 @@ class RtspSource:
         if previous == media_time:
             self._reset_pending = True
             return None
-        offset = now - media_time
+        offset = arrival - media_time
         if self._anchor is None or (previous is not None and media_time < previous):
             # A new stream or a backwards media-clock jump starts a new epoch.
             self._anchor = offset
             self._reset_pending = True
-            self._backlogged = False
+            self._backlog_since = None
         if offset < self._anchor:
             if self._anchor - offset > 1.0:
                 self._reset_pending = True
             self._anchor = offset
         delay = offset - self._anchor
-        if delay > self._stale_after_s:
-            self._backlogged = self._reset_pending = True
-        if self._backlogged:
+        if delay > self._stale_after_s and self._backlog_since is None:
+            self._backlog_since = arrival
+            self._reset_pending = True
+        if self._backlog_since is not None:
             if delay > min(0.25, self._stale_after_s):
                 return None
-            self._backlogged = False
-        return min(now, self._anchor + media_time)
+            self._backlog_since = None
+        return now - max(0.0, delay)
 
 
 def _still(_t: float) -> float:
