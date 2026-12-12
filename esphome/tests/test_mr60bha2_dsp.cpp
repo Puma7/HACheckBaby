@@ -989,6 +989,49 @@ void test_diagnostic_snapshot_validity() {
   CHECK(!ready.phase_current(end,22.1));  // phase is fresh, position is stale
 }
 
+void test_position_interruption_between_evaluations() {
+  const auto absent = make_frame(FRAME_DISTANCE, {0});
+  const auto present = distance_frame(1,70);
+  const auto tone = [](double t) {
+    return phase_frame(static_cast<float>(0.6 * std::sin(kTwoPi * 0.7 * t)), 0, 0);
+  };
+  for (int mode : {0, 1, 2, 3}) {
+    Mr60bha2Processor proc;
+    for (int i = 0; i <= 142; ++i) {
+      const double t = i/10.0;
+      feed_frame(proc, present, t);
+      feed_frame(proc, tone(t), t);
+      if (i == 140 && mode != 2) CHECK(proc.evaluate(t).status == VitalStatus::PERIODIC);
+    }
+    // A one-byte absence or an invalid position frame can be followed by a
+    // valid range before evaluate() has a chance to observe the interruption.
+    feed_frame(proc, mode == 3 ? distance_frame(1,NAN) : absent, 14.21);
+    CHECK(proc.phase_sample_count() == 0);
+    for (int i = 143; i <= 270; ++i) {
+      const double t = i/10.0;
+      feed_frame(proc, present, t);
+      feed_frame(proc, mode == 1 ? phase_frame(0,0,0) : tone(t), t);
+      if (i != 160 && i != 200 && i != 270) continue;
+      const auto out = proc.evaluate(t);
+      CHECK(out.in_bed && out.in_bed_valid);
+      if (i == 160 || mode == 1) {
+        CHECK(out.status == VitalStatus::UNUSABLE && std::isnan(out.breath_rate));
+      } else if (i == 270) {
+        CHECK(out.status == VitalStatus::PERIODIC && out.phase_start_s > 14.21);
+      }
+    }
+  }
+
+  Mr60bha2Processor raw;
+  feed_frame(raw, present, 1);
+  feed_frame(raw, breath_frame(38), 1);
+  CHECK(raw.evaluate(1).status == VitalStatus::PERIODIC);
+  feed_frame(raw, absent, 1.1);
+  feed_frame(raw, present, 1.2);
+  feed_frame(raw, breath_frame(0), 1.2);
+  CHECK(raw.evaluate(1.2).status == VitalStatus::UNUSABLE);
+}
+
 void test_decimated_peaks_require_projected_input_energy() {
   // Each out-of-band tone is below the original Nyquist frequency. The
   // 128-sample grid folds it into the motion or heart search band.
@@ -1079,6 +1122,7 @@ int main() {
   test_weak_signal_is_not_quiet();
   test_recent_amplitude_fit();
   test_diagnostic_snapshot_validity();
+  test_position_interruption_between_evaluations();
   test_decimated_peaks_require_projected_input_energy();
   test_harmonic_ambiguity_and_phase_view();
   test_evidence_epochs();
