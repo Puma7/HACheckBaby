@@ -1,6 +1,6 @@
 # Radarforschung R1 · 12. Dezember 2026
 
-[Weiter zu R2](adaptive/README.de.md) · Der gemeinsame Prüflauf umfasst die neun R1-Tabellen und zwei R2-Tabellen.
+[Weiter zu R2](adaptive/README.de.md) · [R3 und Gegenproben](r3/README.de.md) · Der gemeinsame Prüflauf umfasst neun R1-, zwei R2- und sieben R3-Tabellen.
 
 [English](README.md) · [Versuchsplan](PLAN.de.md) · [Firmwarebasis](https://github.com/Puma7/HACheckBaby/tree/9f7e0dcf5fe85e91bef9a6ab0e73907ab740b7e5) · [Prüfsummen](reference.json)
 
