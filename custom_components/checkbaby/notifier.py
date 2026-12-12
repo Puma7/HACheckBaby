@@ -76,6 +76,13 @@ class Notifier:
         self._switching = False
         self._wanted = False
 
+    def detach(self) -> None:
+        """Forget a removed owner. An unloaded armed entry withholds heartbeat until reload."""
+        key = self._coordinator.config_entry.entry_id
+        for channel in self._bus.channels.values():
+            channel.owners.discard(key)
+        self._bus.heartbeats.pop(key, None)
+
     @property
     def _options(self) -> dict[str, Any]:
         return dict(self._coordinator.config_entry.options)
@@ -293,6 +300,7 @@ class Notifier:
             self.local_on = self._wanted and all(
                 self._confirmed(name, True) for name in as_list(self._options.get(CONF_LOCAL_ALARM))
             )
+            self._coordinator._schedule_save()
 
     async def _switch(self, entity: str) -> None:
         channel = self._bus.channels[entity]

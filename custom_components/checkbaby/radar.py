@@ -73,6 +73,7 @@ class RadarHeartbeat:
 
     counter: int | None = None
     observed_at: float | None = None
+    status: str | None = None
 
     def observe(self, counter: float | None, stamp: float, now: float) -> tuple[float | None, bool]:
         """Return the sample time and whether a previous qualification must be discarded."""

@@ -892,7 +892,8 @@ async def test_test_alert_says_where_it_went(
     coordinator = config_entry.runtime_data.coordinator
 
     coordinator.test_alert()
-    await _sound(hass, freezer, 2)
+    # Each destination has an independent task. Let the delivery report join them.
+    await _sound(hass, freezer, 4)
 
     assert [push["message"] for push in _real(delivered)][-1] == "Test alert. Tap “Seen” to end it."
     shown = notices(hass)

@@ -53,7 +53,8 @@ class SleepLog:
     def interrupt(self, last: Any) -> None:
         """Close stored open intervals without inventing time while offline."""
         self._interrupted = True
-        for interval in [*self.sessions, *self.crying]:
+        intervals: list[SleepSession | Interval] = [*self.sessions, *self.crying]
+        for interval in intervals:
             if interval.end is None:
                 interval.end = max(interval.start, last) if isinstance(last, (float, int)) else interval.start
 

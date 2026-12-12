@@ -384,9 +384,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._mqtt_expected = True
         watchdog.expect(SOURCE_MQTT, core=bool(place.frigate_camera) or not has_audio)
         if place.frigate_camera:
+            self._forget_suppressors(self._now())
             watchdog.expect(SOURCE_FRIGATE, core=True)
             watchdog.expect(SOURCE_AUDIO, max_age_s=60.0, core=True)
         if place.engine_id:
+            self.monitor.signals.vitals.pop(VITAL_VIDEO, None)
             watchdog.expect(SOURCE_ENGINE, max_age_s=VITAL_STALE_S, core=not has_audio, minor=has_audio)
         if not self._mqtt_available():
             return
@@ -529,7 +531,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
             topics[f"{camera}/status/audio"] = audio_status("status")
             topics[f"{camera}/audio/state"] = audio_status("state")
-            topics[f"{camera}/motion"] = flag(monitor.set_motion)
+            topics[f"{camera}/motion"] = flag(self._motion_edge)
             if place.person_is_caregiver:
                 topics[f"{camera}/person"] = count(lambda active, now: signals.person.set(active, now))
             if place.bed_zone:
@@ -565,6 +567,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.monitor.signals.person = Flag()
         self.monitor.set_motion(False, now)
 
+    def _motion_edge(self, active: bool, now: float) -> None:
+        """Polling an unchanged binary state cannot supply a new movement time."""
+        motion = self.monitor.signals.motion
+        if motion.updated is None or motion.active != active:
+            self.monitor.set_motion(active, now)
+
     def _is_on(self, entity_id: str | None) -> bool | None:
         """True/False for a binary entity, None if it is missing or unavailable."""
         state = self.hass.states.get(entity_id) if entity_id else None
@@ -591,20 +599,29 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         status_id = place.vital_status_entity
         state = self.hass.states.get(status_id) if status_id else None
         if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            self._radar_clock.status = None
             return None, now
+        status = state.state.strip().lower()
         counter_id = place.vital_heartbeat_entity
         if counter_id:
             seen = self._sample_time(counter_id, now, HEARTBEAT_MAX_AGE_S)
+            previous = self._radar_clock.counter
             observed, reset = self._radar_clock.observe(
                 self._number(counter_id) if seen is not None else None, seen if seen is not None else now, now
             )
             if reset:
                 self.monitor.signals.vitals.pop(VITAL_RADAR, None)
+                self._radar_clock.status = None
+            # The firmware emits the counter last. Never apply the next status
+            # to the timestamp of an earlier measurement during split delivery.
+            if self._radar_clock.counter != previous:
+                self._radar_clock.status = status
+            return self._radar_clock.status, observed if observed is not None else now
         else:
             observed = self._sample_time(status_id, now, VITAL_STALE_S)
         if observed is None:
             return None, now
-        return state.state.strip().lower(), observed
+        return status, observed
 
     def _celsius(self, entity_id: str | None) -> float | None:
         """A temperature in degrees Celsius, whatever unit the sensor reports."""
@@ -631,7 +648,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             return None
         return value if math.isfinite(value) else None
 
-    def _health(self, source: str, healthy: bool, now: float) -> None:
+    def _health(self, source: str, healthy: bool, now: float, *, pending: bool = False) -> None:
         """Record whether something Home Assistant provides is there.
 
         While Home Assistant is still starting, other integrations have not
@@ -639,7 +656,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         nothing, and the watchdog's grace period covers the wait.
         """
         if healthy or self.hass.state is CoreState.running:
-            self.monitor.watchdog.set_healthy(source, healthy, now)
+            self.monitor.watchdog.set_healthy(source, healthy, now, pending=pending)
 
     def _poll_entities(self, now: float) -> None:
         """Read the mapped entities into the monitor."""
@@ -665,7 +682,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             connected = self._mqtt_connected()
             self._health(SOURCE_MQTT, connected, now)
             if not connected:
-                self._forget_suppressors(now)
+                if place and place.frigate_camera:
+                    self._forget_suppressors(now)
                 signals.vitals.pop(VITAL_VIDEO, None)
         if place is None:
             return
@@ -693,7 +711,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                     signals.crying.set(crying, now)
                 self._health(SOURCE_CRY_SENSOR, crying is not None, now)
             if place.motion_entity:
-                monitor.set_motion(self._is_on(place.motion_entity) is True, now)
+                self._motion_edge(self._is_on(place.motion_entity) is True, now)
             if place.level_entity:
                 signals.flat_detection = False
                 stamp = self._sample_time(place.level_entity, now, 60.0)
@@ -752,7 +770,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if status == "raw_low":
             valid = self.settings.radar_low_rate and confirmed
         radar_bed = True if valid else (False if status == "bed_empty" else None)
-        conflict = external and radar_bed is not None and bed is not radar_bed
+        conflict = external and radar_bed is not None and (bed is not radar_bed or radar_bed != confirmed)
         if conflict:
             if self._disagreement_since is None:
                 self._disagreement_since = now
@@ -769,14 +787,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.monitor.signals.set_vital(
             VITAL_RADAR, valid=valid, breathing=breathing, moving=moving, rate=rate, now=stamp
         )
-        self._health(SOURCE_VITAL_SENSOR, valid or status == "bed_empty" or conflict, now)
+        self._health(SOURCE_VITAL_SENSOR, valid or status == "bed_empty" or conflict, now, pending=conflict)
         return breathing
 
     def _sync_vital_motion(self, place: SleepPlace, now: float) -> None:
         """Drive the child-state motion flag from fresh vital readings when no dedicated motion source exists."""
         if not place.frigate_camera and not place.motion_entity and (place.vital_status_entity or place.engine_id):
             moving = any(reading.usable(now) and reading.moving for reading in self.monitor.signals.vitals.values())
-            self.monitor.set_motion(moving, now)
+            self._motion_edge(moving, now)
 
     def _bed_presence(self, place: SleepPlace, now: float) -> tuple[bool | None, bool]:
         """Whether the child is in bed, and whether every bed source says so right now.

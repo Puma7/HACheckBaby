@@ -36,6 +36,8 @@ async def test_stalled_counter_is_not_a_measurement(
     co = entry.runtime_data.coordinator
     assert co.data.breathing
     hass.states.async_set("sensor.status", final)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing  # Split delivery must not rewrite frame 1.
     await _radar_reports(hass, freezer, "sensor.frame", "2", 28, audio=False)
     assert co.data.breathing is None and co.heart_rate is None
     assert "vital_sensor" in co.data.problems
@@ -65,6 +67,7 @@ async def test_disagreeing_occupancy_excludes_vitals(
     await advance(hass, freezer, 2)
     assert co.data.breathing is None and co.heart_rate is None and co.data.in_bed is None
     assert "radar_disagreement" not in co.data.problems
+    assert co.data.state is ChildState.UNKNOWN and not co.monitor.watchdog.ready(co._now())
     await advance(hass, freezer, 4)
     assert "radar_disagreement" in co.data.problems and co.data.state is ChildState.UNKNOWN
     hass.states.async_set("sensor.status", "periodic")
@@ -156,6 +159,8 @@ async def test_level_entity_must_still_report(
     await advance(hass, freezer, 62)
     co = entry.runtime_data.coordinator
     assert "audio_level" in co.data.problems
+    co._sample_times.clear()
+    assert co._sample_time("sensor.level", co._now(), 60.0) is None
     hass.states.async_set("sensor.level", "-50", force_update=True)
     await advance(hass, freezer, 2)
     assert "audio_level" not in co.data.problems

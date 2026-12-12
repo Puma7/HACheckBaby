@@ -186,7 +186,8 @@ class Monitor:
         """A different sleep place is active: forget what the old one reported."""
         self._enter(ChildState.UNKNOWN, now)
         self.vital_log.update(False, {}, now)
-        self._ai_request = self._recheck_at = None
+        self._ai_request = None
+        self._recheck_at = None
         self._awake_note = False
         self.ai_available = None
         self.last_motion = None
