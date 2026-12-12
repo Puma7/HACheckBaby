@@ -64,6 +64,24 @@ class _Source:
                     cursor = end
             intervals[:] = closed[-MAX_ENTRIES:]
 
+    def outages(self, since: float, until: float) -> list[float]:
+        """One uninterrupted loss can span sensor failure, a restart and reconnection."""
+        spans = sorted(
+            (max(start, since), min(end if end is not None else until, until))
+            for start, end in self.gaps + self.offline if start is not None
+        )
+        durations: list[float] = []
+        cursor = -math.inf
+        for start, end in spans:
+            if start >= end:
+                continue
+            if start > cursor:
+                durations.append(end - start)
+            else:
+                durations[-1] += max(0.0, end - cursor)
+            cursor = max(cursor, end)
+        return durations
+
 
 class VitalLog:
     """Records, per vital source, the gaps in its readings while the child sleeps."""
@@ -116,24 +134,23 @@ class VitalLog:
             )
             if watched <= 0:
                 continue
-            gaps = [
+            unusable = sum(
                 _overlap(float(start or 0.0), end if end is not None else until, since, until)
                 for start, end in source.gaps
-            ]
-            gaps = [gap for gap in gaps if gap > 0]
-            offline = [
+            )
+            offline = sum(
                 _overlap(start, end, since, until)
                 for start, end in source.offline if start is not None and end is not None
-            ]
-            offline = [gap for gap in offline if gap > 0]
+            )
+            outages = source.outages(since, until)
             sources[name] = {
                 "watched_seconds": round(watched),
-                "usable_percent": round(100.0 * max(0.0, watched - sum(gaps)) / watched),
-                "dropouts": len(gaps) + len(offline),
-                "longest_dropout_seconds": round(max(gaps + offline, default=0.0)),
+                "usable_percent": round(100.0 * max(0.0, watched - unusable) / watched),
+                "dropouts": len(outages),
+                "longest_dropout_seconds": round(max(outages, default=0.0)),
             }
             if offline:
-                sources[name]["offline_seconds"] = round(sum(offline))
+                sources[name]["offline_seconds"] = round(offline)
         hints = [shadow for moment, shadow in self.hints if since <= moment <= until]
         return {
             "sources": sources,

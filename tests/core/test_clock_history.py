@@ -5,6 +5,7 @@ from custom_components.checkbaby.profiles import AgeProfile
 from custom_components.checkbaby.report import night_report
 from custom_components.checkbaby.settings import Settings
 from custom_components.checkbaby.types import AlertKind, AlertLevel
+from custom_components.checkbaby.vital_log import VitalLog
 
 
 def _monitor(now: int) -> Monitor:
@@ -20,7 +21,7 @@ def _observe(m: Monitor, first: int, last: int) -> None:
         m.tick(t, AgeProfile.NEWBORN)
 
 
-def test_rollback_does_not_count_an_hour_twice_or_move_alarm_deadlines() -> None:
+def test_rollback_does_not_count_sleep_twice_or_move_alarm_deadlines() -> None:
     before = _monitor(1000)
     _observe(before, 1000, 1200)
     before.alerts.raise_alert(AlertKind.NO_BREATHING, AlertLevel.CRITICAL, {}, 1190)
@@ -35,6 +36,24 @@ def test_rollback_does_not_count_an_hour_twice_or_move_alarm_deadlines() -> None
     assert report["longest_stretch_seconds"] == 200
     assert report["vital_sources"]["sources"]["radar"]["watched_seconds"] == 300
     assert after.vital_log.to_dict()["sources"]["radar"]["gaps"] == []
+
+
+def test_restart_during_sensor_failure_is_one_continuous_outage() -> None:
+    before = VitalLog()
+    before.update(True, {"radar": True}, 0)
+    before.update(True, {"radar": False}, 10)
+    before.update(True, {"radar": False}, 20)
+    after = VitalLog()
+    after.restore(before.to_dict(), resumed_at=50)
+    after.update(True, {"radar": False}, 50)
+    after.update(True, {"radar": True}, 60)
+    source = after.summary(0, 70)["sources"]["radar"]
+    assert source["watched_seconds"] == 40
+    assert source["offline_seconds"] == 30
+    assert source["usable_percent"] == 50
+    assert source["dropouts"] == 1
+    assert source["longest_dropout_seconds"] == 50
+    assert after.summary(60, 70)["sources"]["radar"]["dropouts"] == 0
 
 
 def test_restart_separates_offline_time_from_observed_sleep_across_midnight() -> None:
