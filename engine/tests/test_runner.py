@@ -65,7 +65,7 @@ def test_breathing_scene_ends_up_as_periodic_state_messages() -> None:
         engine.step()
     states = [m.json for m in client.on("/state")]
     assert [s["status"] for s in states[:6]] == ["unusable"] * 6  # not enough data yet
-    assert all(set(s) == {"status", "rate", "confidence", "motion", "ts"} for s in states)
+    assert all(set(s) == {"status", "rate", "confidence", "motion", "ts", "synthetic"} for s in states)
     assert {s["status"] for s in states} == {"unusable", "periodic"}
     periodic = [s for s in states if s["status"] == "periodic"]
     assert len(periodic) >= 12
@@ -92,14 +92,15 @@ def test_a_failing_source_keeps_publishing_unusable(failure: str, caplog: pytest
         for _ in range(240):  # one minute without frames
             engine.step()
     after = [m.json for m in client.on("/state")[healthy:]]
-    # Never silent: a message at least every 2 s for the whole outage ...
+    # Observation timestamps never advance while frames are missing.
     stamps = [failed_at] + [s["ts"] for s in after]
-    assert max(b - a for a, b in zip(stamps, stamps[1:], strict=False)) <= 2.0 + 1e-6
+    assert max(b - a for a, b in zip(stamps, stamps[1:], strict=False)) <= 3.0 + 1e-6
     assert stamps[-1] >= failed_at + 59.0
     # ... and once the last frame is stale (2 s) the change to unusable goes out with
     # the next evaluation (1 s), not with the next 2 s tick; from then on nothing else.
     first_unusable = min(s["ts"] for s in after if s["status"] == "unusable")
-    assert failed_at + 2.0 < first_unusable <= failed_at + 2.0 + 1.0 + source.step_s
+    assert failed_at < first_unusable <= failed_at + (1.0 if failure == "raise" else 3.0)
+    assert all(s["ts"] == failed_at for s in after if s["status"] == "periodic")
     late = [s for s in after if s["ts"] >= first_unusable]
     assert len(late) >= 25
     assert {s["status"] for s in late} == {"unusable"}
@@ -174,10 +175,10 @@ def test_sigterm_sets_the_stop_event() -> None:
 
 
 @pytest.mark.usefixtures("restore_signal_handlers")
-def test_main_runs_until_sigterm_and_logs_no_credentials(
+def test_main_runs_until_stop_and_logs_no_credentials(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The real entry point with the synthetic source in real time (about one second)."""
+    """Request shutdown on the first state instead of killing the pytest process."""
     client = FakeMqttClient()
     monkeypatch.setattr(publisher_module, "_paho_client", lambda client_id: client)
     for key in [k for k in os.environ if k.startswith("CHECKBABY_")]:
@@ -186,18 +187,25 @@ def test_main_runs_until_sigterm_and_logs_no_credentials(
     monkeypatch.setenv("CHECKBABY_ENGINE_ID", "bed_1")
     monkeypatch.setenv("CHECKBABY_MQTT_USERNAME", "engine")
     monkeypatch.setenv("CHECKBABY_MQTT_PASSWORD", "mqtt-s3cr3t")
-    timer = threading.Timer(1.0, os.kill, (os.getpid(), signal.SIGTERM))
-    timer.start()
-    try:
-        with caplog.at_level(logging.DEBUG):
-            assert cli.main([]) == 0
-    finally:
-        timer.cancel()
+    def install_stop(stop: threading.Event) -> None:
+        publish = client.publish
+
+        def publish_and_stop(topic: str, payload: str, qos: int, retain: bool) -> FakeMqttClient:
+            if topic.endswith("/state"):
+                stop.set()
+            return publish(topic, payload, qos, retain)
+
+        monkeypatch.setattr(client, "publish", publish_and_stop)
+
+    monkeypatch.setattr(cli, "install_signal_handlers", install_stop)
+    with caplog.at_level(logging.DEBUG):
+        assert cli.main([]) == 0
     assert ("username_pw_set", "engine", "mqtt-s3cr3t") in client.calls
     assert [m.payload for m in client.on("bed_1/availability")] == ["online", "offline"]
     states = [m.json for m in client.on("bed_1/state")]
     assert states and {s["status"] for s in states} <= STATUSES
-    assert states[0]["status"] == "unusable"  # one second of data is not enough to say anything
+    assert states[0]["status"] == "unusable" and states[0]["synthetic"] is True
+    assert all(m.topic.startswith("checkbaby/lab/engine/bed_1/") for m in client.messages)
     assert "mqtt-s3cr3t" not in caplog.text
     assert "not a medical monitor" in caplog.text
 

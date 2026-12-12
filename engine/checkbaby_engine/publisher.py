@@ -1,6 +1,6 @@
 """MQTT publishing (paho-mqtt v2 API).
 
-Topics, with ``<prefix>`` defaulting to ``checkbaby/engine``:
+Topics, with ``<prefix>`` fixed to ``checkbaby/engine`` (test patterns: ``checkbaby/lab/engine``):
 
 * ``<prefix>/<engine_id>/availability``: ``online`` / ``offline``, retained,
   ``offline`` is also the last will.
@@ -45,16 +45,20 @@ def _paho_client(client_id: str) -> MqttClient:
     return Client(CallbackAPIVersion.VERSION2, client_id=client_id)
 
 
-def state_payload(result: Result, ts: float) -> str:
+def state_payload(result: Result, ts: float, *, synthetic: bool = False) -> str:
     """The JSON for the state topic. ``rate`` is null unless the status is periodic."""
-    rate = result.rate if result.status is Status.PERIODIC else None
+    status = result.status
+    rate = result.rate if status is Status.PERIODIC else None
+    if status is Status.PERIODIC and (rate is None or not 6.0 <= rate <= 120.0):
+        status, rate = Status.UNUSABLE, None
     return json.dumps(
         {
-            "status": result.status.value,
+            "status": status.value,
             "rate": None if rate is None or not math.isfinite(rate) else round(rate, 1),
-            "confidence": _finite(result.confidence, 3, upper=1.0),
-            "motion": _finite(result.motion, 3),
+            "confidence": 0.0 if status is Status.UNUSABLE else _finite(result.confidence, 3, upper=1.0),
+            "motion": 0.0 if status is Status.UNUSABLE else _finite(result.motion, 3),
             "ts": round(ts, 3),
+            "synthetic": synthetic,
         },
         allow_nan=False,
     )
@@ -65,12 +69,18 @@ def _finite(value: float, digits: int, upper: float = math.inf) -> float:
 
 
 class Publisher:
-    def __init__(self, config: MqttConfig, engine_id: str, client: MqttClient | None = None) -> None:
+    def __init__(
+        self, config: MqttConfig, engine_id: str, client: MqttClient | None = None, *, synthetic: bool = False
+    ) -> None:
         self._config = config
-        base = f"{config.topic_prefix}/{engine_id}"
+        self._synthetic = synthetic
+        prefix = "checkbaby/lab/engine" if synthetic else config.topic_prefix
+        base = f"{prefix}/{engine_id}"
         self.availability_topic = f"{base}/availability"
         self.state_topic = f"{base}/state"
-        self._client = client or _paho_client(f"checkbaby-engine-{engine_id}")
+        # A lab process must not disconnect a live client with the same engine ID.
+        client_prefix = "checkbaby-lab-engine" if synthetic else "checkbaby-engine"
+        self._client = client or _paho_client(f"{client_prefix}-{engine_id}")
         self._last_status: Status | None = None
         self._last_publish: float | None = None
 
@@ -97,7 +107,9 @@ class Publisher:
         due = self._last_publish is None or now - self._last_publish >= self._config.publish_interval_s
         if not (changed or due):
             return False
-        self._client.publish(self.state_topic, state_payload(result, now), qos=0, retain=False)
+        ts = result.observed_at if result.observed_at is not None else now
+        payload = state_payload(result, ts, synthetic=self._synthetic)
+        self._client.publish(self.state_topic, payload, qos=0, retain=False)
         self._last_status, self._last_publish = result.status, now
         return True
 

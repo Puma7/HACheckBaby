@@ -265,8 +265,9 @@ class Api:
 def engine_command(broker_port: int, engine_id: str, bpm: int = 40) -> tuple[list[str], dict[str, str]]:
     """Command and environment that run the vital engine on its synthetic test pattern."""
     env = {
-        **os.environ,
+        **{k: v for k, v in os.environ.items() if not k.startswith("CHECKBABY_")},
         "CHECKBABY_RTSP_URL": f"synthetic://{bpm}",
+        "CHECKBABY_PUBLISH_INTERVAL_S": "5",
         "CHECKBABY_ENGINE_ID": engine_id,
         "CHECKBABY_MQTT_HOST": "127.0.0.1",
         "CHECKBABY_MQTT_PORT": str(broker_port),

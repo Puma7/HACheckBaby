@@ -8,7 +8,7 @@ Ein kleiner eigenständiger Prozess, der einen niedrig aufgelösten RTSP-Sub-Str
 
 ## Was sie tut
 
-- Liest den Stream mit PyAV, reduziert auf ca. 8 Bilder pro Sekunde, wandelt in Graustufen um, schneidet die Zielregion (ROI) aus und verkleinert sie auf ca. 64 Pixel Breite.
+- Liest den Stream mit PyAV in der Bildrate der Kamera, wandelt in Graustufen um, schneidet die Zielregion (ROI) aus und verkleinert sie auf ca. 64 Pixel Breite.
 - Teilt das Bild in 8 × 8 Blöcke und verfolgt die Helligkeit jedes Blocks relativ zur mittleren Helligkeit der gesamten Region. Eine Brustbewegung im Subpixelbereich erzeugt eine kleine periodische Änderung in Blöcken mit Kanten oder Falten.
 - Analysiert ca. einmal pro Sekunde die letzten 12 bis 25 Sekunden: Trendbereinigung, Hann-Fenster, FFT pro Block, gemitteltes Spektrum über die Blöcke, stärkste Komponente zwischen 0,3 und 1,5 Hz (18 bis 90 Atemzüge/min). Die Konfidenz gibt an, wie klar diese Komponente über dem Rauschboden liegt.
 - Misst getrennt Grobbewegung: mittlere Blockänderung über eine halbe Sekunde.
@@ -23,7 +23,7 @@ Ein kleiner eigenständiger Prozess, der einen niedrig aufgelösten RTSP-Sub-Str
 
 ## MQTT-Schnittstelle
 
-Topic-Präfix `checkbaby/engine` (konfigurierbar), `<engine_id>` aus der Konfiguration.
+Aktualisiere Integration und Engine zusammen und synchronisiere beide Systemuhren. Ab Engine 0.2 ist das Feld `synthetic` Pflicht. Ältere Engines können die Live-Überwachung mit diesem Format nicht aktivieren. Das Präfix `checkbaby/engine` ist fest. Die ID enthält 1–64 ASCII-Buchstaben, Ziffern, `_` oder `-`.
 
 | Topic | Nutzlast | Retained |
 |---|---|---|
@@ -31,8 +31,10 @@ Topic-Präfix `checkbaby/engine` (konfigurierbar), `<engine_id>` aus der Konfigu
 | `checkbaby/engine/<engine_id>/state` | JSON (siehe unten), ca. alle 2 s sowie sofort bei Zustandswechsel | nein |
 
 ```json
-{"status": "periodic", "rate": 41.3, "confidence": 0.87, "motion": 0.42, "ts": 1795280308.569}
+{"status": "periodic", "rate": 41.3, "confidence": 0.87, "motion": 0.42, "ts": 1795280308.569, "synthetic": false}
 ```
+
+`ts` bezeichnet die Unix-Zeit des jüngsten akzeptierten Bildes in Sekunden. Bei `unusable` gilt der Auswertungszeitpunkt. Home Assistant akzeptiert nur fortlaufende, aktuelle Live-Werte mit `synthetic: false`. Nach 15 Sekunden verfällt ein Messwert. Die Uhr der Engine darf höchstens 0,5 Sekunden vorgehen.
 
 | Status | Bedeutung |
 |---|---|
@@ -56,7 +58,11 @@ docker run --rm \
   checkbaby-engine
 ```
 
-Zum Testen ohne Kamera lässt sich `CHECKBABY_RTSP_URL=synthetic://40` nutzen (Testmuster mit 40 Atemzügen/min). Alternativ ohne Docker: `pip install -r requirements.txt && python -m checkbaby_engine --config engine.yaml` (Python 3.13).
+Zum Testen ohne Kamera dient `CHECKBABY_RTSP_URL=synthetic://40`. Das Testmuster verwendet eine eigene MQTT-Client-ID und die Topics `checkbaby/lab/engine/<engine_id>/state` und `/availability`. Die Integration zeigt einen Simulationshinweis und schließt die Testwerte von der Überwachung aus. Beende den Test, um den Hinweis zu löschen. Ohne Docker läuft die Engine mit `pip install -r requirements.txt && python -m checkbaby_engine --config engine.yaml` (Python 3.13).
+
+`fps` legt nur die Bildrate des Testmusters fest. Wähle die RTSP-Bildrate an der Kamera und prüfe die Rechenlast. `publish_interval_s` und `stale_after_s` liegen bei 0,5 bis 5 Sekunden. Alle Zahlen müssen endlich sein. Das Frequenzband muss innerhalb von 0,1 bis 2 Hz liegen und im kürzesten Analysefenster mindestens drei FFT-Bins umfassen. Dieses Fenster muss mindestens drei Perioden der niedrigsten Frequenz enthalten. Das längste Fenster ist auf 60 Sekunden begrenzt.
+
+Bei fehlenden Zeitstempeln oder zu großer Verzögerung verwirft die Engine die Bilder. Sobald der Rückstand aufgeholt ist, beginnt ein neues Messfenster. Eine bereits bei Verbindungsaufbau bestehende konstante Verzögerung lässt sich aus relativen Zeitstempeln nicht bestimmen. Unklare Spitzen am Bandrand, zu geringe Frequenzauflösung oder dominante schnelle Vibrationen können zu `unusable` führen.
 
 ## Bekannte Grenzen
 

@@ -472,7 +472,8 @@ async def breathing_hint_with_radar(run: Run) -> None:
 async def vital_engine(run: Run) -> None:
     api = run.api
     assert api
-    from homeassistant.helpers import entity_registry  # noqa: F401, PLC0415
+    from homeassistant.components import mqtt  # noqa: PLC0415
+    from homeassistant.core import callback  # noqa: PLC0415
 
     entry = run.hass.config_entries.async_get_entry(run.entry_id)
     crib = next(sub for sub in entry.subentries.values() if sub.title == "Crib")
@@ -484,17 +485,52 @@ async def vital_engine(run: Run) -> None:
     await asyncio.sleep(3)
     run.check("monitoring stays armed across the reload", run.state("switch", "monitoring") == "on")
 
-    command, env = labkit.engine_command(run.broker.port, ENGINE_ID)
-    run.engine = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    video = lambda: run.coordinator.monitor.signals.vitals.get("video")  # noqa: E731
-    await run.until("the real engine process reports breathing movement over MQTT",
-                    lambda: video() is not None and video().breathing, 60)
-    rate = video().rate
-    run.check("its rate matches the test pattern of 40 per minute", rate is not None and abs(rate - 40) <= 3, rate)
-    await run.until("no monitoring problem with the engine running", lambda: run.coordinator.monitor.problems == [], 8)
+    test_states: list[dict[str, Any]] = []
 
-    run.stop_engine()
-    await run.until("a crashed engine is reported", lambda: "engine" in run.coordinator.monitor.problems, 40)
+    @callback
+    def observe_pattern(message: Any) -> None:
+        data = json.loads(message.payload)
+        if data.get("status") == "periodic":
+            test_states.append(data)
+
+    def video_rate() -> float | None:
+        reading = run.coordinator.monitor.signals.vitals.get("video")
+        return reading.rate if reading and reading.valid else None
+
+    async def publish(suffix: str, payload: str) -> None:
+        # This API and the external engine both connect to the lab's private broker.
+        await api.call("mqtt", "publish", {"topic": f"checkbaby/engine/{ENGINE_ID}/{suffix}", "payload": payload})
+
+    unsub = await mqtt.async_subscribe(run.hass, f"checkbaby/lab/engine/{ENGINE_ID}/state", observe_pattern)
+    try:
+        command, env = labkit.engine_command(run.broker.port, ENGINE_ID)
+        run.engine = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        await run.until("the test process publishes three marked observations on the lab topic",
+                        lambda: len(test_states) >= 3, 60)
+        run.check("the test pattern has the expected rate and advancing observation timestamps",
+                  len(test_states) >= 3
+                  and all(s["synthetic"] is True and abs(s["rate"] - 40) <= 3 for s in test_states)
+                  and all(b["ts"] > a["ts"] for a, b in zip(test_states, test_states[1:])))
+        run.check("simulation cannot arm the live video path",
+                  video_rate() is None and {"engine", "engine_simulated"} <= set(run.coordinator.monitor.problems))
+        # Exercise the live wire contract separately while the lab process is still running.
+        await publish("availability", "online")
+        state = json.dumps({"status": "periodic", "rate": 33.0, "confidence": 0.9, "motion": 0.4,
+                            "ts": time.time(), "synthetic": False})
+        await publish("state", state)
+        await run.until("fresh live state is accepted alongside a test pattern",
+                        lambda: video_rate() == 33 and "engine" not in run.coordinator.monitor.problems, 8)
+        await publish("state", state)
+        await run.until("a repeated observation cannot renew breathing evidence",
+                        lambda: video_rate() is None and "engine" in run.coordinator.monitor.problems, 8)
+        await publish("availability", "offline")
+        await run.stays("the test pattern cannot replace a stopped live source", lambda: video_rate() is None, 7)
+    finally:
+        unsub()
+        run.stop_engine()
+    await run.until("a crashed test process clears simulation status, leaving live engine offline",
+                    lambda: "engine_simulated" not in run.coordinator.monitor.problems
+                    and "engine" in run.coordinator.monitor.problems, 55)
     await run.quiet_down()
 
 
