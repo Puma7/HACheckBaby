@@ -1,6 +1,6 @@
 # Radar research R1 · 12 December 2026
 
-[Continue to R2](adaptive/README.md) · The combined replay includes the nine R1 tables and two R2 tables.
+[Continue to R2](adaptive/README.md) · [R3 and counterexamples](r3/README.md) · The combined replay includes nine R1, two R2 and seven R3 tables.
 
 [Deutsch](README.de.md) · [Study plan](PLAN.md) · [Controller baseline](https://github.com/Puma7/HACheckBaby/tree/9f7e0dcf5fe85e91bef9a6ab0e73907ab740b7e5) · [Reference hashes](reference.json)
 

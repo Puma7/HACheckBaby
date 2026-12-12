@@ -16,7 +16,7 @@
 
 The native gate rejected 48 windows with both active and 82 after the stop. In separate controls adaptive reported on 0/48 clean stops and 48/48 unrelated replacements. The strong 72/min competitor and its harmonic alias were both rejected upstream on 48/48 windows. Identical rejection cannot establish source recognition.
 
-**The reflection angle mattered.** With 1.4 rad swing at 110°, E doubled 41/48 rates and adaptive doubled 37/48. The native gate rejected seven. All 37 retained by strict were doubled and reused E. At 130° all three methods matched 48/48. At 120° across both amplitudes, the native gate rejected all 96 distorted records. Each method matched 96/96 after synthetic I/Q centering, as on the direct controls. This recovered coverage at 120°. The [frozen test](https://github.com/Puma7/HACheckBaby/commit/6b33dfa5cbd11fddf096f00f2e959d12d783e18c) never applied centering at 110°, so the doubling failure remains open.
+**The reflection angle mattered.** With 1.4 rad swing at 110°, E doubled 41/48 rates and adaptive doubled 37/48. The native gate rejected seven. All 37 retained by strict were doubled and reused E. At 130° all three methods matched 48/48. At 120° across both amplitudes, the native gate rejected all 96 distorted records. Each method matched 96/96 after synthetic I/Q centering, as on the direct controls. This recovered coverage at 120°. The [frozen test](https://github.com/Puma7/HACheckBaby/commit/6b33dfa5cbd11fddf096f00f2e959d12d783e18c) never applied centering at 110°. A [separate follow-up at 110°](CENTER.md) tests correction on fresh data.
 
 ## Measurements and checks
 
