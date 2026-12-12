@@ -17,6 +17,16 @@ python research/benchmark.py --out synthetic-run
 
 Der Kurztest verwendet Startwert 0 für 363 Fenster. Der Volltest nutzt 0–7 für 2.904 Fenster. Für jeden Export ein **neues** Verzeichnis angeben oder `--out` für die reine Konsolenausgabe weglassen. [benchmark.py](benchmark.py) schreibt `windows.csv` mit 40.656 Einzelergebnissen einschließlich ausbleibender Ausgaben und `summary.csv` mit 168 Zusammenfassungen nach Methode und Szenario einschließlich Gesamtwerten. In den Rohdaten steht `nan` je nach Spalte für ein fehlendes Ziel oder eine verworfene Schätzung. Undefinierte Kennzahlen bleiben leer. Unterschiedliche Rechenbibliotheken können letzte Stellen und Grenzentscheidungen beeinflussen.
 
+## Exportierte Lab Records offline vergleichen
+
+`python research/records.py history.csv` liest den UTF-8-Verlaufsexport von **einer** Lab-Record-Entität aus Home Assistant mit der CSV-Spalte `state`. Alternativ genügt eine Textdatei mit einem Rohzustand pro Zeile. Dieses separate Werkzeug braucht nur Python. Für einen lokalen Versuch die folgende künstliche Zeile als `sample.txt` speichern und `python research/records.py sample.txt` ausführen.
+
+~~~text
+v1,123,12.000,I,7,12.00,0.0200,0.500,121,12.000,30.000,29.900,30.250,nan,nan,0.9000,nan,nan,195
+~~~
+
+Die Maske 7 aktiviert A, B und C. B weicht um −0,100 und C um +0,250 Zyklen/min von A ab. Die Auswertung trennt Profil, Maske, Fenster, Suchradius und Güteschwelle. Sie zählt fehlende Ausgaben je aktivem Verfahren und mittelt vorzeichenbehaftete und absolute Differenzen ausschließlich für Paare derselben Zeile. A dient als Vergleichswert, die wahre Rate ist unbekannt. Ohne A gibt es keine Paare. Die Zählung umfasst nur exportierte Zeilen einschließlich möglicher Wiederholungen und erlaubt keine Aussage zur zeitlichen Verfügbarkeit oder Genauigkeit. `off`, `waiting`, `unknown` und `unavailable` werden einzeln gezählt. Ungültige Datensätze bleiben ausgeschlossen und führen zu einem Fehlercode. Exporte privat und außerhalb der Versionsverwaltung aufbewahren.
+
 ## Volltest
 
 Von 1.632 Fenstern mit Ziel am Fensterende zählt die **Abdeckung** diejenigen, für die das Verfahren eine Rate ausgab. MAE und P95 bezeichnen den Mittelwert und das 95. Perzentil nach Nearest Rank des absoluten Fehlers in Zyklen/min bei diesen Ausgaben. Der gemeinsame MAE umfasst die 684 Zielfenster, für die alle 14 Verfahren Werte lieferten. FP zählt jede Ausgabe in den 1.272 Fenstern ohne Ziel am Fensterende. Dazu gehört eine nachlaufende Rate nach einem Stopp, selbst wenn ältere Messpunkte noch den Ton enthalten. Die Fenster überlappen sich und sind statistisch abhängig. Diese Kennzahlen beschreiben keine Alarme.

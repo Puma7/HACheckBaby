@@ -90,10 +90,11 @@ class ResearchSweep {
       if (!std::isfinite(y)) return false;
       if (n == 0) reference = y;
       x_[n] = y - reference;
+      if (!std::isfinite(x_[n])) return false;
       time_[n] = static_cast<float>(p.t_s - out.phase_end_s);
       ++n;
     }
-    if (n < 16 || -time_[0] < 5.0f || static_cast<float>(n - 1) + 1e-4f < -8.0f * time_[0]) return false;
+    if (n < 16 || -time_[0] < 5.0f) return false;
     cfg_ = cfg;
     pending_.samples = static_cast<uint16_t>(n);
     pending_.span_s = -time_[0];
@@ -104,8 +105,13 @@ class ResearchSweep {
       pending_.rates[1] = out.breath_fine_hz * 60;
     }
     first_hz_ = NAN;
-    stage_ = 1;
-    next_stage_();
+    // A shorter suffix may be too sparsely sampled for the fits even
+    // though the full DSP window used by A/B was accepted.
+    stage_ = DONE;
+    if (static_cast<float>(n - 1) + 1e-4f >= 8.0f * pending_.span_s) {
+      stage_ = 1;
+      next_stage_();
+    }
     busy_ = true;
     return true;
   }
@@ -143,6 +149,7 @@ class ResearchSweep {
       start_ = stage_ == 5 ? n / 2 : 0;
       end_ = stage_ == 4 ? n / 2 : n;
       const float span = time_[end_ - 1] - time_[start_];
+      if (static_cast<float>(end_ - start_ - 1) + 1e-4f < 8.0f * span) continue;
       if (span * base_ < (stage_ >= 4 ? 1.5f : 2.5f)) continue;
       midpoint_ = (time_[start_] + time_[end_ - 1]) * 0.5f;
       inv_span_ = 1.0f / span;
@@ -257,4 +264,3 @@ class ResearchSweep {
 };
 
 }  // namespace checkbaby_mr60bha2_dsp
-

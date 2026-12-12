@@ -132,4 +132,3 @@ int main() {
     for (int fs : {10, 25})
       for (int trial = 0; trial < 240; ++trial) replay(mode, fs, trial);
 }
-

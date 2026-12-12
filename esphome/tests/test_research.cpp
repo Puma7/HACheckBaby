@@ -212,6 +212,19 @@ void test_timestamps_and_bounds() {
   for (unsigned i = 2; i < 5; ++i) CHECK(std::fabs(long_uptime.rates[i] - 25.8) < 0.04);
   CHECK(s.begin(adult, a, 4.5e6 + 12, {16, 6}));
   CHECK(std::isnan(finish(s).rates[4]));  // Fewer than 1.5 cycles per half.
+
+  // The chosen six-second suffix is below 8 Hz but the full live window
+  // meets the cadence requirement. Do not lose the A/B observations.
+  Mr60bha2Processor slow;
+  for (int i = 0; i <= 105; ++i) {
+    const double t = i <= 60 ? i / 10.0 : 6 + (i - 60) / 7.5;
+    feed(slow, t, 0.6 * std::sin(TAU * 0.707 * t));
+  }
+  const auto b = slow.evaluate(12);
+  CHECK(s.begin(slow, b, 12, {31, 6}));
+  const auto suffix = finish(s);
+  CHECK(suffix.rates[0] == b.breath_rate && suffix.rates[1] == b.breath_fine_hz * 60);
+  for (unsigned i = 2; i < 5; ++i) CHECK(std::isnan(suffix.rates[i]));
 }
 
 void test_interference_and_slope() {
@@ -241,6 +254,10 @@ void test_interference_and_slope() {
     const auto r = finish(s);
     CHECK(std::fabs(r.rates[3] - 43.2) < 0.2);                   // Window centre
     CHECK(std::fabs(r.rates[4] - (43.2 + 6 * direction)) < 0.5);  // End of window
+    // At the minimum radius the true half-window peaks are outside the
+    // local search. No extrapolation from clipped boundaries.
+    CHECK(s.begin(chirp, c, 12, {16, 12, 0.01f}));
+    CHECK(std::isnan(finish(s).rates[4]));
   }
 }
 
@@ -253,4 +270,3 @@ int main() {
   test_interference_and_slope();
   std::printf("Research sweep tests passed (%zu bytes of fixed storage).\n", sizeof(ResearchSweep));
 }
-

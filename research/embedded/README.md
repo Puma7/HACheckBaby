@@ -40,4 +40,3 @@ Windows, Clang 21.1.6, Python 3.12.6. MAE is mean absolute error in cycles/min o
 E benefits from deliberately linear ramps. With a neighboring tone its largest endpoint error was **5.69 cycles/min**. C withheld 74 of the 480 neighboring-tone cases. A low error can reflect selective reporting. The script checks bounded work (≤168 steps) and search differences (≤0.02 for C/D and ≤0.15 for E) on this fixture. These are software regression limits. Compiler rounding can affect borderline results.
 
 All windows contain a target. This replay cannot measure false positives on absent targets, determine the origin of motion, validate a breathing-movement hint or establish timing on an ESP32-C6. Board timing, UART delays, independent references and controlled interference still require separate testing.
-

@@ -17,6 +17,16 @@ python research/benchmark.py --out synthetic-run
 
 The quick run uses seed 0 for 363 windows. The full run uses 0–7 for 2,904 windows. Supply a **new** directory for each export or omit `--out` for terminal output only. [benchmark.py](benchmark.py) writes `windows.csv` (40,656 method observations, including abstentions) and `summary.csv` (168 method/scenario aggregates, including totals). In raw data, `nan` denotes a missing target or a withheld estimate in the respective column. Undefined summary statistics are empty. Floating-point libraries can change the last digits and borderline decisions.
 
+## Compare exported Lab Records offline
+
+Run `python research/records.py history.csv` with a UTF-8 Home Assistant history export for **one** Lab Record entity (CSV `state` column), or pass a text file with one raw state per line. This separate tool needs only Python. To try it locally, save the following synthetic line as `sample.txt` and run `python research/records.py sample.txt`.
+
+~~~text
+v1,123,12.000,I,7,12.00,0.0200,0.500,121,12.000,30.000,29.900,30.250,nan,nan,0.9000,nan,nan,195
+~~~
+
+Mask 7 enables A, B and C. B differs from A by −0.100 and C by +0.250 cycles/min. The reader groups by profile, mask, window, search radius and fit threshold. It reports abstentions per enabled method and signed and absolute mean differences only for pairs in the same row. A is a comparator without a known true rate. With A disabled there are no pairs. These counts describe exported rows only, including any repeats. They cannot establish availability over time or accuracy. The reader counts `off`, `waiting`, `unknown` and `unavailable` separately. Invalid records are excluded and produce a nonzero exit code. Keep exports private and outside version control.
+
 ## Full run
 
 Of 1,632 windows with a target at the endpoint, **coverage** counts the ones that produced a rate. MAE and nearest-rank P95 refer to absolute error in cycles/min on those reported windows. Shared MAE uses only the 684 positive windows that all 14 methods accepted. FP counts any estimate in the 1,272 windows with no target at the endpoint. A lingering rate after a stop counts even if earlier samples still contain the tone. These are counts of overlapping windows, not independent events. None of the numbers is an alarm statistic.

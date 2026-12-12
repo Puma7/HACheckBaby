@@ -40,4 +40,3 @@ Windows, Clang 21.1.6, Python 3.12.6. MAE bezeichnet den mittleren absoluten Feh
 E profitiert von den bewusst linearen Rampen. Beim Nachbarton lag sein größter Endwertfehler bei **5,69 Schwingungen/min**. C lieferte in 74 der 480 Nachbartonfälle keinen Wert. Geringe Fehler können durch diese Auswahl entstehen. Das Skript prüft den Aufwand (≤168 Schritte) und die Suchdifferenzen (≤0,02 bei C/D und ≤0,15 bei E) auf diesen Testdaten. Die Grenzen dienen der Softwareprüfung. Rundungen verschiedener Compiler können Grenzfälle beeinflussen.
 
 Alle Fenster enthalten ein Ziel. Dieser Versuch kann weder Fehlmeldungen bei fehlendem Ziel messen noch die Ursache einer Bewegung bestimmen, einen Atembewegungshinweis validieren oder Laufzeiten auf dem ESP32-C6 belegen. Laufzeiten auf dem Gerät, UART-Verzögerungen, unabhängige Referenzen und gezielte Störeinflüsse erfordern eigene Versuche.
-
