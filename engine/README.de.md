@@ -64,6 +64,8 @@ Zum Testen ohne Kamera dient `CHECKBABY_RTSP_URL=synthetic://40`. Das Testmuster
 
 Bei fehlenden Zeitstempeln oder zu großer Verzögerung verwirft die Engine die Bilder. Sobald der Rückstand aufgeholt ist, beginnt ein neues Messfenster. Eine bereits bei Verbindungsaufbau bestehende konstante Verzögerung lässt sich aus relativen Zeitstempeln nicht bestimmen. Unklare Spitzen am Bandrand, zu geringe Frequenzauflösung oder dominante schnelle Vibrationen können zu `unusable` führen.
 
+Die Engine misst zunehmende Verzögerung mit einer monotonen Uhr. Hält der Rückstand 30 Sekunden oder zweimal `stale_after_s` an, gilt der längere Zeitraum. Dann verbindet sich die Engine neu. Bei einem Sprung der Systemzeit um mehr als 250 ms verwirft sie die bisherige Zeitzuordnung und das Messfenster. Halte die Uhren von Kamera, Engine und HA synchron. Nach einer Rückstellung kann HA ältere Unix-Zeitstempel zurückweisen, bis die Uhr aufgeholt hat. Prüfe, ob wieder aktuelle Meldungen ankommen.
+
 ## Bekannte Grenzen
 
 - **Pucktücher, dicke Decken oder abgewandtes Kind** dämpfen oder verdecken die Brustbewegung.

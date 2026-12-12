@@ -118,6 +118,14 @@ def test_synthetic_stream_is_isolated_and_uses_the_configured_interval() -> None
     assert client.will is not None and client.will.topic == "checkbaby/lab/engine/bed-2/availability"
 
 
+def test_publisher_does_not_wait_for_old_wall_clock_after_rollback() -> None:
+    publisher, client = _publisher()
+    assert publisher.update(STILL, 100.0)
+    assert publisher.update(STILL, 65.0)
+    assert not publisher.update(STILL, 65.1)
+    assert client.messages[-1].json["ts"] == 65.0
+
+
 def test_publisher_reports_observation_timestamp_not_evaluation_time() -> None:
     publisher, client = _publisher()
     result = Result(Status.PERIODIC, 36., 0.9, 0.3, "periodic", observed_at=10.125)

@@ -41,7 +41,8 @@ def test_failed_analysis_cannot_renew_the_last_good_observation(
     def fail(*args: object) -> None:
         raise ArithmeticError
 
-    engine = Engine(Source(), analyzer, Publisher(MqttConfig(), "test", client), clock=lambda: now, sleep=lambda _: None)
+    engine = Engine(Source(), analyzer, Publisher(MqttConfig(), "test", client),
+                    clock=lambda: now, monotonic=lambda: now, sleep=lambda _: None)
     for i in range(25 * 8):
         now = scene.start_ts + i / 8
         engine.step()
@@ -88,7 +89,7 @@ def test_native_cadence_rejects_vibration_aliases(hz: float, irregular: bool) ->
     scene = SyntheticSource(breathing(hz * 60), fps=30,
                             gain=lambda t: 1 + 0.02 * math.sin(2 * math.pi * 9.4 * t))
     now = scene.start_ts
-    source = RtspSource("fake", Roi(), 8, 64, clock=lambda: now)
+    source = RtspSource("fake", Roi(), 8, 64, clock=lambda: now, monotonic=lambda: now)
     analyzer = BreathingAnalyzer()
     for i in range(30 * 26 + 1):
         if irregular and i % 71 == 1:
@@ -110,7 +111,7 @@ def test_native_cadence_rejects_vibration_aliases(hz: float, irregular: bool) ->
 
 def test_sustained_latency_never_rebases_pts_and_recovery_discontinues_analysis() -> None:
     now = 100.0
-    source = RtspSource("fake", Roi(), 8, 64, clock=lambda: now)
+    source = RtspSource("fake", Roi(), 8, 64, clock=lambda: now, monotonic=lambda: now)
 
     def deliver(t: float | None) -> Frame | None:
         source._handle(SimpleNamespace(time=t, to_ndarray=lambda format: np.ones((8, 8))))

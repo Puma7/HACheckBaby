@@ -84,6 +84,11 @@ Consequences worth knowing on the consuming side:
 - The engine drops frames without presentation timestamps and frames delayed beyond
   `stale_after_s`. After a backlog it waits for catch-up and starts a fresh window. A constant
   delay already present at connection time cannot be measured from relative timestamps alone.
+- The reader measures increasing delay using a monotonic clock. If the backlog persists
+  for 30 seconds or twice `stale_after_s`, whichever is longer, the reader reconnects.
+  A wall-clock step over 250 ms invalidates the old time mapping and analysis window.
+  Keep the camera host, engine and HA clocks synchronized. After a clock rollback HA may
+  reject older Unix timestamps until time catches up. Verify fresh reports before use.
 - The analyzer checks the spectral peak across the band boundary. Ambiguous boundary peaks,
   inadequate resolution and dominant high-frequency vibrations can yield `unusable`.
 

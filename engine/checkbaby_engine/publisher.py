@@ -104,7 +104,8 @@ class Publisher:
     def update(self, result: Result, now: float) -> bool:
         """Publish the state if the status changed or the interval has passed."""
         changed = result.status is not self._last_status
-        due = self._last_publish is None or now - self._last_publish >= self._config.publish_interval_s
+        # A backwards host-clock step also starts a new reporting interval.
+        due = self._last_publish is None or not 0 <= now - self._last_publish < self._config.publish_interval_s
         if not (changed or due):
             return False
         ts = result.observed_at if result.observed_at is not None else now
