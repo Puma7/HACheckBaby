@@ -1,5 +1,7 @@
 # Referenzmessung und Alarmweg am Prüfstand
 
+[Zwei Bewegungsquellen getrennt auswerten](source-metrics.de.md)
+
 [English](README.md) · [Grenzen der Druckteile](3d-prints/README.de.md) · [ESPHome](../esphome/README.de.md)
 
 Lass den Atembewegungs-Alarm im Alltag ausgeschaltet. Verwende für Abnahmetests weder Kinder noch Atemversuche. Nutze eine isolierte Testkonfiguration mit künstlichen Profilen, einem mechanischen Ziel und eigenen Testempfängern. Verwende keine Prüfstandsmuster in Bettnähe. Behalte ein unabhängiges Audio-Babyphone.
