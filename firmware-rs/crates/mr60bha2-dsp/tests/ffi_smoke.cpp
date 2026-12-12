@@ -72,10 +72,14 @@ bool check_window(const Signal &s, int fs, int order, CheckBabyMr60bha2Processor
     const double second = t <= 12 ? s.secondary * std::sin(carrier + tau * s.delta_hz * t + 0.43) : 0;
     // Keep the dedicated field active after the secondary stops, as in R1.
     const double dither = 0.006 * std::sin(tau * 3.91 * t);
+    const float dedicated = s.dedicated ? static_cast<float>(second + dither + s.coupling * h) : 0.0f;
+    // Verify the injected copy independently of whether either DSP reports it.
+    if (s.expected == Expected::Crosstalk &&
+        (second != 0.0 || std::fabs(dedicated - dither - 0.06 * std::sin(carrier)) > 1e-6)) return false;
     std::vector<uint8_t> phase;
     push_f32(phase, static_cast<float>(s.primary * std::sin(carrier / order) + h + second));
     push_f32(phase, 0.0f);
-    push_f32(phase, s.dedicated ? static_cast<float>(second + dither + s.coupling * h) : 0.0f);
+    push_f32(phase, dedicated);
     for (const auto &packet : {distance, frame(dsp::FRAME_PHASE, phase)}) {
       for (uint8_t b : packet) {
         if (cpp.feed(b, t) != checkbaby_mr60bha2_feed(rust, b, t)) return false;
