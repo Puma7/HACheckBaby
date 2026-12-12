@@ -1,4 +1,5 @@
 #include "checkbaby_mr60bha2.h"
+#include <cmath>
 #include <cstdio>
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -60,6 +61,118 @@ void invalidate_binary_sensor_impl(T *sensor, long) {
 }  // namespace
 #endif
 
+void CheckBabyMR60BHA2Component::set_research_mode(const std::string &name) {
+  static constexpr const char *names[] = {"Off", "A", "B", "C", "D", "E", "All", "Custom"};
+  const uint8_t masks[] = {0, 1, 2, 4, 8, 16, 31, this->research_config_.mask};
+  for (size_t i = 0; i < sizeof(masks) / sizeof(masks[0]); ++i) {
+    if (name != names[i]) continue;
+    if (name == this->mode_) return;
+    this->mode_ = names[i];
+    this->research_config_.mask = masks[i];
+    this->clear_research_();
+    return;
+  }
+}
+
+void CheckBabyMR60BHA2Component::set_research_bit(uint8_t bit, bool enabled) {
+  if (bit == 0 || bit > 16 || (bit & (bit - 1)) != 0) return;
+  auto &mask = this->research_config_.mask;
+  if (bool(mask & bit) == enabled) return;
+  mask = enabled ? mask | bit : mask & ~bit;
+  this->mode_ = mask ? "Custom" : "Off";
+  this->clear_research_();
+}
+
+void CheckBabyMR60BHA2Component::update_research(float ResearchConfig::*field, float value) {
+  auto candidate = this->research_config_;
+  candidate.*field = value;
+  if (!checkbaby_mr60bha2_dsp::ResearchSweep::valid_config(candidate)) return;
+  // Direct API writes can bypass the UI step size. Snap only valid inputs
+  // to the YAML grid so Lab Record describes the exact settings used.
+  const float steps_per_unit = field == &ResearchConfig::window_s ? 2.0f
+                             : field == &ResearchConfig::radius_hz ? 200.0f : 20.0f;
+  candidate.*field = std::round(value * steps_per_unit) / steps_per_unit;
+  if (candidate.*field == this->research_config_.*field) return;
+  this->research_config_ = candidate;
+  this->clear_research_();
+}
+
+void CheckBabyMR60BHA2Component::clear_research_() {
+  this->sweep_.invalidate();
+  this->publish_research_(false);
+}
+
+void CheckBabyMR60BHA2Component::publish_research_(bool ready) {
+  this->recorded_ = ready;
+  this->record_initialized_ = true;
+  [[maybe_unused]] const auto &r = this->sweep_.result();
+#ifdef USE_SENSOR
+  auto send = [](sensor::Sensor *s, float value) {
+    if (s != nullptr) s->publish_state(value);
+  };
+  send(this->research_a_sensor_, r.rates[0]);
+  send(this->research_b_sensor_, r.rates[1]);
+  send(this->research_c_sensor_, r.rates[2]);
+  send(this->research_d_sensor_, r.rates[3]);
+  send(this->research_e_sensor_, r.rates[4]);
+  send(this->research_fit_c_sensor_, r.fit[2]);
+  send(this->research_fit_d_sensor_, r.fit[3]);
+  send(this->research_fit_e_sensor_, r.fit[4]);
+  send(this->research_samples_sensor_, ready ? r.samples : NAN);
+  send(this->research_span_sensor_, r.span_s);
+  send(this->research_cost_us_sensor_, ready ? this->research_cost_us_ : NAN);
+  send(this->research_id_sensor_, ready ? this->heartbeat_counter_ : NAN);
+#endif
+#ifdef USE_TEXT_SENSOR
+  if (this->research_record_text_sensor_ == nullptr) return;
+  if (!ready) {
+    this->research_record_text_sensor_->publish_state(this->research_config_.mask ? "waiting" : "off");
+    return;
+  }
+  // One bounded, locale-independent record for pairing results in HA.
+  // Sensor publications themselves are separate API messages.
+  const auto &cfg = this->research_config_;
+  char record[230];
+  const int length = std::snprintf(
+      record, sizeof(record),
+      "v1,%u,%.3f,%s,%u,%.2f,%.4f,%.3f,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%u",
+      static_cast<unsigned>(this->heartbeat_counter_), r.end_s, this->is_infant() ? "I" : "A",
+      static_cast<unsigned>(cfg.mask), cfg.window_s, cfg.radius_hz, cfg.min_fit,
+      static_cast<unsigned>(r.samples), r.span_s, r.rates[0], r.rates[1], r.rates[2], r.rates[3],
+      r.rates[4], r.fit[2], r.fit[3], r.fit[4], static_cast<unsigned>(this->research_cost_us_));
+  this->research_record_text_sensor_->publish_state(
+      length > 0 && static_cast<size_t>(length) < sizeof(record) ? record : "invalid");
+#endif
+}
+
+void CheckBabyMR60BHA2Component::advance_research_(double now_s) {
+  if (!this->sweep_.busy() && !this->recorded_) return;
+  if (!this->sweep_.current(this->processor_, now_s)) {
+    this->clear_research_();
+    return;
+  }
+  if (!this->sweep_.busy()) return;
+  // Cooperative budget between UART service passes. One step can overrun
+  // the time target. Measure the actual maximum and skip queued UART work.
+  const uint32_t start = micros();
+  for (unsigned i = 0; i < 8 && !this->available() && micros() - start < 1500U; ++i) {
+    const bool ready = this->sweep_.step();
+    const uint32_t elapsed = micros() - start;
+    this->research_max_slice_us_ = std::max(this->research_max_slice_us_, elapsed);
+    if (ready) {
+      this->research_cost_us_ += elapsed;
+      if (millis() - this->last_publish_ms_ >= this->publish_interval_ms_) {
+        ++this->research_drops_;
+        this->clear_research_();
+      } else {
+        this->publish_research_(true);
+      }
+      return;
+    }
+  }
+  this->research_cost_us_ += micros() - start;
+}
+
 void CheckBabyMR60BHA2Component::loop() {
   const uint32_t now_ms = millis();
   const double now_s = this->clock_.update(now_ms);
@@ -88,9 +201,11 @@ void CheckBabyMR60BHA2Component::loop() {
   if (discard) {
     ++this->uart_discard_events_;
     this->processor_.reset_tracking();
+    if (this->recorded_ || this->sweep_.busy()) this->clear_research_();
   }
 
   if (now_ms - this->last_publish_ms_ < this->publish_interval_ms_) {
+    this->advance_research_(now_s);
     return;
   }
   this->last_publish_ms_ = now_ms;
@@ -99,6 +214,7 @@ void CheckBabyMR60BHA2Component::loop() {
   [[maybe_unused]] const auto out = this->processor_.evaluate(now_s);
   const uint32_t elapsed_us = micros() - start_us;
   this->max_eval_us_ = std::max(this->max_eval_us_, elapsed_us);
+  this->heartbeat_counter_ = (this->heartbeat_counter_ + 1U) % 1000000U;
 
   // Publish every interval: Home Assistant's ESPHome integration drops identical
   // text_sensor states, so numeric sensors with force_update: true and the
@@ -181,8 +297,29 @@ void CheckBabyMR60BHA2Component::loop() {
   }
 #endif
   if (this->heartbeat_sensor_ != nullptr) {
-    this->heartbeat_counter_ = (this->heartbeat_counter_ + 1U) % 1000000U;
     this->heartbeat_sensor_->publish_state(static_cast<float>(this->heartbeat_counter_));
+  }
+#endif
+  // No changes to the live output, even when the previous fit missed its deadline.
+  if (this->sweep_.busy()) {
+    ++this->research_drops_;
+    this->clear_research_();
+  }
+  if (this->research_config_.mask) {
+    const uint32_t start = micros();
+    const bool accepted = this->sweep_.begin(this->processor_, out, now_s, this->research_config_);
+    this->research_cost_us_ = micros() - start;
+    this->research_max_slice_us_ = std::max(this->research_max_slice_us_, this->research_cost_us_);
+    if (!accepted && (this->recorded_ || !this->record_initialized_)) this->clear_research_();
+  } else if (!this->record_initialized_) {
+    this->clear_research_();
+  }
+#ifdef USE_SENSOR
+  if (this->research_max_slice_us_sensor_ != nullptr) {
+    this->research_max_slice_us_sensor_->publish_state(this->research_max_slice_us_);
+  }
+  if (this->research_drops_sensor_ != nullptr) {
+    this->research_drops_sensor_->publish_state(this->research_drops_);
   }
 #endif
 }

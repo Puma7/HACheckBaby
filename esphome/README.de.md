@@ -10,6 +10,10 @@ ESPHome auf dem XIAO ESP32-C6 wertet den UART-Datenstrom des MR60BHA2 aus. Das F
 
 Die Auswertung prüft unter anderem die zeitliche Verteilung der Phasendaten, spektrale Eindeutigkeit und Positionskonflikte. Bei unklarer Zuordnung oder ungeeigneter Signalqualität kann der Status `unusable` sein. `periodic` bezeichnet periodische Bewegung. `no_motion` ist kein medizinischer Befund. Das Verhalten bei Rohwerten und Ausfällen beschreibt der [Leitfaden](../docs/de/vital-sources.md).
 
+## Controller 0.1.0-alpha.1
+
+Die [OTA-Anleitung](../docs/development/ota-and-runtime.de.md) erklärt Installation und USB-Wiederherstellung. Wähle auf der ESPHome-Geräteseite in HA **Lab Algorithms → All** für einen paarweisen Vergleich am Prüfstand. Der [Versuchsleitfaden](../docs/development/radar-lab.de.md) beschreibt die fünf Verfahren, Schalter, Parameter und Messprotokolle. Nach jedem Neustart steht die Auswahl auf **Off**. Verwende keine Lab-Entität als CheckBaby-Eingang.
+
 ## Suchbereiche und beobachtete Grenzen
 
 Die Profilnamen bezeichnen Einstellungen der Signalverarbeitung für den Prüfstand. Auch Frequenzen innerhalb des Suchbereichs können verworfen werden. In einer Softwaresimulation wurde ein reines Bewegungssignal mit 0,6 rad Amplitude mit einem zweiten Signal von 0,08 rad bei 120/min überlagert. Die Tabelle beschreibt nur die geschätzte Bewegungsrate.
@@ -26,7 +30,7 @@ Die Ergebnisse hängen von Abtastrate, Fensterlänge und Eingangssignal ab. Das 
 1. Im **ESPHome Builder** in Home Assistant (oder per lokaler ESPHome-CLI):
    - Kopiere den Ordner `esphome/components/checkbaby_mr60bha2/` in dein ESPHome-Konfigurationsverzeichnis unter `components/checkbaby_mr60bha2/` (oder aktiviere alternativ den auskommentierten GitHub-`external_components:`-Block in der YAML).
    - Kopiere `esphome/mr60bha2-checkbaby.yaml` in dein ESPHome-Konfigurationsverzeichnis und stelle sicher, dass `secrets.yaml` `wifi_ssid`, `wifi_password`, `api_encryption_key` (z. B. per `openssl rand -base64 32`), `ota_password` und `fallback_ap_password` enthält. Auf ESPHome `< 2026.9` ersetze `channel_colors: GRB` durch `rgb_order: GRB`.
-2. Verbinde das MR60BHA2-Kit per USB-C und installiere die Firmware (alle späteren Updates funktionieren drahtlos per OTA).
+2. Verbinde das MR60BHA2-Kit per USB-C und installiere die Controller-Firmware. Spätere WLAN-Updates benötigen einen erreichbaren Controller und passende Zugangsdaten. Bewahre ein funktionierendes USB-Abbild auf.
 3. Füge das Gerät in Home Assistant unter **Einstellungen → Geräte & Dienste → ESPHome** hinzu.
 
 ## Verbindung am Prüfstand prüfen
@@ -75,4 +79,4 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 /tmp/test_mr60bha2_dsp
 ```
 
-Eine parallele `no_std`-Rust-Implementierung exakt desselben UART-Parsers und DSP-Kerns (mit `riscv32imac-unknown-none-elf`-Cross-Compile, C-FFI-Brücke, UART-Replay-CLI und gemeinsamem C++/Rust-Konformitäts-Diff) liegt unter [`firmware-rs/`](../firmware-rs/README.de.md).
+Das [Rust-Projekt](../firmware-rs/README.de.md) implementiert UART-Parser und reguläre Signalverarbeitung mit C-Schnittstelle, Wiedergabeprogramm und gemeinsamen Vergleichstests. Die optionalen Versuchsverfahren laufen in der ESPHome-Komponente in C++. Die Rust-Bibliothek allein kann weder starten noch OTA-Updates installieren.

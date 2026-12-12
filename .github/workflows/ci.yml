@@ -86,6 +86,35 @@ jobs:
           esphome/tests/test_mr60bha2_dsp.cpp
           -o /tmp/test_mr60bha2_dsp
           && /tmp/test_mr60bha2_dsp
+      - name: Test timing, candidate fits and the ESPHome loop
+        run: |
+          src=esphome/components/checkbaby_mr60bha2
+          flags=(-std=c++17 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-omit-frame-pointer)
+          g++ "${flags[@]}" -I "$src" esphome/tests/test_research.cpp -o /tmp/test_research
+          /tmp/test_research
+          g++ "${flags[@]}" -I esphome/tests/stubs -I "$src" esphome/tests/test_adapter.cpp \
+            "$src/checkbaby_mr60bha2.cpp" -o /tmp/test_adapter
+          /tmp/test_adapter
+  radar-research:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install 'numpy>=2.1,<3'
+      - run: python -m unittest discover -s research -p 'test_*.py'
+      - run: python research/benchmark.py --quick
+      - run: python research/embedded/run.py
+      - name: Check synthetic campaign against reference tables
+        run: python research/campaign/reproduce.py --out "$RUNNER_TEMP/radar-campaign"
+      - name: Keep per-run synthetic tables and comparison manifest
+        if: success() || failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radar-campaign-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/radar-campaign
+          if-no-files-found: error
   rust-dsp:
     runs-on: ubuntu-latest
     steps:

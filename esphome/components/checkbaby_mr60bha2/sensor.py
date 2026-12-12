@@ -34,6 +34,31 @@ DIAGNOSTICS = {
     "max_eval_us": "µs",
     "max_loop_gap_ms": "ms",
     "uart_discard_events": None,
+    "research_a": "/min",
+    "research_b": "/min",
+    "research_c": "/min",
+    "research_d": "/min",
+    "research_e": "/min",
+    "research_fit_c": None,
+    "research_fit_d": None,
+    "research_fit_e": None,
+    "research_id": None,
+    "research_samples": None,
+    "research_span": "s",
+    "research_max_slice_us": "µs",
+    "research_cost_us": "µs",
+    "research_drops": None,
+}
+PRECISION = {
+    "research_a": 2,
+    "research_b": 2,
+    "research_c": 2,
+    "research_d": 2,
+    "research_e": 2,
+    "research_fit_c": 3,
+    "research_fit_d": 3,
+    "research_fit_e": 3,
+    "research_span": 3,
 }
 
 CONFIG_SCHEMA = cv.Schema(
@@ -95,7 +120,7 @@ CONFIG_SCHEMA = cv.Schema(
         ),
         **{
             cv.Optional(key): sensor.sensor_schema(
-                accuracy_decimals=0,
+                accuracy_decimals=PRECISION.get(key, 0),
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
                 **({"unit_of_measurement": unit} if unit else {}),
             )

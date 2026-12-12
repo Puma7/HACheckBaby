@@ -2,6 +2,8 @@
 
 [Deutsche Fassung](README.de.md)
 
+For version 0.1.1 see the [RISC-V resource probe](probe/README.md). The [switchable lab](../docs/development/radar-lab.md) runs on the C++ controller. The probe produces a measurement executable with no board support. Never flash it.
+
 > **Not a medical device.** This code provides a **breathing-movement hint**, not medical breathing monitoring or SIDS protection. It is not clinically validated on infants and can fail without warning. Always follow safe-sleep guidelines and keep a simple backup baby monitor.
 
 This workspace is the **parallel Rust implementation** of the Seeed Studio MR60BHA2 UART protocol parser, 2D crib-zone filter, and phase-domain Goertzel DSP that ships in C++ under [`esphome/components/checkbaby_mr60bha2/`](../esphome/components/checkbaby_mr60bha2/).
