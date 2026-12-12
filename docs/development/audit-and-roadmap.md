@@ -14,7 +14,7 @@
 | **Package 2 – Custom ESPHome Firmware (`esphome/components/checkbaby_mr60bha2/`)** | **Implemented & hardened** | C++17 unit tests (`g++ -Wall -Wextra -Werror` + ASan/UBSan in CI), real ESP32-C6 ESP-IDF 5.5.6 build with ESPHome 2026.11.2 (0 errors, 0 warnings); protocol hardening (`0x0A16` m/cm + 4-byte legacy, `0x0A17`, `(0,0)` slot filter, 256-byte `0x0A08` drain), rotated 2D crib zone (`bed_yaw_deg`) for corner mounting, and diagnostic entities (`Radar Firmware`, `Phase Frame Rate`, `UART Checksum Errors`) |
 | **Package 2b – Parallel Rust DSP Branch (`firmware-rs/`)** | **Implemented** | `#![no_std]` crate `mr60bha2-dsp` (`#![deny(unsafe_code)]`, `libm` only), `riscv32imac-unknown-none-elf` cross-compile (`12.6 KiB` `.text+.rodata`, `6,960 B` RAM vs. C++ `7,040 B`), **0-diff C++/Rust conformance suite (31 checkpoints)**, C++ `staticlib` FFI link test, `mr60bha2-cli replay` (incl. `--bed-yaw`/`--bed-zone`) & 24h C++/Rust benchmark |
 | **Package 3 – Notifications, Frigate 0.17, AI Benchmark, Examples & CI/Lab** | **Implemented** | `push_image` toggle, Android TTS fallback (`alarm_stream_max`), cross-modal `no_breathing_ai` context push, Frigate `status/audio` + `audio/state`, `scripts/benchmark_ai.py`, dashboards/examples, Lab fix (`ubuntu-24.04` + Mosquitto stderr), verified locally against real HA 2026.12 + Mosquitto |
-| **Package 4 – 3D-Printable Corner & Wall Mounting Kit (`hardware/3d-prints/`)** | **Implemented** | 6 parametric support-free OpenSCAD models + shared M5 joints (`lib_joints.scad`), watertight 2-manifold STL verifier (`build_stls.sh --check`), 22/22 3D CSG zero-collision tilt checks (`0°–60°`), bilingual USB power & camera guides |
+| **Package 4 – 3D models** | Bench only | Separate mesh and nominal envelope checks. Assembly and load validation pending. |
 | **Phase C** | Open | [Bench protocol](../../hardware/README.md) |
 | **Phase D** | Open | Keep alerts in shadow mode. No duration or coverage threshold validates live use. |
 | **Phase E – v1.0 & Community Standard** | Open | ESP Web Tools browser flasher, custom Lovelace card, 2×2 AI contact sheet, HACS default catalog, regulatory review, upstream Seeed PRs only after hardware validation |
@@ -37,14 +37,14 @@ Real-world symptoms observed on the stock Seeed Studio MR60BHA2 kit (*heart rate
 1. **Silent deduplication (`if (state == new_val) break;`):** Calm regular breathing stops emitting updates → Home Assistant's `last_reported` ages past 120 s → CheckBaby flags a healthy radar as failed (`vital_sensor`).
 2. **Dropping `0.0` in stock ESPHome:** `if (current_heart_rate_int != 0) publish_state(...)`. As long as `0x0F09` (`PEOPLE_EXIST`, 4–6 m range) stays `1`, `0.0` is never published and heart rate freezes indefinitely.
 3. **Unreachable `NO_BREATHING`:** `1.0` is rejected as an invalid artifact, while suppressed `0.0` only times out after 120 s.
-4. **Unused raw UART frames (`115200 8N1`, GPIO16/17):** `0x0A13` (`total_phase`, `breath_phase`, `heart_phase`, ~144°/mm at 60 GHz), `0x0A04` (2D tracked targets `(x, y, dop_index, cluster_index)`), `0x0A16` (distance), `0x0A17` (fallback 2D coordinates), `0x0F09` (presence), and `0xFFFF` (passive radar firmware version).
+4. **Unused raw UART frames (`115200 8N1`, GPIO16/17):** `0x0A13` (`total_phase`, `breath_phase`, `heart_phase`, scaling unverified), `0x0A04` (2D tracked targets `(x, y, dop_index, cluster_index)`), `0x0A16` (distance), `0x0A17` (fallback 2D coordinates), `0x0F09` (presence), and `0xFFFF` (passive radar firmware version).
 
 ### Solution (`esphome/components/checkbaby_mr60bha2/`)
 
 Without risky binary patching of the closed-source radar SoC (Andar ADT6101P), a custom ESPHome component runs on the open **XIAO ESP32-C6**:
-- Live-switchable **Infant** (`20–90/min`, `90–200 bpm`) and **Adult (Desk Test)** (`9–36/min`, `48–120 bpm`) spectral bands via fast single-pass Goertzel resampling (`< 4 ms` per 2 s tick on RV32IMAC without hardware FPU).
+- Profiles select candidate spectral bands. Measure CPU time and stack under load [on the C6](radar-validation.md).
 - Single-person limitation. 2D filtering and range fallback cannot identify the source of a vital signal.
-- Explicit **`vital_status`** contract (`periodic`, `gross_motion`, `no_motion`, `bed_empty`, `unusable`) published every 2 s without deduplication, clearing stale rates to `NAN`/`unknown` when empty or unusable.
+- Explicit `vital_status` contract (`periodic`, `gross_motion`, `no_motion`, `raw_low`, `bed_empty`, `unusable`) with a separate heartbeat.
 
 ---
 
@@ -61,10 +61,10 @@ All **5 P0**, **7 P1**, and **P2** core/integration findings — plus **11 addit
 
 ## 4. Closed-Source Radar Research, `HLK-LD6002H` Fact-Check & Parallel Rust DSP
 
-- **Closed-source radar SoC (`HLK-LD6002` / Andar ADT6101P):** Stock UART has no documented write commands; our firmware stays strictly **RX-only** (zero brick risk). **4-tier strategy:** (1) Safe passive stock UART (done), (2) Test unmodified `v1.6.10`/`v1.6.12` data-collection frames (`0x0A32`/`0x0A34`) if needed, (3) Optional R&D binary patch only on a spare unit with J-Link/SWD recovery (never commit vendor `.bin` files), (4) Long-term open hardware alternative such as **Acconeer A121** for v2.0.
+- The XIAO reads UART data passively. The radar firmware is closed.
 - **`HLK-LD6002H` vs. `HLK-LD6002` (MR60BHA2) & "Baby Rolling":** `HLK-LD6002H` uses both different hardware (`38 × 40 mm`, 5 V) and infant-tuned firmware — **never cross-flash** (brick risk). Official Hi-Link docs list only *unoccupied / person / breathing & heart rate* — "Baby Rolling" is reseller copy. Single 60 GHz wide-angle radar detects turning impulses (`gross_motion`), while actual prone/face-covered detection remains the job of camera + optional Safe-Sleep AI.
 - [Bench prototypes only](../../hardware/3d-prints/README.md)
-- **Parallel Rust DSP (`firmware-rs/`) & 24h Benchmark:** `mr60bha2-dsp` (`#![no_std]`, `#![deny(unsafe_code)]`) matches C++ with **0 diff** across 31 conformance checkpoints, cross-compiles to ESP32-C6 (`12.6 KiB` `.text+.rodata`, `6,960 B` RAM), links via `extern "C"` FFI, and benchmarks within ~15% of `g++ -O2` (`< 0.1%` ESP32-C6 CPU load over 24h / `23.16 MB` UART + `43,200` ticks).
+- [Rust DSP](../../firmware-rs/README.md) provides a second implementation for synthetic conformance tests. Host benchmarks cannot measure C6 CPU load.
 
 ---
 

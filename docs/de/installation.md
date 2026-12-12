@@ -2,7 +2,7 @@
 
 [English version](../en/installation.md) · [Zurück zur Übersicht](README.md)
 
-CheckBaby ist kein Medizinprodukt. Behalte ein einfaches Babyphone als Rückfallebene, mindestens bis du CheckBaby ein paar Wochen bei dir zu Hause hast arbeiten sehen.
+CheckBaby ist kein Medizinprodukt. Behalte dauerhaft ein einfaches, unabhängiges Audio-Babyphone als Rückfallebene.
 
 Die hier beschriebene Einrichtung wird in einem Labor durchgespielt: einem echten Home Assistant mit simulierter Kamera, simulierten Handys und Sensoren, eingerichtet über dieselbe Schnittstelle, die auch die Dialoge benutzen. Eine erste Installation auf einem echten Home Assistant hat stattgefunden; was sie gezeigt hat, hat zu Änderungen in dieser Version geführt (Handys werden mit Häkchen gewählt, und Ergebnisse sind in den Benachrichtigungen von Home Assistant zu sehen). Noch nicht bestätigt ist, dass eine Push-Nachricht auf einem echten Handy ankommt, und über ein echtes Frigate, einen echten KI-Anbieter oder einen Radarsensor ist noch nichts bekannt. Behandle den ersten Abend deshalb als Test.
 
@@ -116,7 +116,7 @@ Home Assistant bestätigt die Einrichtung mit einem kurzen Hinweis: „Fertig. Z
 4. **Prüfe, was ankommt.** Jedes angekreuzte Handy sollte eine Benachrichtigung mit dem Titel „ALARM · (Name)" und dem Text „Testalarm. Mit „Gesehen“ beenden." bekommen. Sie sollte ertönen, obwohl das Handy stumm ist. Wenn du eine Kamera-Entität eingetragen hast, enthält sie ein Bild.
 5. **Sieh bei der Glocke in Home Assistant nach** (die Benachrichtigungen in der Seitenleiste). Dort stehen zwei Einträge: der Testalarm selbst und ein Zustellbericht. Der Bericht sagt, wohin der Alarm gegangen ist: welche Benachrichtigungsdienste die Nachricht angenommen haben, welche nicht erreichbar waren und welche Geräte als lokaler Alarm eingetragen oder nicht erreichbar sind. Ist auf einem Handy nichts angekommen, fang hier an.
 6. **Warte eine Minute**, wenn du einen lokalen Alarm gewählt hast. Die Benachrichtigung wiederholt sich alle 30 Sekunden, und nach 60 Sekunden ohne Reaktion schaltet sich der lokale Alarm ein.
-7. **Tippe in der Benachrichtigung auf „Gesehen".** Die Benachrichtigung verschwindet von allen Handys und aus den Benachrichtigungen von Home Assistant, und der lokale Alarm geht aus. Der Zustellbericht bleibt stehen, bis du ihn wegklickst. Tippt niemand auf „Gesehen", endet der Test nach zehn Minuten von selbst.
+7. **Tippe in der Testbenachrichtigung auf „Gesehen“.** Damit quittierst du nur diesen Test. Andere Alarme bleiben offen und können eine gemeinsam genutzte Sirene weiter auslösen. Der Zustellbericht bleibt, bis du ihn wegklickst. Ohne Quittierung endet der Test nach zehn Minuten.
 8. **Schalte „Überwachung" ein**, wenn das Kind schläft.
 
 Wenn keine Benachrichtigung ankommt, lies [Fehlersuche](troubleshooting.md#auf-dem-handy-kommt-keine-benachrichtigung-an). Wenn der kritische Alarm ankommt, aber nicht ertönt, lies [Fehlersuche](troubleshooting.md#ein-kritischer-alarm-ertönt-nicht).

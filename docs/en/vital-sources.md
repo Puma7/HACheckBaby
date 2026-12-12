@@ -41,12 +41,15 @@ The vital engine is a separate program in the folder `engine/` of the repository
 
 Its signal processing has been tested with artificial signals only. It has never seen a real camera, a real room or a real child, and its thresholds are tuned on artificial data. Packaging it as a Home Assistant add-on is untested. How to run it, what exactly was tested and its own list of limits are in [`engine/README.md`](../../engine/README.md).
 
-Enter the engine's ID under **Vital engine ID** in the sleep place. CheckBaby then subscribes to two MQTT topics. The prefix `checkbaby/engine` is fixed in the integration, so leave the engine's `topic_prefix` at its default.
+**Upgrading from engine 0.1.0** requires updating the integration and engine together. Plan for a temporary loss of the video hint and keep independent supervision in place. The integration rejects older messages without the mandatory `synthetic` field. Rebuild the engine image from version 0.2.0 and restart it. After the initial analysis window (12 seconds by default), verify that new observations arrive and that Home Assistant reports no engine fault. If you also use a test pattern, stop it before checking live operation.
+
+Enter the same **Vital engine ID** at the sleep place and in the engine settings. Choose 1–64 ASCII letters, digits, underscores or hyphens. Keep `topic_prefix` at `checkbaby/engine` and set `publish_interval_s` between 0.5 and 5 seconds. CheckBaby subscribes to three topics.
 
 | Topic | Payload |
 |---|---|
 | `checkbaby/engine/<id>/availability` | `online` or `offline` |
 | `checkbaby/engine/<id>/state` | JSON, about every two seconds, for example `{"status": "periodic", "rate": 38.0, "confidence": 0.6, "motion": 0.4, "ts": 1800000000.0, "synthetic": false}` |
+| `checkbaby/lab/engine/<id>/availability` | `online` shows a simulation notice. `offline` clears it. Test values stay out of live monitoring. |
 
 Use a strictly increasing UTC capture timestamp in seconds. Replace the illustrative timestamp above. HA rejects samples older than 15 seconds or over 0.5 seconds in the future, synthetic data and invalid payloads. Use numeric confidence (0–1) and nonnegative motion. Rate must be numeric (6–120) for `periodic` and null otherwise. Simulated streams use `checkbaby/lab/engine`.
 
@@ -57,7 +60,7 @@ Use a strictly increasing UTC capture timestamp in seconds. Replace the illustra
 | `no_motion` | Usable, neither periodic nor gross movement. |
 | anything else, for example `unusable` | Not usable: covered, child not in the picture, too dark, too noisy. |
 
-An offline engine or expired observation cannot renew a usable signal. Keep the engine and HA clocks synchronized.
+Publish availability as retained and states without retention. An offline engine or expired observation cannot renew a usable signal. Keep the engine and Home Assistant clocks synchronized. If an engine reports `unusable`, its timestamp indicates evaluation time.
 
 The plan describes this contract with German names; the names above are the ones the engine and the integration actually use.
 
@@ -110,7 +113,7 @@ The select **Vital sources must agree** decides what happens with two sources:
 The switch **Breathing-movement alert** is off by default.
 
 - **Off:** when the rule holds, the alert is only recorded. No notification, no local alarm, no change of the alert level. You find it in the attribute `alerts` of the sensor "Alert level" with `shadow: true` while it lasts, and afterwards in the event log of the diagnostics download. If the AI assessment is on, one AI look is requested.
-- **On:** the same situation raises a critical alert: all phones, repeated every 30 seconds, local alarm after a minute.
+- **On.** The rule can start a critical incident. Notification and local alarm timing depend on configuration and available channels. Test each output independently.
 
 If you switch the alert on while a recorded alert is active, it notifies at once. If you switch it off while it is sounding, the notification is removed.
 
@@ -185,7 +188,7 @@ A low rate can represent lost tracking. The optional switch for rates below 5 is
 
 #### Finding the bed by distance
 
-"Person Information" sees the whole room. The distance to the detected person ("Distance to detection object") says where that person is. Enter it in the sleep place under **Distance sensor (radar)** and set **Bed from** and **Bed up to** (in centimetres, default 20 to 120). Then:
+Room presence covers a large area. A range measurement gives distance only. For a bench test, configure the distance entity and the lower and upper bounds in centimetres (defaults 20 and 120).
 
 - If the distance stays inside the window for 10 seconds without a break, the bed counts as occupied. Right after start the first value inside the window counts at once.
 - If it stays outside for 60 seconds without a break, or the module reports 0 (nobody in range), the bed counts as empty. The long time is on purpose: a bed wrongly taken as empty pauses the alerts about the child.
@@ -213,13 +216,13 @@ Three blueprints in [`blueprints/automation/checkbaby/`](../../blueprints/automa
 
 | Blueprint | What it does |
 |---|---|
-| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Alarm when, after a reported breathing rate, the radar reports no new one for the time you set (at least 20 seconds) while "Person Information" is on. With the option **Rate below 5 means no breathing**, a 1.0 that lasts that long counts too. Repeats the notification until a rate is reported again, the bed is empty or a sign of life comes, then takes it off the phone. |
+| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Continuous fresh zero readings or opt-in values above 0 and below 5 can trigger a hint. A stalled positive or low reading after qualification triggers a missing-data warning. |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Hint when the radar has no usable value for the time you set, and when the estimated rate stays outside a range you choose without a break. |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Notification or your own actions when "Person Information" has been on or off for the time you set. |
 
 The stock component can withhold zeroes. A missing update is ambiguous. Keep freshness checks and test with simulated inputs, including outages and delayed recovery.
 
-The "no breathing movement" blueprint follows the same rules as the integration: silence only counts after a reported rate above 0, never after "unavailable"; the presence sensor must have been on 10 seconds before the drop; every sign of life you add (camera motion, crying, a door contact, an "I am with the child" switch) blocks the alarm while it is on and for 10 seconds after it last changed. A radar that drops out during the alarm does not end it.
+The standalone blueprint requires stable presence and no interfering activity for 10 seconds before the qualifying rate of at least 5/min. A data outage cannot establish missing movement. The stock [example](../examples/esphome-mr60bha2.yaml) sets `force_update: true` on breathing, heart rate and distance. In HA Developer Tools, render `{{ states.sensor.bed_radar_breathing_rate.last_reported }}` twice, using your entity ID. Confirm that the timestamp advances between identical repeated samples.
 
 Keep the first two blueprints in record-only mode. Their thresholds are experimental. A quiet logbook cannot demonstrate sensitivity.
 

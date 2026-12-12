@@ -63,7 +63,7 @@ Mit den Aktionen `checkbaby.start_sleep` und `checkbaby.end_sleep` kannst du den
 | Überwachung war unterbrochen | Warnung | Nach einem Start: Die Überwachung war an, und CheckBaby lief zwei Minuten oder länger nicht. |
 | Testalarm | Kritisch (oder Warnung) | Du hast „Testalarm" gedrückt. |
 
-Außer Rauch und Testalarm entstehen Alarme nur, solange **die Überwachung an und der Privatmodus aus** ist. Im Zustand „Betreut" pausieren Weinen, keine Atembewegung, Bett verlassen, Bett leer ohne Betreuung und die KI-Alarme und werden gelöscht; Überwachung gestört, Raumklima, Haustier, Internet und Rauch bleiben aktiv.
+Außer für Rauch und Testalarme muss die Überwachung an und der Privatmodus aus sein. Bei Betreuung pausieren neue kindbezogene Alarme. Solange Überwachung und Atembewegungs-Alarm aktiv sind, kann ein bereits ausgelöster unbeantworteter kritischer Atembewegungs-Alarm bestehen bleiben, bis er quittiert wurde oder die ursprünglichen Quellen wieder gültige Bewegung melden.
 
 Schreien wird nicht sofort kritisch. Es zählt wie Weinen mit kürzerer Bestätigungszeit; kritisch wird es über die Regel „seit drei Minuten unbeantwortet".
 
@@ -78,20 +78,20 @@ Es wird nichts gesendet. Der Alarm erscheint in den beiden Sensoren und im Ereig
 ### Warnung
 
 1. **Sofort:** eine Benachrichtigung an das Handy, das Dienst hat (an alle Handys, wenn „Hat Dienst" auf „Alle" steht, und im Babysitter-Modus immer an alle). Sie enthält das Kamerabild (außer du hast „Kamerabild in Benachrichtigungen anhängen" unter **Konfigurieren → Wer benachrichtigt wird** ausgeschaltet) und drei Knöpfe: **Gesehen**, **5 min Ruhe** und **Live**, der dein Dashboard öffnet. Unter iOS wird sie als zeitkritisch („time-sensitive") gesendet.
-2. **Nach 60 Sekunden ohne Reaktion**, nur bei Weinen, „Bett verlassen" und „Bett leer, niemand gesehen": Der lokale Alarm wird eingeschaltet. Solange der Sensor für die Internetverbindung aus ist, geschieht das sofort.
+2. **Lokaler Alarm.** Weinen, Verlassen des Betts, ein unbeaufsichtigt leeres Bett, ein Haustier im Bett oder ein Risiko für die Atemwege können nach 60 Sekunden ohne Reaktion lokale Geräte aktivieren. Bei rein lokalem Betrieb oder erkanntem Internetausfall werden sie sofort angefordert.
 3. **Nach 180 Sekunden ohne Reaktion** (die Zahl „Eskalation an alle nach“, 60 bis 600 Sekunden): Die Benachrichtigung wird noch einmal gesendet, jetzt an alle Handys.
 
-Endet dieselbe Warnung und kommt innerhalb von 120 Sekunden wieder, wird sie ohne neue Benachrichtigung wieder aktiv. So lässt ein flackerndes Signal dein Handy nicht alle paar Sekunden brummen. Die Regel schaut nur auf eine Warnung, die tatsächlich auf den Handys war: Ein Hinweis, der endet, ein Alarm, der nur aufgezeichnet wurde, oder eine Warnung, die „5 min Ruhe" zurückgehalten hat, hält die erste Benachrichtigung der nächsten Warnung nicht zurück.
+Kehrt eine bereits gemeldete Warnung innerhalb von 120 Sekunden nach ihrem Ende zurück, kann der erste Push bis zum Ende der verbleibenden Sperrzeit warten. Eine anhaltende Warnung kann weiterhin den lokalen Alarm auslösen oder eskalieren. Eine unterdrückte Wiederholung startet die Frist nicht neu.
 
 ### Kritisch
 
 1. **Sofort:** eine Benachrichtigung an alle Handys, egal wer Dienst hat. Unter iOS wird sie als kritischer Hinweis in voller Lautstärke gesendet, unter Android über den Kanal `alarm_stream`, damit sie trotz Stummschaltung und „Nicht stören" ertönt. Für Android-Handys, auf denen „Nicht stören" `alarm_stream` trotzdem stumm lässt, kannst du sie zusätzlich unter **Konfigurieren → Wer benachrichtigt wird → Android-Handys: kritische Alarme zusätzlich vorlesen (TTS)** anhaken (`alarm_stream_max`). Beides braucht eine Berechtigung auf dem Handy, siehe [Fehlersuche](troubleshooting.md#ein-kritischer-alarm-ertönt-nicht).
 2. **Alle 30 Sekunden:** Die Benachrichtigung wird wiederholt, bis jemand quittiert oder die Ursache endet.
-3. **Lokaler Alarm:** Er wird eingeschaltet, sobald eine Benachrichtigung dieses Alarms 60 Sekunden unbeantwortet ist (sofort, solange das Internet ausgefallen ist). Die Minute zählt ab der ersten unbeantworteten Benachrichtigung, auch wenn das noch eine Warnung war. Ein Alarm, der kritisch wird, nachdem seine Warnung eine Minute oder länger unbeachtet blieb, schaltet den lokalen Alarm deshalb zusammen mit dem Schritt zu kritisch ein.
+3. **Lokaler Alarm.** Die reguläre Wartezeit von 60 Sekunden läuft ab der ersten unbeantworteten Benachrichtigung, auch einer vorausgehenden Warnung. Fehlt ein Handy als Ziel, wird ein Internetausfall erkannt oder schlagen alle kritischen Push-Aufrufe fehl, kann CheckBaby den lokalen Alarm sofort anfordern. Prüfe die tatsächliche Ausgabe separat.
 
 Kritische Alarme werden nie durch Schlummern oder die 120-Sekunden-Regel zurückgehalten.
 
-Der lokale Alarm folgt dem Stand der Alarme. Er ist an, solange ein unbeantworteter Alarm die lokale Stufe erreicht hat, und er wird ausgeschaltet, sobald dieser Alarm quittiert, geschlummert oder vorbei ist.
+Eine gemeinsam genutzte Sirene oder Leuchte bleibt aktiv, solange noch ein Alarm eines Kindes sie benötigt. CheckBaby prüft den gemeldeten Gerätezustand und wiederholt fehlgeschlagene Befehle. Der gemeldete Zustand allein belegt keine hörbare oder sichtbare Ausgabe.
 
 Ein lokaler Alarm, der schon an ist, bleibt an, wenn seine Warnung kritisch wird.
 
@@ -148,21 +148,16 @@ Nichts davon wurde mit einem bestimmten Produkt ausprobiert. Ob ein Display sein
 
 ## Quittieren und Schlummern
 
-**Gesehen** (Knopf in der Benachrichtigung, Tasten-Entität oder Aktion `checkbaby.acknowledge`) quittiert alle aktiven Warnungen und kritischen Alarme des Kindes auf einmal.
+**Auf dem Handy** quittiert „Gesehen“ nur den angezeigten Vorfall. „5 min Ruhe“ pausiert nur diese Warnung. Tasten einer älteren Benachrichtigung können keinen neuen Vorfall quittieren. **In Home Assistant** gelten die Tasten und Aktionen für alle entsprechenden Alarme des gewählten Kindes. Prüfe vorher alle offenen Alarme.
 
-- Die Benachrichtigungen verschwinden von allen Handys und aus den Benachrichtigungen von Home Assistant, und der lokale Alarm geht aus.
-- Wiederholungen und Eskalation hören auf.
-- Die Überwachung läuft weiter. Der Alarm bleibt aktiv, solange seine Ursache besteht. Verschlimmert er sich, etwa eine quittierte KI-Warnung, die kritisch wird, meldet er sich erneut.
-- Eine quittierte Wein-Warnung wird nicht kritisch.
-- Ein Testalarm und „Überwachung war unterbrochen" enden mit der Quittierung.
+| Bedienelement | Benachrichtigung auf dem Handy | HA-Taste oder Aktion |
+|---|---|---|
+| Gesehen | Ein aktueller Vorfall | `checkbaby.acknowledge` quittiert alle aktiven Warnungen und kritischen Alarme des gewählten Kindes. |
+| 5 min Ruhe | Eine aktuelle Warnung für fünf Minuten | Die Taste pausiert Warnungen fünf Minuten. `checkbaby.snooze` pausiert laufende und neue Warnungen für 1 bis 120 Minuten. |
 
-**5 min Ruhe** (Knopf in der Benachrichtigung, Tasten-Entität oder Aktion `checkbaby.snooze` mit 1 bis 120 Minuten) hält Warnungen zurück.
+Die Quittierung beendet Wiederholungen des betroffenen Alarms. Die Überwachung läuft weiter. Testalarm und Unterbrechungsmeldung enden mit der Quittierung. Steigt ein anderer quittierter Alarm auf eine höhere Stufe, kann er sich erneut melden. Nur **„Gesehen“ in der Testbenachrichtigung** bestätigt beim Funktionstest die Rückmeldung des Handys.
 
-- Angezeigte Warnungen verschwinden von den Handys und aus den Benachrichtigungen von Home Assistant; neue Warnungen werden nicht gesendet.
-- Ein lokaler Alarm, der wegen einer Warnung an ist, wird ausgeschaltet. Der Binärsensor „Unbeantworteter Alarm" bleibt an, weil die Warnung weiter unbeantwortet ist.
-- Ist die Zeit um, werden Warnungen, die noch aktiv und unbeantwortet sind, erneut gesendet, an das Handy im Dienst. Ist die Warnung dann älter als 180 Sekunden, folgt die Wiederholung an alle Handys binnen Sekunden. Der lokale Alarm bei Weinen und „Bett verlassen" geht 60 Sekunden nach dem erneuten Senden an, wenn niemand reagiert.
-- **Eine Wein-Warnung wird während der Ruhezeit nicht kritisch.** Schlummern zählt als Antwort: Die 180 Sekunden für „niemand reagiert" beginnen, wenn die Ruhezeit endet. Weint das Kind dann noch und quittiert niemand, wird der Alarm 180 Sekunden später kritisch.
-- **Andere kritische Alarme kommen trotzdem durch.** Schlummern hält nie einen Alarm zurück, der kritisch ist, zum Beispiel Rauch, eine Störung der Überwachung, die fünf Minuten anhält, oder einen Wein-Alarm, der schon kritisch war. Ein lokaler Alarm, der wegen eines kritischen Alarms an ist, bleibt an.
+Eine pausierte Warnung bleibt unbeantwortet. Besteht sie weiter, kann sie sich nach der Pause erneut melden. Bei Weinen beginnt die Frist bis zur kritischen Eskalation nach der Pause von vorn. **Kritische Alarme lassen sich nicht schlummern.**
 
 ## Wer Dienst hat
 

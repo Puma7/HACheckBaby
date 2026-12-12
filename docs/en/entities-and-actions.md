@@ -96,9 +96,11 @@ In automations and dashboards, check the real IDs on the device page before you 
 
 ## Buttons
 
+**On a phone**, Seen acknowledges only the incident shown. Quiet for 5 min pauses only that warning. Buttons on an older notification cannot dismiss a new incident. **In Home Assistant**, the buttons and services apply across the selected child's alerts. Review every open alert before using them.
+
 | Name | Entity ID | What it does | Where the result appears |
 |---|---|---|---|
-| Seen | `button.baby_seen` | Acknowledges all active alerts. | Their notifications disappear from the phones and from Home Assistant's notifications. |
+| Seen | `button.baby_seen` | Acknowledges this child's active warnings and critical alerts. | Other children's alerts remain active. |
 | Quiet for 5 minutes | `button.baby_quiet_for_5_minutes` | Holds warnings back for five minutes. | Warnings that are showing disappear from the phones and from Home Assistant's notifications. |
 | Quick check | `button.baby_quick_check` | Sums up in one or two sentences how the child is right now. | In Home Assistant's notifications and on the phone on duty. |
 | AI check now | `button.baby_ai_check_now` | Asks the AI about a fresh camera image, regardless of the switch "AI assessment", the budget and whether Monitoring is on. No image is sent while privacy mode is on. | In Home Assistant's notifications and on the phone on duty: the AI's verdict with confidence and reason, or the reason why no check ran. See [AI assessment](ai-assessment.md#the-result-of-ai-check-now). |

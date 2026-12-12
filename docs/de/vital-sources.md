@@ -41,12 +41,15 @@ Die Vital-Engine ist ein eigenes Programm im Ordner `engine/` des Repositorys. S
 
 Ihre Signalverarbeitung wurde nur mit künstlichen Signalen getestet. Sie hat noch nie eine echte Kamera, einen echten Raum oder ein echtes Kind gesehen, und ihre Schwellen sind an künstlichen Daten eingestellt. Die Verpackung als Home-Assistant-Add-on ist ungetestet. Wie du sie startest, was genau getestet wurde und ihre eigene Liste von Grenzen stehen in [`engine/README.md`](../../engine/README.md) (englisch).
 
-Trage im Schlafplatz unter **ID der Vital-Engine** die ID der Engine ein. CheckBaby abonniert dann zwei MQTT-Themen. Das Präfix `checkbaby/engine` ist in der Integration fest; lass `topic_prefix` der Engine also auf dem Standardwert.
+**Beim Wechsel von Engine 0.1.0** musst du Integration und Engine zusammen aktualisieren. Plane einen vorübergehenden Ausfall des Videohinweises ein und stelle die unabhängige Aufsicht sicher. Die Integration verwirft ältere Nachrichten ohne das Pflichtfeld `synthetic`. Baue das Container-Image der Engine mit Version 0.2.0 neu und starte es. Prüfe nach dem ersten Analysefenster (Standard 12 Sekunden), ob neue Messungen ankommen und Home Assistant keine Engine-Störung meldet. Beende ein eventuell laufendes Testmuster vor der Prüfung des Live-Betriebs.
+
+Trage im Schlafplatz unter **ID der Vital-Engine** dieselbe ID wie in der Engine ein. Wähle 1–64 ASCII-Buchstaben, Ziffern, Unterstriche oder Bindestriche. Lass `topic_prefix` auf `checkbaby/engine` und setze `publish_interval_s` auf 0,5 bis 5 Sekunden. CheckBaby abonniert drei MQTT-Themen.
 
 | Thema | Nutzlast |
 |---|---|
 | `checkbaby/engine/<id>/availability` | `online` oder `offline` |
 | `checkbaby/engine/<id>/state` | JSON, etwa alle zwei Sekunden, zum Beispiel `{"status": "periodic", "rate": 38.0, "confidence": 0.6, "motion": 0.4, "ts": 1800000000.0, "synthetic": false}` |
+| `checkbaby/lab/engine/<id>/availability` | `online` zeigt einen Simulationshinweis an. `offline` löscht ihn. Testwerte bleiben von der Live-Überwachung ausgeschlossen. |
 
 Nutze einen streng steigenden UTC-Aufnahmezeitstempel in Sekunden. Ersetze den Beispielzeitstempel oben. HA verwirft Werte, die älter als 15 Sekunden sind oder mehr als 0,5 Sekunden in der Zukunft liegen, künstliche Daten und ungültige Nachrichten. Konfidenz (0–1) und Bewegung (ab null) sind Zahlen. Die Rate muss für `periodic` eine Zahl von 6 bis 120 sein, sonst null. Simulationen nutzen `checkbaby/lab/engine`.
 
@@ -57,7 +60,7 @@ Nutze einen streng steigenden UTC-Aufnahmezeitstempel in Sekunden. Ersetze den B
 | `no_motion` | Brauchbar, weder periodische noch grobe Bewegung. |
 | alles andere, zum Beispiel `unusable` | Nicht brauchbar: verdeckt, Kind nicht im Bild, zu dunkel, zu viel Bildrauschen. |
 
-Eine abgemeldete Engine oder abgelaufene Messung kann das Signal nicht erneuern. Halte die Uhren der Engine und von HA synchron.
+Veröffentliche die Verfügbarkeit mit dem MQTT-Flag `retain` und die Messwerte ohne dieses Flag. Eine abgemeldete Engine oder abgelaufene Messung kann das Signal nicht erneuern. Halte die Uhren der Engine und von Home Assistant synchron. Bei `unusable` gibt der Zeitstempel den Zeitpunkt der Auswertung an.
 
 Der Plan beschreibt diesen Vertrag mit deutschen Namen; die Namen oben sind die, die Engine und Integration wirklich verwenden.
 
@@ -110,7 +113,7 @@ Die Auswahl **Vitalquellen müssen übereinstimmen** entscheidet, was bei zwei Q
 Der Schalter **Atembewegungs-Alarm** ist standardmäßig aus.
 
 - **Aus:** Gilt die Regel, wird der Alarm nur aufgezeichnet. Keine Benachrichtigung, kein lokaler Alarm, keine Änderung der Alarmstufe. Du findest ihn im Attribut `alerts` des Sensors „Alarmstufe" mit `shadow: true`, solange er besteht, und danach im Ereignisprotokoll des Diagnose-Downloads. Ist die KI-Bewertung an, wird ein KI-Blick angefordert.
-- **An:** Dieselbe Lage löst einen kritischen Alarm aus: alle Handys, Wiederholung alle 30 Sekunden, lokaler Alarm nach einer Minute.
+- **An.** Die Regel kann einen kritischen Vorfall auslösen. Zeitpunkt und Zustellung hängen von der Konfiguration und den verfügbaren Kanälen ab. Prüfe jede Ausgabe separat.
 
 Schaltest du den Alarm ein, während ein aufgezeichneter Alarm besteht, meldet er sich sofort. Schaltest du ihn aus, während er ertönt, wird die Benachrichtigung entfernt.
 
@@ -185,7 +188,7 @@ Ein niedriger Wert kann einen Verlust der Zielerfassung bedeuten. Die Option fü
 
 #### Das Bett über den Abstand erkennen
 
-„Person Information“ sieht den ganzen Raum. Der Abstand zur erkannten Person („Distance to detection object“) sagt dagegen, wo sie ist. Trag ihn im Schlafplatz unter **Abstandssensor (Radar)** ein und stell **Bett ab** und **Bett bis** ein (in Zentimetern, Standard 20 bis 120). Dann gilt:
+Raumpräsenz erfasst einen großen Bereich. Ein Abstandswert liefert nur die Entfernung. Wähle für den Prüfstand den Abstandssensor und die Grenzen in Zentimetern (Standard 20 und 120).
 
 - Liegt der Abstand 10 Sekunden lang ohne Unterbrechung im Fenster, gilt das Bett als belegt. Direkt nach dem Start zählt der erste Wert im Fenster sofort.
 - Liegt er 60 Sekunden lang ohne Unterbrechung außerhalb, oder meldet das Modul 0 (niemand in Reichweite), gilt das Bett als leer. Die lange Zeit ist Absicht: Ein fälschlich leeres Bett pausiert die Alarme, die das Kind betreffen.
@@ -213,13 +216,13 @@ Drei Vorlagen in [`blueprints/automation/checkbaby/`](../../blueprints/automatio
 
 | Vorlage | Was sie tut |
 |---|---|
-| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Alarm, wenn das Radar nach einer gemeldeten Atemrate für die eingestellte Zeit (mindestens 20 Sekunden) keine neue meldet, während „Person Information" an ist. Mit der Option **Rate unter 5 heißt keine Atmung** zählt auch eine 1,0, die so lange anhält. Wiederholt die Benachrichtigung, bis wieder eine Rate gemeldet wird, das Bett leer ist oder ein Lebenszeichen kommt, und nimmt sie dann vom Handy. |
+| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Fortlaufend frische Nullwerte oder optional Werte über 0 und unter 5 können einen Hinweis auslösen. Bleibt ein positiver oder niedriger Wert nach der Qualifikation stehen, folgt eine Datenstörung. |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Hinweis, wenn das Radar für die eingestellte Zeit keinen brauchbaren Wert liefert, und wenn die geschätzte Rate ohne Unterbrechung außerhalb eines von dir gewählten Bereichs liegt. |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Benachrichtigung oder eigene Aktionen, wenn „Person Information" für die eingestellte Zeit an oder aus ist. |
 
 Die Standardkomponente kann Nullwerte unterdrücken. Fehlende Meldungen sind mehrdeutig. Behalte Aktualitätsprüfungen bei und teste mit simulierten Eingängen, einschließlich Ausfall und verspäteter Rückkehr.
 
-Die Vorlage für „keine Atembewegung" folgt denselben Regeln wie die Integration: Stille zählt nur nach einer gemeldeten Rate über 0, nie nach „nicht verfügbar"; der Präsenzsensor muss schon 10 Sekunden vor dem Abfall an gewesen sein; jedes Lebenszeichen, das du einträgst (Kamerabewegung, Weinen, Türkontakt, ein Schalter „bin beim Kind"), sperrt den Alarm, solange es an ist und 10 Sekunden nach seiner letzten Änderung. Ein Radar, das während des Alarms ausfällt, beendet ihn nicht.
+Die eigenständige Vorlage erfordert 10 Sekunden stabile Präsenz ohne störende Aktivität vor der qualifizierenden Rate von mindestens 5/min. Fehlende Daten belegen keine fehlende Bewegung. Das [Beispiel](../examples/esphome-mr60bha2.yaml) setzt `force_update: true` für Atemrate, Herzrate und Abstand. Werte in den HA-Entwicklerwerkzeugen zweimal `{{ states.sensor.bed_radar_breathing_rate.last_reported }}` mit deiner Entitäts-ID aus. Prüfe, ob der Zeitstempel zwischen zwei gleichlautenden Messungen weiterläuft.
 
 Belasse die ersten beiden Vorlagen im Aufzeichnungsmodus. Ihre Schwellen sind experimentell. Ein ruhiges Logbuch belegt keine Empfindlichkeit.
 

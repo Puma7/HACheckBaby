@@ -94,7 +94,7 @@ flowchart LR
   - **Warning:** Sent to the parent on duty first, escalating to everyone after a configurable timeout (default 3 min).
   - **Critical:** Bypasses Do Not Disturb (iOS Critical Alerts, Android `alarm_stream` + optional `TTS` over `alarm_stream_max`), ignores cooldowns, repeats every 30 s, and drives a **local bedroom siren/light** after 60 s (or immediately when internet is down).
   - Interactive push buttons (**Seen**, **Quiet for 5 min**, **Live**), optional lock-screen snapshot toggle (`push_image`), babysitter mode, and mirror notifications in Home Assistant's own bell menu.
-- **Fail-Closed Watchdog & Dead-Man Outage Buzzer:** Every active source is monitored continuously — a missing or stalled source is reported as a monitoring problem (`unknown`), never as "asleep". Includes shutdown/interruption alerts and a periodic heartbeat for an external ESPHome outage buzzer (`docs/examples/esphome-deadman-buzzer.yaml`).
+- **Watchdog and outage buzzer.** Check the configured sources and test the optional [buzzer automation](blueprints/automation/checkbaby/outage_buzzer.yaml) separately. An optional source fault can remain informational.
 - **Optional Privacy-First AI Assessment:** Connects to any Home Assistant `ai_task` (Google Gemini, OpenRouter, or local Ollama) with a strict JSON schema, hourly budget, timeout, and fallback chain. Reaches a warning on its own, critical only after a confirming second look, provides cross-modal context on `no_breathing` alerts (`no_breathing_ai`), **never suppresses deterministic alerts**, and sends **zero images in Privacy Mode**.
 - **Experimental radar.** [ESPHome](esphome/README.md) processes MR60BHA2 UART output on the XIAO ESP32-C6. [Rust](firmware-rs/README.md) provides a comparison. The zone cannot attribute a signal to a particular person. Leave the breathing-movement alert off.
 - **Daily Helpers:** Sleep log, sleeping bag TOG suggestion, wake-window "Usually tired from" sensor, coughing counter, automated morning report with 7-night vital baselines, audio relay (VOX) to a speaker, guided function test, and privacy-safe diagnostics export.
@@ -122,7 +122,7 @@ Read this before installing. CheckBaby is under active pre-v1.0 development:
 
 | Component | Automated CI & Lab Verification | Real-Nursery / Infant Hardware Status |
 |---|---|---|
-| **Home Assistant Integration** (`custom_components/checkbaby/`) | **615 pytest tests (100% coverage)** on HA 2026.2 (Py 3.13) & HA 2026.10+ (Py 3.14); `mypy` strict & `pyright` strict (**0 errors**); **96-check real-time HA 2026.12 Lab**; `hassfest` & `hacs` checks | First real HA installation completed; real-phone DND push delivery, real Frigate MQTT topics, and real AI providers still require user verification ([Phase 0 checklist](docs/development/phase-0-checklist.md)) |
+| **Home Assistant** | Core tests, integration tests and simulated lab scenarios | Verify push delivery, real Frigate topics and configured AI providers in your environment. [Checklist](docs/development/phase-0-checklist.md) |
 | **MR60BHA2** | Synthetic UART tests and C++/Rust comparison | Unvalidated on infants. Real accuracy, attribution and alert latency remain open. |
 | **3D prints** | Nominal dimensions and individual mesh checks | Bench only. Assembly, cable retention and load capacity unverified. |
 | **Camera Vital Engine** (`engine/`) | Full `pytest` + strict `mypy` suite + real-process Lab test against synthetic test patterns | Tested on synthetic patterns only; never run against a real camera or child |

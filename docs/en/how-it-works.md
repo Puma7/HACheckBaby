@@ -63,7 +63,7 @@ With the actions `checkbaby.start_sleep` and `checkbaby.end_sleep` you can set t
 | Monitoring was interrupted | Warning | After a start: Monitoring was on and CheckBaby was not running for two minutes or longer. |
 | Test alert | Critical (or warning) | You pressed "Test alert". |
 
-Except for smoke and the test alert, alerts are only raised while **Monitoring is on and privacy mode is off**. While the state is "Attended", crying, no breathing movement, left the bed, bed empty with nobody seen and the AI alerts are paused and cleared; monitoring failure, climate, pet, internet and smoke stay active.
+Except for smoke and test alerts, monitoring must be on and privacy mode off. An attended state pauses new child-related alerts. While monitoring and live breathing-movement alerts stay enabled, a previously unanswered critical movement incident can remain active until acknowledged or fresh movement has been re-established by the original sources.
 
 Screaming does not go straight to critical. It is treated like crying with a shorter confirmation time; it becomes critical through the "unanswered for three minutes" rule.
 
@@ -78,20 +78,20 @@ Nothing is sent. The alert shows in the two sensors and in the event log of the 
 ### Warning
 
 1. **At once:** a notification to the phone that is on duty (to all phones if "On duty" is "Everyone", and always to all in babysitter mode). It carries the camera picture (unless you turned off "Attach camera picture to notifications" under **Configure → Who is told**) and three buttons: **Seen**, **Quiet for 5 min** and **Live**, which opens your dashboard. On iOS it is sent as time-sensitive.
-2. **After 60 seconds without a reaction**, for crying, "left the bed" and "bed empty, nobody seen" only: the local alarm is switched on. While the internet connectivity sensor is off, this happens at once.
+2. **Local alarm.** Crying, leaving the bed, an unattended empty bed, a pet in bed or an airway risk can activate local devices after 60 seconds without a response. In local-only mode or when internet loss is detected, they are requested immediately.
 3. **After 180 seconds without a reaction** (the number "Escalate to everyone after", 60 to 600 seconds): the notification is sent once more, now to all phones.
 
-If the same warning ends and comes back within 120 seconds, it becomes active again without a new notification. This keeps a signal that flickers from buzzing your phone every few seconds. The rule only looks at a warning that was actually on the phones: a hint that ends, an alert that was only recorded, or a warning that was held back by "Quiet for 5 min" does not hold back the first notification of the next warning.
+If a notified warning returns within 120 seconds of clearing, the first push can be deferred until the remaining cooldown expires. A continuing warning can still trigger the local alarm or escalate. A suppressed recurrence does not restart this interval.
 
 ### Critical
 
 1. **At once:** a notification to all phones, whoever is on duty. On iOS it is sent as a critical alert at full volume, on Android on the channel `alarm_stream`, so that it sounds through silent mode and Do Not Disturb. For Android phones whose Do Not Disturb still mutes `alarm_stream`, you can additionally tick them under **Configure → Who is told → Android phones: also read critical alerts aloud (TTS)** (`alarm_stream_max`). Both need permissions on the phone, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
 2. **Every 30 seconds:** the notification is repeated until someone acknowledges it or the cause ends.
-3. **Local alarm:** switched on once a notification of this alert has gone unanswered for 60 seconds (at once while the internet is down). The minute counts from the first unanswered notification, also if that one was still a warning. An alert that turns critical after its warning was ignored for a minute or more therefore switches the local alarm on together with the step to critical.
+3. **Local alarm.** The normal delay is 60 seconds from the first unanswered notification, including a preceding warning. CheckBaby can request the local alarm immediately if there is no phone route, internet loss is detected or all critical push calls fail. Check the physical output separately.
 
 Critical alerts are never held back by snooze or by the 120-second rule.
 
-The local alarm follows the state of the alerts. It is on while an unanswered alert has reached the local step, and it is switched off as soon as that alert is acknowledged, snoozed or over.
+A shared siren or light stays active while any alert for any child still requires it. CheckBaby tracks the reported device state and retries failed commands. A reported state alone cannot confirm audible or visible output.
 
 A local alarm that is already on stays on when its warning becomes critical.
 
@@ -148,21 +148,16 @@ None of this has been tried with a particular product. Whether a panel wakes its
 
 ## Acknowledge and snooze
 
-**Seen** (button on the notification, button entity, or action `checkbaby.acknowledge`) acknowledges all active warnings and critical alerts of the child at once.
+**On a phone**, Seen acknowledges only the incident shown. Quiet for 5 min pauses only that warning. Buttons on an older notification cannot dismiss a new incident. **In Home Assistant**, the buttons and services apply across the selected child's alerts. Review every open alert before using them.
 
-- The notifications are removed from all phones and from Home Assistant's notifications, and the local alarm is switched off.
-- Repeats and escalation stop.
-- Monitoring goes on. The alert stays active for as long as its cause lasts. If it gets worse, for example an acknowledged AI warning that becomes critical, it notifies again.
-- An acknowledged crying warning does not become critical.
-- A test alert and "Monitoring was interrupted" end with the acknowledgement.
+| Control | Phone notification | HA button or service |
+|---|---|---|
+| Seen | One current incident | `checkbaby.acknowledge` acknowledges all active warnings and critical alerts for the selected child. |
+| Quiet for 5 min | One current warning for five minutes | The button pauses warnings for five minutes. `checkbaby.snooze` pauses current and new warnings for 1 to 120 minutes. |
 
-**Quiet for 5 min** (button on the notification, button entity, or action `checkbaby.snooze` with 1 to 120 minutes) holds warnings back.
+Acknowledgement stops repeats for the affected alert. Monitoring continues. A test alert or interruption ends on acknowledgement. If another acknowledged alert rises in severity it can notify again. Only **Seen on the test notification** confirms the phone response during the guided function test.
 
-- Warnings that are showing are removed from the phones and from Home Assistant's notifications; new warnings are not sent.
-- A local alarm that is on because of a warning is switched off. The binary sensor "Unanswered alert" stays on, because the warning is still unanswered.
-- When the time is over, warnings that are still active and unanswered are sent again, to the phone on duty. If the warning is older than 180 seconds by then, the repeat to all phones follows within seconds. The local alarm for crying and "left the bed" comes on 60 seconds after the warning was sent again, if nobody reacts.
-- **A crying warning does not turn critical during the quiet time.** Snoozing counts as an answer: the 180 seconds of "nobody reacts" start when the quiet time ends. If the child still cries then and nobody acknowledges, the alert becomes critical 180 seconds later.
-- **Other critical alerts come through regardless.** Snooze never holds back an alert that is critical, for example smoke, a monitoring failure that has lasted five minutes, or a crying alert that was already critical. A local alarm that is on because of a critical alert stays on.
+Snooze leaves the affected warning unanswered. If it persists it can notify again when the pause ends. For crying, the timer for critical escalation starts again after the pause. **Critical alerts cannot be snoozed.**
 
 ## On duty
 

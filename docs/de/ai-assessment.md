@@ -61,7 +61,7 @@ Das Modell muss diese Felder ausfüllen:
 
 Die Antwort gilt als nicht vertrauenswürdig. Fehlt ein Pflichtfeld, wird die ganze Antwort verworfen. Ein Wert, der nicht in der Liste steht, wird durch die vorsichtige Wahl ersetzt: Ein unlesbarer Atemwegs-Wert wird zu „possible", nie zu „none".
 
-Der Plan sah eine Serie von drei oder vier Bildern vor. AI Task liefert je Kamera ein aktuelles Bild; die Bestätigung läuft deshalb über einen zweiten Blick nach 15 Sekunden.
+Eine Anfrage liefert eine Bewertung. Für einen zweiten Blick kann CheckBaby nach 15 Sekunden eine neue Anfrage starten. Die Schnittstelle des Anbieters kann nicht garantieren, dass die Kamera dafür ein anderes Bild liefert.
 
 ## Wann sie läuft
 
@@ -72,18 +72,18 @@ Automatische Bewertungen brauchen all das: eine KI-Aufgabe und die Einwilligung 
 | Zustandswechsel | Der Zustand wird „Weint" oder „Wach". |
 | Keine Atembewegung | Die Regel für die Atembewegung beginnt zu gelten, auch im Schattenmodus. |
 | Routine | Alle 10 Minuten (Zahl „Abstand der KI-Routineprüfung", 2 bis 60 Minuten), gezählt ab der letzten automatischen Bewertung. |
-| Zweiter Blick | 15 Sekunden nach einer Bewertung, die eine Atemwegs- oder Bauchlage-Warnung oder ein erstes „Kamerablick verdeckt" ergeben hat. Nur einmal; ein zweiter Blick plant nie einen dritten. |
+| Zweiter Blick | Frühestens 15 Sekunden nach einer Atemwegs- oder Bauchlage-Warnung oder dem ersten Hinweis auf eine verdeckte Kamera, sofern die Prioritätsgrenzen es zulassen. Höchstens ein zweiter Blick pro Auslöser. |
 | Von Hand | Die Taste „KI-Check jetzt", die Aktion `checkbaby.assess_now` oder `checkbaby.quick_check` mit `with_ai`. |
 
 Es läuft immer nur eine Bewertung gleichzeitig.
 
-Eine Bewertung von Hand wird ausgeführt, sobald KI-Aufgaben, Einwilligung und eine Kamera-Entität eingerichtet sind und der Privatmodus aus ist. Sie beachtet weder den Schalter „KI-Bewertung" noch das Budget oder die Frage, ob die Überwachung an ist. Solange die Überwachung aus ist, wird ihr Ergebnis angezeigt, löst aber keinen Alarm aus.
+Manuelle Anfragen umgehen das Budget und den Schalter „KI-Bewertung“. Sie erfordern eine freie KI-Aufgabe, Einwilligung, eine Kamera am aktiven Schlafplatz und ausgeschalteten Privatmodus. Bei ausgeschalteter Überwachung liefert die Prüfung ein Ergebnis, löst aber keinen Alarm aus.
 
-**Im Privatmodus wird gar keine Bewertung ausgeführt, auch keine von Hand.** Es wird kein Bild gesendet; die Taste meldet nur, dass der Privatmodus an ist, und die Aktion gibt ein leeres Ergebnis zurück.
+**Der Privatmodus blockiert auch manuelle KI-Anfragen.** Ein Schnell-Check verwendet ausschließlich die Antwort seiner eigenen Anfrage. Wenn sie ausfällt, übersprungen oder blockiert wird, enthält die aktuelle Zusammenfassung kein früheres KI-Urteil.
 
 ### Das Ergebnis von „KI-Check jetzt"
 
-Die Taste „KI-Check jetzt" zeigt immer, was dabei herausgekommen ist: in den Benachrichtigungen von Home Assistant (die Glocke in der Seitenleiste) und als Benachrichtigung auf dem Handy im Dienst. Ein neueres Ergebnis ersetzt das ältere.
+Die Taste „KI-Check jetzt“ meldet das Ergebnis in Home Assistant und auf dem Handy im Dienst. Ein neueres Ergebnis ersetzt das ältere. Antworten aus einem inzwischen ungültigen Kontext werden verworfen.
 
 - **Lief ein Check,** liest du das Urteil der KI, wie sicher sie ist, und ihre Begründung in einem Satz, zum Beispiel „Sieht gut aus (90 % sicher). Das Kind liegt auf dem Rücken, und das Gesicht ist frei." Die Urteile heißen „Sieht gut aus", „Einen Blick wert", „Bitte nachsehen" und „Mögliche Gefahr".
 - **Lief kein Check,** liest du den Grund: Es ist keine KI-Aufgabe gewählt, das Senden von Bildern ist nicht bestätigt, der Privatmodus ist an, der aktive Schlafplatz hat keine Kamera-Entität, oder es läuft schon ein Check.
@@ -93,10 +93,11 @@ Die Aktion `checkbaby.assess_now` verhält sich wie bisher: Sie gibt die Daten z
 
 ## Budget, Zeitlimit und Ausweichkette
 
-- **Budget:** höchstens die eingestellte Zahl von Aufrufen in beliebigen 60 Minuten. Ist es verbraucht, entfallen Routineprüfungen, bis Aufrufe aus der Stunde herausfallen. Sicherheitskritische Rückprüfungen (zweiter Blick und „Keine Atembewegung“) sowie Bewertungen von Hand werden immer ausgeführt und zählen zum Budget. Der Sensor „KI-Aufrufe in der letzten Stunde“ zeigt den Stand. Bei einer Routineprüfung alle 10 Minuten kannst du mit etwa 6 Aufrufen pro Stunde rechnen, dazu die ereignisgesteuerten; die Kosten hängen von deinem Anbieter ab.
+- **Normales Budget.** Die eingestellte Obergrenze gilt für automatische Routine- und Zustandsprüfungen in einem gleitenden Zeitfenster von 60 Minuten. Manuelle und priorisierte Aufrufe zählen beim Verbrauch mit.
+- **Priorität.** Für „Keine Atembewegung“ und den zweiten Blick gelten gemeinsam höchstens vier priorisierte Aufrufe in gleitenden 60 Minuten. Zwischen zwei Aufrufen aus demselben Grund müssen mindestens 120 Sekunden liegen. Das gilt auch bei freiem normalem Budget. Überschrittene Grenzen führen zum Auslassen der betreffenden Prüfung. Sie wird als `ai_skipped` protokolliert und nicht nachgeholt. Damit kann eine Bestätigung ausbleiben. Die deterministischen Alarme laufen weiter.
 - **Ausweichkette:** Die KI-Aufgaben werden in der Reihenfolge gefragt, die du gewählt hast. Die erste verwertbare Antwort gilt. So setzt du ein Cloud-Modell an die erste und ein lokales an die zweite Stelle, oder umgekehrt.
-- **Zeitlimit:** Jede KI-Aufgabe hat 20 Sekunden. Eine Zeitüberschreitung, ein Fehler oder eine unbrauchbare Antwort führt zur nächsten Aufgabe.
-- **Wenn keine antwortet:** Der Binärsensor „KI-Bewertung verfügbar“ geht aus, und sonst ändert sich nichts. Ein Check, den du mit der Taste „KI-Check jetzt“ gestartet hast, sagt das auch in seinem Ergebnis. Die deterministischen Alarme arbeiten wie zuvor. Eine KI, die nicht erreichbar ist, führt nie zu „alles in Ordnung“.
+- Jede KI-Aufgabe hat 20 Sekunden. Nach einer Zeitüberschreitung, einem Fehler oder einer unbrauchbaren Antwort prüft CheckBaby vor dem nächsten Versuch erneut Einwilligung, Privatmodus und aktiven Schlafplatz.
+- Liefert kein Anbieter eine brauchbare Antwort, geht „KI-Bewertung verfügbar“ aus. Dieser Ausfall ist keine Entwarnung.
 
 Eine Bewertung zählt als ein Aufruf im Budget, egal wie viele KI-Aufgaben dafür versucht werden mussten.
 
@@ -106,7 +107,7 @@ Die KI kann nur fünf eigene Alarme anlegen, ändern und löschen: **Risiko für
 
 Wenn ein deterministischer Alarm **„Keine Atembewegung“** automatisch eine priorisierte KI-Prüfung auslöst, sendet CheckBaby den kurzen Ergebnissatz der KI sofort als zusätzlichen Kontext an alle Eltern – ohne den kritischen Alarm zu löschen, abzuschwächen oder zu verzögern.
 
-„Sicher“ heißt unten: Konfidenz von mindestens 0,5. „Bestätigt“ heißt: Die Bewertung davor, höchstens 180 Sekunden früher, hat dasselbe gesagt.
+„Sicher“ erfordert eine brauchbare Sicht und eine Konfidenz von mindestens 0,5. CheckBaby verwirft Antworten mit fehlender, nicht numerischer, nicht endlicher oder außerhalb von 0 bis 1 liegender Konfidenz. Für einen kritischen KI-Alarm müssen zwei aufeinanderfolgende Bewertungen desselben Schlafplatzes dieselbe Gefahr melden. Beide müssen diese Qualitätskriterien erfüllen. Die zweite muss zeitlich später und höchstens 180 Sekunden nach der ersten eintreffen.
 
 | Was die KI meldet | Ergebnis |
 |---|---|
@@ -117,17 +118,19 @@ Wenn ein deterministischer Alarm **„Keine Atembewegung“** automatisch eine p
 | Lage „prone“, Profil Kleinkind | Nichts |
 | Kind im Bett, Lage „standing“, Profil Kleinkind | **Warnung**, wenn sicher, sonst Hinweis |
 | Lose Gegenstände genannt | **Warnung** im Profil Neugeborenes (wenn sicher), sonst Hinweis – mit den Gegenständen in den Einzelheiten des Alarms |
-| Blick nicht in Ordnung (oder unlesbarer `view_ok`-Wert) | Hinweis; **Warnung**, sobald bestätigt |
+| Blick verdeckt oder `view_ok` unlesbar | Hinweis. Zwei solche Bewertungen mit einem Abstand über 0 bis 180 Sekunden ergeben eine **Warnung** wegen der Kamerasicht. |
 
 Allein, mit einem einzigen Bild, erreicht die KI also höchstens eine Warnung. Kritisch braucht zwei Bewertungen in Folge, die dieselbe definierte Gefahr sehen.
 
-Ein KI-Alarm endet, wenn eine spätere Bewertung seine Ursache nicht mehr meldet, und er sinkt auf eine niedrigere Stufe, wenn eine spätere Bewertung die Ursache als weniger ernst meldet. Ein sicheres „possible" nach einem „likely" zum Beispiel stuft eine Atemwegs-Warnung zum Hinweis herab, und die Benachrichtigung wird dann von den Handys entfernt. Eine Ausnahme schützt vor einem unsicheren Blick: Eine Bewertung, die nicht sicher ist, beendet einen KI-Alarm auf Stufe Warnung oder höher nicht und stuft ihn auch nicht herab. Die KI-Alarme werden außerdem gelöscht, wenn die Überwachung ausgeschaltet, der Privatmodus eingeschaltet wird oder jemand beim Kind ist.
+Eine verdeckte, fehlende oder unsichere Sicht kann bestehende KI-Warnungen oder kritische KI-Alarme weder beenden noch herabstufen. Eine spätere brauchbare und sichere Bewertung kann das, wenn sie die Gefahr nicht mehr oder in geringerem Maß meldet. Bei ausgeschalteter Überwachung, eingeschaltetem Privatmodus oder Betreuung werden die KI-Alarme zurückgesetzt.
 
 Einmal ausgelöst, verhält sich ein KI-Alarm wie jeder andere Alarm seiner Stufe: Ein kritischer geht an alle Handys, wiederholt sich alle 30 Sekunden und schaltet nach einer Minute den lokalen Alarm ein, bis jemand auf „Gesehen" tippt (siehe [So funktioniert es](how-it-works.md#die-drei-alarmstufen)). Die nächste Routinebewertung kann bis zum eingestellten Abstand entfernt sein; quittiere also selbst, nachdem du nachgesehen hast.
 
 ## KI-Modelle vergleichen
 
-Bevor du dich auf ein Cloud- oder Lokalmodell verlässt (z. B. Gemini gegenüber einem lokalen Ollama-Vision-Modell), kannst du [`scripts/benchmark_ai.py`](../../scripts/benchmark_ai.py) gegen eigene Testfotos **einer Puppe oder eines leeren Bettes** (nie echte Kinder) im `/media`-Ordner von Home Assistant laufen lassen. Das Skript sendet genau CheckBabys Prompt und Schema an eine oder mehrere `ai_task`-Entitäten, prüft jede Antwort mit `parse_assessment` und `evaluate_assessment` und gibt eine Markdown-Tabelle mit JSON-Quote, Feldgenauigkeit, verpassten Alarmen, Fehlwarnungen und Latenz aus.
+Verwende [`scripts/benchmark_ai.py`](../../scripts/benchmark_ai.py) nur mit Testbildern **einer Puppe oder eines leeren Bettes** aus dem Medienordner von Home Assistant. Die Tabelle wertet ausschließlich den ersten Blick aus. `expected_alerts` bezieht sich auf Warnungen und kritische Alarme bei diesem ersten Blick. Für Fälle ohne bewertete Felder steht dort `N/A`.
+
+Mit `"recheck_media_content_id": "media-source://media_source/local/bench/second.jpg"` wählst du pro Fall ein weiteres Testbild aus. Im Live-Betrieb kann dadurch nach 15 Sekunden ein weiterer kostenpflichtiger Aufruf erfolgen, sofern die Regeln und das Prioritätsbudget es erlauben. Die Beobachtungstabelle zeigt beide Antworten getrennt. Das Archiv speichert Medienkennungen und Zeitpunkte. Im Offline-Betrieb fehlt ohne passende zweite Antwort eine Bestätigung. Unterschiedliche Kennungen beweisen keine unterschiedlichen Bildinhalte.
 
 ## Datenschutz und Einwilligung
 
@@ -136,6 +139,7 @@ Bevor du dich auf ein Cloud- oder Lokalmodell verlässt (z. B. Gemini gegenüber
 - **Prüfe die Bedingungen deines Anbieters.** Je nach Tarif kann ein Anbieter eingesandte Bilder zum Training seiner Modelle verwenden. Prüfe bei Gemini, ob du einen bezahlten Tarif nutzt und was er dazu sagt.
 - **CheckBaby speichert keine Bilder.** Es behält die letzte Antwort im Arbeitsspeicher (die Felder und den einen Satz) und zeigt sie in den Sensoren „KI-Bewertung" und „Lage". Der Satz erscheint in Benachrichtigungen. Das geplante Fehlersuch-Archiv für Bilder ist nicht umgesetzt.
 - **Home Assistant kann den Satz in seinem Verlauf behalten**, weil er ein Attribut des Sensors „KI-Bewertung" ist.
-- **Der Privatmodus hält jede Bewertung an**, die automatischen und die von Hand. Solange er an ist, wird kein Bild an eine KI-Aufgabe gesendet.
+- **Kontextwechsel.** Beim Wechsel des Schlafplatzes, des Privatmodus oder der Einwilligung sowie beim Entladen der Integration verlieren ausstehende Prüfungen ihre Gültigkeit. Ein bereits an den Anbieter übertragenes Bild lässt sich nicht zurückholen.
+- **Benachrichtigungen im Privatmodus.** Automatische Morgenberichte und Unterbrechungsmeldungen entfallen. Rauch- und CO-Warnungen bleiben aktiv. Auch manuell ausgelöste Tests enthalten dann keinen Kameraverweis.
 
 Siehe auch [Sicherheit und Datenschutz](safety-and-privacy.md).

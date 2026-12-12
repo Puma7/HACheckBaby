@@ -42,7 +42,7 @@ Reale Beobachtungen am Seeed Studio MR60BHA2 Kit (*Herzrate bleibt stundenlang a
    Solange `0x0F09` (`PEOPLE_EXIST`, Reichweite 4–6 m!) durch Raumreflexionen auf `1` bleibt, wird `0.0` nie publiziert und die letzte Herzrate friert ein.
 3. **`NO_BREATHING` über Standard-Firmware faktisch unerreichbar:** `1.0` wird als ungültig (`valid=False`) gefiltert; unterdrückte `0.0` veraltet erst nach 120 s → statt nach 20 s `NO_BREATHING` gibt es nur eine verspätete Sensorstörung.
 4. **Verborgene Rohdaten über UART (`115200 8N1`, GPIO16/17):**
-   - `0x0A13`: `total_phase`, `breath_phase`, `heart_phase` (3× `float32` LE; ~144° Phasenänderung pro mm Brustkorbhub bei 60 GHz) — von der Standard-Komponente komplett verworfen!
+   - `0x0A13`: `total_phase`, `breath_phase`, `heart_phase` (3× `float32` LE). Die reale Skalierung muss gemessen werden.
    - `0x0A04`: bis zu 3 getrackte 2D-Ziele (`x`, `y` in Metern, `dop_index`, `cluster_index`) — bisher wurden nur die ersten 4 Bytes (`num_targets`) gelesen!
    - `0x0A16`: `range_flag` + `distance` (je nach Firmware-Revision in Metern oder cm, teils 4-Byte-Legacy-Float).
    - `0x0A17`: alternatives 2D-Positionsframe (`x`, `y` in Metern, Fallback falls `0x0A04`/`0x0A16` fehlen).
@@ -58,7 +58,7 @@ Ohne gefährliches Patchen des proprietären Radar-Chips (ADT6101P) läuft auf d
   - `Adult (Desk Test)`: Atmung 9–36/min (0,15–0,60 Hz), Herz 48–120 bpm (0,80–2,00 Hz).
 - Begrenzung auf eine Person. 2D-Filter und Abstandsfenster identifizieren die Signalquelle nicht.
 - **Doppler- & Phasengeschwindigkeits-Grobbewegung (`gross_motion`):** Verhindert Fehlalarme beim Umdrehen/Herausheben und ermöglicht echten **Nur-Radar-Betrieb ohne Kamera**.
-- **Expliziter Vitalstatus-Vertrag (`sensor.<name>_vital_status`):** `periodic`, `gross_motion`, `no_motion`, `bed_empty`, `unusable` — alle 2 s ohne Deduplizierung publiziert, mit `NAN`-Bereinigung von Atem-/Herzrate bei leerem Bett oder Störung sowie drei Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`, `UART Checksum Errors`).
+- **Vitalstatus** (`sensor.<name>_vital_status`): `periodic`, `gross_motion`, `no_motion`, `raw_low`, `bed_empty`, `unusable`. Der Heartbeat wird separat übertragen.
 
 ---
 
@@ -99,9 +99,9 @@ Vor dem Push wurden alle Änderungen systematisch gegen **echtes ESPHome 2026.11
 
 1. **C++-Namensraum-Kollision (`checkbaby_mr60bha2`):** `mr60bha2_dsp.h` und `checkbaby_mr60bha2.h` nutzten denselben Namespace-Namen, was in ESPHomes `main.cpp` (`using namespace esphome;`) zu `error: reference to 'checkbaby_mr60bha2' is ambiguous` führte → gelöst über eigenen DSP-Namespace `checkbaby_mr60bha2_dsp`.
 2. **ESPHome 2026 `StringRef::rfind` Compile-Fehler:** `select` `on_value` übergibt in ESPHome 2026 `esphome::StringRef` (kein `.rfind()`) → ersetzt durch versionsübergreifendes `i == 0`.
-3. **ESP32-C6-Laufzeit ohne Hardware-FPU (RV32IMAC):** Der ursprüngliche naive DFT-Scan führte ~134.000 software-emulierte `sinf`/`cosf`-Aufrufe pro 2-s-Tick aus (~200 ms Blockade in `loop()`, Gefahr von Watchdog & UART-FIFO-Überlauf) → umgestellt auf lineare Gleichabstands-Resampling (`≤ 128` Punkte) + **Single-Pass-Goertzel-Algorithmus** + 2-Trig-Komplexrotation (~160 Trig-Aufrufe, > 800× schneller, < 4 ms) sowie zweikanalige Auswertung von `total_phase` **und** `breath_phase`.
+3. **Laufzeit auf dem ESP32-C6.** Rechenzeit und freien Stack unter Last auf echter Hardware messen. [Prüfplan](radar-validation.de.md).
 4. **`0x0A08` (Point Cloud) überschrieb `0x0A04` (Tracked Targets):** Laut Seeed-Doku ist `0x0A08` häufig leer und hätte sonst `target_count_` auf 0 zurückgesetzt → `0x0A08` wird ignoriert, nur `0x0A04` steuert 2D-Ziele.
-6. Begrenzung auf eine Person. 2D-Filter und Abstandsfenster identifizieren die Signalquelle nicht.
+5. Begrenzung auf eine Person. 2D-Filter und Abstandsfenster identifizieren die Signalquelle nicht.
 6. **Protokoll-Robustheit gegen echte `seeed_mr60bha2.cpp`:** `0x0F09` als 2-Byte-LE `uint16_t` ausgewertet; kurzes `0x0A16` (`range_flag == 0` mit < 8 Bytes) sauber unterstützt; `FINAL_VALIDATE_SCHEMA` für UART `115200 8N1` ergänzt.
 7. **49,7-Tage-`millis()`-Überlauf:** `uint32_t millis()` läuft nach 49,7 Tagen Dauerbetrieb über → ersetzt durch überlaufsichere 64-Bit-Uhr `MonotonicMillis`.
 8. **ESPHome-2026-Warnungen bereinigt:** `captive_portal:` ergänzt (Fallback-AP tatsächlich nutzbar), `channel_colors: GRB` (mit Hinweis für ESPHome < 2026.9), `flash_size: 4MB`, `i2c: frequency: 50kHz`, `Restart`/`Safe Mode`-Buttons, `on_boot` Priority `250`.
@@ -130,7 +130,7 @@ Eine Quellcode- und Community-Prüfung zu `Seeed-Projects/Seeed-mmWave-library`,
   - `SergeyZh/hlk-ld6002-adt6101p-internals`: dokumentiert UART1-Bootloader, Boot-Pins (`boot0`/`boot1`), Flash-Layout und JTAG/SWD-Zugang.
   - `akkauppi/mr60bha2-internals` & `pit711/mr60bha2-radar-console`: analysierten Stock-Firmware `v1.6.12` (120 Range-Rows à ~5,74 cm, 32 Doppler-Bins à 17,28 cm/s, 4 kohärente komplexe Kanäle A/B/C/D). Bereits die **unmodifizierte Stock-Firmware v1.6.10/v1.6.12** besitzt einen Datensammelmodus (`0x0A32` RX1 / `0x0A34` RX2, zwei 8×32 komplexe Range-Doppler-Kacheln). Reproduzierbare Binärpatches auf Basis des offiziellen Seeed-`.bin` (Flash via TinyFrame `0x3000` + XMODEM-CRC) legen alle 4 Kanäle frei, bergen aber ein **echtes Brick-Risiko**, bei dem das Modul nur per J-Link/SWD-Adapter auf winzigen Lötpads wiederhergestellt werden kann (`Radar_Firmware_Recovery_Method-Jlink.zip`).
 - **Daraus abgeleitete 4-Stufen-Radar-Strategie:**
-  1. **Stufe 1 (Sicherer Eltern-Standard, umgesetzt):** Passiver Stock-UART (`0x0A13`/`0x0A04`/`0x0A16`/`0x0A17`/`0x0F09`/`0xFFFF`), drehbare 2D-Bettzone (`bed_yaw_deg`) für Mittel- und Eckmontage, null Brick-Risiko.
+  1. **Stufe 1.** Passives Lesen der UART-Daten am Prüfstand.
   2. **Stufe 2 (Erweiterte Rohdaten ohne Risiko):** Stock-Datensammelmodus der unmodifizierten `v1.6.10`/`v1.6.12` (`0x0A32`/`0x0A34`, zwei 8×32 komplexe Range-Doppler-Kacheln) auf dem ESP32-C6 testen, falls der ADT6101P-interne Range-Bin-Lock für 0,5–2 mm Neugeborenen-Hub nicht ausreicht.
   3. **Stufe 3 (Optionales R&D auf separatem Zweitmodul):** Reproduzierbarer Binärpatch-Pfad á la `akkauppi/mr60bha2-internals` für alle 4 komplexen Kanäle — **niemals** geschützte Hersteller-`.bin`-Dateien im Repo committen und nur mit vorhandenem J-Link/SWD-Recovery-Adapter testen.
   4. **Stufe 4 (Langfristige offene Hardware-Alternative für v2.0):** **Acconeer A121** (z. B. LilyGO T-Radar) mit offiziellem offenem SDK und dokumentiertem I/Q-Zugriff ohne Closed-Source-Blackbox.
@@ -164,12 +164,12 @@ Begrenzung auf eine Person. 2D-Filter und Abstandsfenster identifizieren die Sig
 - Unser eigener Workspace [`firmware-rs/`](../../firmware-rs/README.de.md) bietet:
   - `mr60bha2-dsp`: `#![no_std]`, `#![deny(unsafe_code)]`, nur `libm` als externe Abhängigkeit, sauber cross-kompiliert für den XIAO ESP32-C6 (`riscv32imac-unknown-none-elf`: **12,6 KiB** `.text+.rodata`, **6.960 B** RAM vs. C++ **7.040 B**).
   - Optionale `extern "C"`-FFI-Brücke (`--features ffi` + [`checkbaby_mr60bha2_ffi.h`](../../firmware-rs/crates/mr60bha2-dsp/include/checkbaby_mr60bha2_ffi.h)), im echten C++-Linktest (`ffi_smoke.cpp`) gegen `libmr60bha2_dsp.a` verifiziert.
-  - Gemeinsame Konformitäts-Testsuite ([`esphome/tests/conformance_scenarios.txt`](../../esphome/tests/conformance_scenarios.txt)) über alle 9 Szenarien (**31 `EVAL`-Prüfpunkte**, inkl. Eckmontage-Eltern-Ausschluss) mit **0 Diff-Zeilen** zwischen C++ und Rust (in CI automatisiert).
+  - Gemeinsame [Konformitätsprüfung](../../esphome/tests/conformance_scenarios.txt) mit synthetischen Koordinaten. Echte Zieltrennung bleibt ungeprüft.
   - `mr60bha2-cli replay` zur Offline-Analyse echter binärer oder Hex-UART-Mitschnitte direkt auf dem Laptop (inkl. `--bed-yaw` und `--bed-zone`).
 - **Gemessener 24-Stunden-Benchmark (`23,16 MB` UART-Bytes + `43.200` volle Goertzel-Ticks, 3 Läufe, identische Werte `36,00/min` & `126,00 bpm`):**
   - C++ `g++ -O2`: `feed 173,1 ms`, `eval 6.896 ms` (`159,6 µs/Tick`) | `g++ -O3`: `122,8 ms` / `6.858 ms` | `clang++ -O3`: `170,2 ms` / `6.265 ms` (`145,0 µs/Tick`)
   - Rust `rustc --release` (LTO, `no_std` `libm`): `feed 163,8 ms`, `eval 7.855 ms` (`181,8 µs/Tick`)
-  - **Fazit:** Durchsatzseitig praktisch gleichauf (< 0,1 % ESP32-C6-CPU-Last); der Vorteil von Rust liegt in Speichersicherheit, 0-Diff-Gegenprüfung und Host-Tooling.
+  - Aus dem Host-Benchmark folgt keine CPU-Last für den ESP32-C6.
 
 ---
 

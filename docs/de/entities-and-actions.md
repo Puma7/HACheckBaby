@@ -98,9 +98,11 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 
 ## Tasten
 
+**Auf dem Handy** quittiert „Gesehen“ nur den angezeigten Vorfall. „5 min Ruhe“ pausiert nur diese Warnung. Tasten einer älteren Benachrichtigung können keinen neuen Vorfall quittieren. **In Home Assistant** gelten die Tasten und Aktionen für alle entsprechenden Alarme des gewählten Kindes. Prüfe vorher alle offenen Alarme.
+
 | Name | Entitäts-ID | Was sie tut | Wo das Ergebnis erscheint |
 |---|---|---|---|
-| Gesehen | `button.baby_gesehen` | Quittiert alle aktiven Alarme. | Ihre Benachrichtigungen verschwinden von den Handys und aus den Benachrichtigungen von Home Assistant. |
+| Gesehen | `button.baby_gesehen` | Quittiert die aktiven Warnungen und kritischen Alarme dieses Kindes. | Alarme anderer Kinder bleiben aktiv. |
 | 5 Minuten Ruhe | `button.baby_5_minuten_ruhe` | Hält Warnungen fünf Minuten zurück. | Angezeigte Warnungen verschwinden von den Handys und aus den Benachrichtigungen von Home Assistant. |
 | Schnell-Check | `button.baby_schnell_check` | Fasst in ein oder zwei Sätzen zusammen, wie es dem Kind gerade geht. | In den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst. |
 | KI-Check jetzt | `button.baby_ki_check_jetzt` | Fragt die KI zu einem frischen Kamerabild, unabhängig vom Schalter „KI-Bewertung", vom Budget und davon, ob die Überwachung an ist. Solange der Privatmodus an ist, wird kein Bild gesendet. | In den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst: das Urteil der KI mit Sicherheit und Begründung, oder der Grund, warum kein Check lief. Siehe [KI-Bewertung](ai-assessment.md#das-ergebnis-von-ki-check-jetzt). |

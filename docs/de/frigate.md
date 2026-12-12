@@ -71,7 +71,7 @@ Was dabei gilt:
 - Jeder Zustand, der in keiner Liste steht (hier `erwachsener`), macht das Bett **unbekannt, nicht leer**. Ein Erwachsener am Bett soll keine Alarme abschalten. Das gilt auch, wenn ein Radar-Abstand gleichzeitig „außerhalb des Betts“ meldet.
 - Trag `erwachsener` außerdem unter **Zustände für „jemand ist beim Kind“** ein: CheckBaby behandelt das dann wie eine offene Tür (Zustand „Betreut“), und wenn das Kind danach herausgenommen wird, kommt keine Warnung „Bett leer, niemand gesehen“.
 - „Bett leer“ pausiert die Alarme, die das Kind betreffen (der Zustand wird „Nicht im Bett“). Ein Modell, das ein Kind unter einer Decke für ein leeres Bett hält, ist deshalb gefährlich. Trag die Liste für „Bett leer“ erst ein, wenn das Modell ein paar Tage und Nächte lang richtig lag; bis dahin genügt es, den Sensor im Dashboard mitlaufen zu lassen.
-- Frigate meldet nur Änderungen. Bleibt das Modell hängen, sieht CheckBaby das nicht; überwacht wird nur, ob Frigate selbst erreichbar ist.
+- Frigate meldet nur Änderungen. Ein festhängender Klassifikator kann wie echte Betreuung aussehen. Nach 30 Minuten durchgehend gemeldeter Betreuung zeigt CheckBaby `caregiver_stale` und wertet Weinen wieder aus. Bei 30 Minuten durchgehender Bewegung erscheint `motion_stale`. Prüfe in beiden Fällen Kind und Sensor, auch während echter Betreuung. Bei einem Verbindungsabbruch verwirft CheckBaby gespeicherte Frigate-Meldungen zu Personen und Bewegung.
 - Das Labor und die Tests prüfen nur, wie CheckBaby die Zustände liest, nicht ein echtes Frigate-Modell.
 
 ## Ohne Frigate (Entitäten oder reiner Radar-Betrieb)
@@ -85,9 +85,9 @@ Ein Schlafplatz funktioniert auch ganz ohne Frigate – entweder mit eigenen Ton
 | Geräuschpegel-Sensor | ein Sensor mit Zahlenwert | Optional. Er wird mit dem gelernten Grundpegel plus einem Abstand in dB verglichen, sollte also ein Pegel in dB sein. |
 | Vitalstatus- oder Atemraten-Sensor (Radar) | Sensor | Ermöglicht reinen Radar-Betrieb ohne Tonquelle; fällt das Radar aus, wird `vital_sensor` zur Kernstörung und der Zustand „Unbekannt“. |
 
-CheckBaby liest diese Entitäten alle zwei Sekunden und sofort, wenn sich der Wein-, Bewegungs- oder Vitalstatus-Sensor ändert. Die Ausfallüberwachung meldet `cry_sensor`, wenn der Wein-Sensor nicht verfügbar ist, `audio_level`, wenn der Pegelsensor keinen Zahlenwert hat, und im reinen Radar-Betrieb `vital_sensor` als Kernquelle; in all diesen Fällen wird der Zustand „Unbekannt“.
+CheckBaby liest diese Entitäten alle zwei Sekunden und bei Änderungen am Wein-, Bewegungs- oder Vitalstatus-Sensor. Bei zugeordnetem Radar-Heartbeat löst dessen Änderung die Radar-Abfrage aus. Ein nicht verfügbarer Wein-Sensor führt zu `cry_sensor`. Im reinen Radar-Betrieb braucht CheckBaby eine aktuelle Radarmeldung. Bei Ausfall einer Kernquelle wechselt der Zustand zu „Unbekannt“.
 
-Ein Geräuschpegel aus einer Sensor-Entität darf gleich bleiben. Die Prüfung auf ein totes Mikrofon (`microphone`) gilt nur für den Pegel aus Frigate.
+Ein Pegelsensor darf denselben Wert wiederholt melden. CheckBaby benötigt eine endliche Zahl und eine Meldung innerhalb von 60 Sekunden. Meldet der Sensor nur Änderungen und bleibt es länger ruhig, erscheint `audio_level`. Prüfe, ob `last_reported` in Home Assistant fortschreitet. Die Prüfung auf ein stummes Mikrofon (`microphone`) gilt nur für Frigate.
 
 Ohne Frigate gibt es kein Schrei-Signal, keine Haustier-Warnung und kein „Person zählt als Betreuung".
 

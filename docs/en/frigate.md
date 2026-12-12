@@ -71,7 +71,7 @@ What applies:
 - Any state that is in neither list (here `adult`) makes the bed **unknown, not empty**. An adult at the bed must not switch alerts off. This holds even while a radar distance says "outside the bed" at the same time.
 - Enter `adult` under **States for "someone is with the child"** as well: CheckBaby then treats it like an open door (state "Attended"), and taking the child out afterwards raises no "bed empty, nobody seen" warning.
 - "Bed empty" pauses the alerts about the child (the state becomes "Not in bed"). A model that takes a child under a blanket for an empty bed is therefore dangerous. Fill in the list for "bed empty" only once the model was right for a few days and nights; until then, keep the sensor on the dashboard and watch it.
-- Frigate only publishes changes. If the model gets stuck, CheckBaby cannot see it; only whether Frigate itself is reachable is watched.
+- Frigate only publishes changes. A stuck classifier can therefore look like real care. After 30 minutes of uninterrupted caregiver presence, CheckBaby reports `caregiver_stale` and resumes evaluating crying. Continuous motion for 30 minutes raises `motion_stale`. Check the child and detector whenever these appear, even during genuine ongoing care. CheckBaby discards remembered Frigate person and motion states on disconnect.
 - The lab and the tests only check how CheckBaby reads the states, not a real Frigate model.
 
 ## Without Frigate (entities or radar-only)
@@ -85,9 +85,9 @@ A sleep place also works completely without Frigate — either using Home Assist
 | Sound level sensor | a sensor with a numeric value | Optional. It is compared with the learned noise floor plus a margin in dB, so it should be a level in dB. |
 | Vital status or breathing rate sensor (radar) | sensor | Enables radar-only monitoring without a sound source; if the radar drops out, `vital_sensor` becomes a core problem and the state becomes "Unknown". |
 
-CheckBaby reads these entities every two seconds and at once when the crying, motion or vital-status sensor changes. The watchdog reports `cry_sensor` when the crying sensor is unavailable, `audio_level` when the level sensor has no numeric value, and in radar-only mode `vital_sensor` as a core source; in all these cases the state becomes "Unknown".
+CheckBaby polls every two seconds and also reacts to changes of the crying, motion and radar status sensors. When a radar heartbeat is configured it triggers the radar read instead. An unavailable crying sensor triggers `cry_sensor`. A radar-only setup requires a fresh radar observation. Losing a core source changes the state to "Unknown".
 
-A sound level that comes from a sensor entity may stay constant. The check for a dead microphone (`microphone`) applies only to the level from Frigate.
+A level sensor may report the same value repeatedly. CheckBaby requires a finite number and a report within 60 seconds. A change-only sensor that stops reporting during quiet periods triggers `audio_level`. Check that `last_reported` advances in Home Assistant. The flat microphone check (`microphone`) applies only to Frigate.
 
 Without Frigate there is no screaming signal, no pet warning and no "person counts as caregiver".
 
