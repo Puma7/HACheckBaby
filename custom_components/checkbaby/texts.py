@@ -11,6 +11,15 @@ from typing import Any
 from .types import AlertKind, AlertLevel, ChildState
 
 _EN: dict[str, str] = {
+    "settings_title": "CheckBaby · Review settings (entry …{entry})",
+    "settings_review": (
+        "CheckBaby could not restore these settings as saved or they still need review. "
+        "Check and set each one in [CheckBaby](/config/integrations/integration/checkbaby) before use. "
+        "Verify monitoring and privacy mode first. Privacy mode pauses monitoring and blocks AI images.\n\n{fields}"
+    ),
+    "setting_rejected": (
+        "Setting unchanged. Check the value type and allowed range. The lower limit must not exceed the upper limit."
+    ),
     "title_critical": "ALARM · {child}",
     "title_warning": "CheckBaby · {child}",
     "crying_warning": "{child} is crying ({seconds} s).",
@@ -120,6 +129,16 @@ _EN: dict[str, str] = {
 }
 
 _DE: dict[str, str] = {
+    "settings_title": "CheckBaby · Einstellungen prüfen (Eintrag …{entry})",
+    "settings_review": (
+        "CheckBaby konnte diese Einstellungen nicht wie gespeichert laden oder ihre Prüfung steht noch aus. "
+        "Prüfe und setze sie vor der Nutzung einzeln in [CheckBaby](/config/integrations/integration/checkbaby). "
+        "Kontrolliere zuerst Überwachung und Privatsphäre. Der Privatsphärenmodus pausiert die Überwachung "
+        "und sperrt die Bildübertragung an die KI.\n\n{fields}"
+    ),
+    "setting_rejected": (
+        "Einstellung unverändert. Prüfe Datentyp und Wertebereich. Die Untergrenze darf die Obergrenze nicht überschreiten."
+    ),
     "title_critical": "ALARM · {child}",
     "title_warning": "CheckBaby · {child}",
     "crying_warning": "{child} weint ({seconds} s).",

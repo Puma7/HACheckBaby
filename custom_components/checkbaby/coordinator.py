@@ -5,14 +5,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
-from dataclasses import replace
+from dataclasses import fields, replace
 import hashlib
 import time
 import logging
 import math
 from typing import Any
 
-from homeassistant.components import camera
+from homeassistant.components import camera, persistent_notification
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     EVENT_HOMEASSISTANT_STOP,
@@ -89,7 +89,7 @@ from .radar import (
 )
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
-from .settings import LIMITS, Settings
+from .settings import Settings
 from .signals import VITAL_STALE_S, Flag, engine_observation
 from .texts import assessment_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
@@ -97,6 +97,7 @@ from .types import AlertKind, AlertLevel, Audience, ChildState, Stage
 from .vox import VoxAction
 
 _LOGGER = logging.getLogger(__name__)
+_SETTING_KEYS = frozenset(item.name for item in fields(Settings))
 
 _SOURCES = (
     "radar_disagreement",
@@ -132,6 +133,20 @@ _MORNING_REPORT_LATE_H = 2.0
 _SAVE_DELAY_SECONDS = 15
 # While armed, refresh last_alive on disk at most this often when nothing else changed.
 _SAVE_ALIVE_SECONDS = 45.0
+_HEARTBEAT_PRESS_TIMEOUT_S = 5.0
+
+
+def _heartbeat_failure(language: str, domain: str) -> str:
+    """Keep device responses and exception details out of the notice."""
+    if language.split("-")[0].lower() == "de":
+        return (
+            f"Der Aufruf von {domain}.press für den Ausfallsummer ist fehlgeschlagen oder hat zu lange gedauert. "
+            "Prüfe die Verbindung und direkt am Gerät, ob der Summer scharfgeschaltet ist."
+        )
+    return (
+        f"The outage buzzer heartbeat via {domain}.press failed or timed out. "
+        "Check the connection and verify at the device that the buzzer is armed."
+    )
 
 
 class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
@@ -171,6 +186,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._low_rate_since: float | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self._settings_review: set[str] = set()
         self._source_unsubs: list[CALLBACK_TYPE] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._mqtt_expected = False
@@ -182,6 +198,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._last_frame: bytes | None = None
         self.ai_error = ""
         self._last_heartbeat = 0.0
+        self._heartbeat_notices: set[str] = set()
         self._last_refresh = 0.0
         self._stopping = False
 
@@ -214,9 +231,17 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     async def async_start(self) -> None:
         """Load stored state, subscribe to the sources and start the clock."""
         now = self._now()
-        stored = await self._store.async_load()
-        if stored:
-            self.settings = Settings.from_dict(stored.get("settings"))
+        raw: object = await self._store.async_load()
+        stored: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        if raw is not None:
+            self.settings, self._settings_review = Settings.restore_checked(
+                stored.get("settings"), full_snapshot="last_observation" in stored
+            )
+            previous = stored.get("settings_review")
+            if isinstance(previous, list):
+                self._settings_review.update(name for name in _SETTING_KEYS if name in previous)
+            if self._settings_review:
+                self._notify_settings_review()
             self.monitor = Monitor(self.settings, now)
             self.monitor.restore(stored)
             self.notifier.restore_outputs(stored)
@@ -244,6 +269,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._stopping = True
         self._context += 1
         self.notifier.heartbeat_targets(self.settings.armed, False)
+        for notice in self._heartbeat_notices:
+            persistent_notification.async_dismiss(self.hass, notice)
         for unsub in (*self._unsubs, *self._source_unsubs):
             unsub()
         self._unsubs.clear()
@@ -257,7 +284,23 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         return {
             **self.monitor.to_dict(), "last_alive": now, "local_alarm_on": self.notifier.local_on,
             "pending_outputs": self.notifier.pending_outputs(),
+            "settings_review": sorted(self._settings_review),
         }
+
+    def _notify_settings_review(self) -> None:
+        """Only show known setting names. Keep the reminder separate for each entry."""
+        entry_id = self.config_entry.entry_id
+        tag = f"{DOMAIN}_settings_{entry_id}"
+        if not self._settings_review:
+            persistent_notification.async_dismiss(self.hass, tag)
+            return
+        names = ", ".join(f"`{key}`" for key in sorted(self._settings_review))
+        persistent_notification.async_create(
+            self.hass,
+            text(self.language, "settings_review", fields=names),
+            title=text(self.language, "settings_title", entry=entry_id[-6:]),
+            notification_id=tag,
+        )
 
     def _schedule_save(self) -> None:
         """Save soon. A pending save is left alone: rescheduling it on every tick would postpone it forever."""
@@ -1073,14 +1116,51 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             targets = [name for name in buttons if name.startswith(domain + ".")]
             if targets:
                 self.config_entry.async_create_background_task(
-                    self.hass, self._async_call(domain, "press", {"entity_id": targets}), f"{DOMAIN} heartbeat"
+                    self.hass, self._async_heartbeat(domain, targets), f"{DOMAIN} heartbeat {domain}"
                 )
 
-    async def _async_call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+    async def _async_heartbeat(self, domain: str, targets: list[str]) -> None:
+        """A failed press must not veto the next heartbeat through the watchdog."""
+        loop = asyncio.get_running_loop()
+        until = loop.time() + _HEARTBEAT_PRESS_TIMEOUT_S
+        # A service can delay cancellation during cleanup. Report the timeout
+        # on schedule and ignore late results, even after a successful retry.
+        alarm = loop.call_at(until, self._heartbeat_result, domain, False)
+        try:
+            async with asyncio.timeout_at(until) as deadline:
+                accepted = await self._async_call(domain, "press", {"entity_id": targets})
+                if not deadline.expired():
+                    self._heartbeat_result(domain, accepted)
+        except TimeoutError:
+            self._heartbeat_result(domain, False)
+        finally:
+            alarm.cancel()
+
+    @callback
+    def _heartbeat_result(self, domain: str, accepted: bool) -> None:
+        """Track the press service separately for each child and domain."""
+        if self._stopping:
+            return
+        # Service acceptance cannot establish that the device is armed.
+        notice = f"{DOMAIN}_{self.config_entry.entry_id}_heartbeat_{domain}"
+        if accepted:
+            if notice in self._heartbeat_notices:
+                self._heartbeat_notices.remove(notice)
+                persistent_notification.async_dismiss(self.hass, notice)
+        elif notice not in self._heartbeat_notices:
+            self._heartbeat_notices.add(notice)
+            persistent_notification.async_create(
+                self.hass, _heartbeat_failure(self.language, domain),
+                title=f"CheckBaby · {self.child_name}", notification_id=notice,
+            )
+
+    async def _async_call(self, domain: str, service: str, data: dict[str, Any]) -> bool:
         try:
             await self.hass.services.async_call(domain, service, data, blocking=True)
         except Exception:  # noqa: BLE001 - a failing helper device must not stop monitoring
-            _LOGGER.exception("Calling %s.%s failed", domain, service)
+            _LOGGER.warning("Calling %s.%s failed", domain, service)
+            return False
+        return True
 
     async def _async_vox(self, action: VoxAction) -> None:
         player = self._options(CONF_VOX_PLAYER)
@@ -1274,13 +1354,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def async_set_setting(self, name: str, value: Any) -> None:
         """Change one setting and apply it at once."""
-        if isinstance(value, float) and not math.isfinite(value):
-            raise HomeAssistantError("A finite value is required")
-        if name in LIMITS:
-            try:
-                replace(self.settings, **{name: value}).validate()
-            except ValueError as err:
-                raise HomeAssistantError(str(err)) from err
+        try:
+            replace(self.settings, **{name: value}).validate()
+        except (TypeError, ValueError) as err:
+            raise HomeAssistantError(text(self.language, "setting_rejected")) from err
         if name == "active_place" and (value not in self.places or self.monitor.alerts.needs_attention()):
             raise HomeAssistantError("Choose an existing place and acknowledge outstanding alerts first")
         if name in ("active_place", "privacy", "armed", "ai_enabled"):
@@ -1288,6 +1365,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._last_frame = None
             self.monitor.invalidate_assessment()
         setattr(self.settings, name, value)
+        if name in self._settings_review or "snooze_until" in self._settings_review:
+            # A discarded transient snooze has no editable entity of its own.
+            self._settings_review.difference_update((name, "snooze_until"))
+            self._notify_settings_review()
         if name == "active_place":
             self.heart_rate = None
             self.monitor.change_place(self._now())
