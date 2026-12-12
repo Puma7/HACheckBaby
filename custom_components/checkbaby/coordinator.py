@@ -513,15 +513,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 status, rate, last_frame = frame
                 observed = now - max(0.0, wall_time - last_frame)
             usable = status != "unusable"
+            previous_occupancy = usable and self._in_bed_since is not None and observed < self._in_bed_since
             signals.set_vital(
                 VITAL_VIDEO,
-                valid=usable,
+                valid=usable and not previous_occupancy,
                 breathing=status == "periodic",
                 moving=status == "gross_motion",
                 rate=rate,
                 now=observed,
             )
-            watchdog.set_healthy(SOURCE_ENGINE, usable, observed)
+            watchdog.set_healthy(SOURCE_ENGINE, usable, observed, pending=previous_occupancy)
             self._sync_vital_motion(place, now)
 
         def engine_availability(payload: str, now: float) -> None:
@@ -750,16 +751,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         someone_in_bed = False
         if external:
             in_bed, someone_in_bed = self._bed_presence(place, now)
-        # Anchor a new occupancy to the input reports, not the later poll or the
-        # end of distance debouncing. Older rates cannot qualify the new session.
-        if not someone_in_bed:
-            self._in_bed_since = None
-        elif self._in_bed_since is None:
-            reports = (
-                self._sample_time(entity_id, now, _DISTANCE_MAX_AGE)
-                for entity_id in (place.presence_entity, place.distance_entity) if entity_id
-            )
-            self._in_bed_since = max(now if stamp is None else stamp for stamp in reports)
+            # Anchor a new occupancy to the input reports, not the later poll or the
+            # end of distance debouncing. Older rates cannot qualify the new session.
+            if not someone_in_bed:
+                self._in_bed_since = None
+            elif self._in_bed_since is None:
+                reports = (
+                    self._sample_time(entity_id, now, _DISTANCE_MAX_AGE)
+                    for entity_id in (place.presence_entity, place.distance_entity) if entity_id
+                )
+                self._in_bed_since = max(now if stamp is None else stamp for stamp in reports)
         if place.door_entity:
             door = self._is_on(place.door_entity)
             # Clear door_open if the sensor drops out, so child alerts cannot stay paused forever.
@@ -814,6 +815,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # The reading stays unknown all the same; only the problem is not raised.
             usable = rate is not None or signals.presence is False
             self._health(SOURCE_VITAL_SENSOR, usable or dip, now, pending=dip and not usable)
+        if place.engine_id:
+            self._check_video_occupancy()
         self._sync_vital_motion(place, now)
         # A radar keeps showing its last heart rate once the person is out of range.
         self.heart_rate = (
@@ -833,6 +836,13 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if status == "raw_low":
             valid = self.settings.radar_low_rate and confirmed
         radar_bed = True if valid else (False if status == "bed_empty" else None)
+        if not external:
+            # A radar-only bed has no separate presence report. Its first
+            # occupied frame starts the interval for independent rate sensors.
+            if not radar_bed:
+                self._in_bed_since = None
+            elif self._in_bed_since is None:
+                self._in_bed_since = stamp
         conflict = external and radar_bed is not None and (bed is not radar_bed or radar_bed != confirmed)
         if conflict:
             if self._disagreement_since is None:
@@ -856,6 +866,24 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self._health(SOURCE_VITAL_SENSOR, valid or status == "bed_empty" or conflict, now, pending=conflict)
         return breathing
+
+    def _check_video_occupancy(self) -> None:
+        """MQTT frames can arrive before the first poll of a new occupancy."""
+        signals = self.monitor.signals
+        reading = signals.vitals.get(VITAL_VIDEO)
+        if reading is None or reading.updated is None:
+            return
+        since = self._in_bed_since
+        if signals.presence is False:
+            signals.vitals.pop(VITAL_VIDEO)
+        elif since is not None and reading.updated < since:
+            if reading.valid:
+                # The engine is connected, but has yet to observe this occupancy.
+                self.monitor.watchdog.set_healthy(SOURCE_ENGINE, True, reading.updated, pending=True)
+            signals.vitals.pop(VITAL_VIDEO)
+        elif since is not None and reading.last_breathing is not None and reading.last_breathing < since:
+            # A current no_motion frame may already have followed an old periodic one.
+            reading.last_breathing = None
 
     def _sync_vital_motion(self, place: SleepPlace, now: float) -> None:
         """Drive the child-state motion flag from fresh vital readings when no dedicated motion source exists."""
@@ -1132,7 +1160,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 if not deadline.expired():
                     self._heartbeat_result(domain, accepted)
         except TimeoutError:
-            self._heartbeat_result(domain, False)
+            # The deadline callback already reported this attempt. Cancellation
+            # cleanup may finish after a subsequent press has succeeded.
+            pass
         finally:
             alarm.cancel()
 

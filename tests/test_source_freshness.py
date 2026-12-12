@@ -14,7 +14,7 @@ from custom_components.checkbaby.const import (
     CONF_LEVEL_ENTITY, CONF_MOTION_ENTITY,
     CONF_PERSON_IS_CAREGIVER, CONF_PRESENCE_ENTITY, CONF_VITAL_HEARTBEAT_ENTITY, CONF_VITAL_STATUS_ENTITY,
 )
-from custom_components.checkbaby.types import AlertKind, ChildState
+from custom_components.checkbaby.types import AlertKind, AlertLevel, ChildState
 
 from .conftest import CAMERA, advance, make_entry, setup, turn_on
 from .test_monitoring import BASE, Pushes, _engine_frame, _radar_reports, _sound, _start
@@ -166,6 +166,41 @@ async def test_new_occupancy_requires_current_status_and_independent_rates(
     assert co.data.breathing_rate == 40 and co.heart_rate == 115
 
 
+@pytest.mark.parametrize("counter", [True, False])
+async def test_radar_only_reoccupancy_needs_new_independent_rates(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes, counter: bool
+) -> None:
+    place = {
+        CONF_VITAL_STATUS_ENTITY: "sensor.status", CONF_BREATH_RATE_ENTITY: "sensor.rate",
+        CONF_HEART_RATE_ENTITY: "sensor.pulse",
+    }
+    if counter:
+        place[CONF_VITAL_HEARTBEAT_ENTITY] = "sensor.frame"
+    entry = make_entry(place=place)
+    hass.states.async_set("sensor.status", "periodic")
+    hass.states.async_set("sensor.frame", "1")
+    hass.states.async_set("sensor.rate", "40")
+    hass.states.async_set("sensor.pulse", "115")
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    await advance(hass, freezer, 2)
+    assert co.data.breathing_rate == 40 and co.heart_rate == 115
+    for frame, status in enumerate(("bed_empty", "unusable", "periodic"), start=2):
+        hass.states.async_set("sensor.status", status)
+        hass.states.async_set("sensor.frame", str(frame))
+        await advance(hass, freezer, 2)
+    assert co.data.breathing and co.data.breathing_rate is None and co.heart_rate is None
+    hass.states.async_set("sensor.rate", "40", force_update=True)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing_rate == 40 and co.heart_rate is None
+    hass.states.async_set("sensor.pulse", "115", force_update=True)
+    await advance(hass, freezer, 2)
+    hass.states.async_set("sensor.frame", "5")
+    hass.states.async_set("sensor.status", "periodic", force_update=True)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing_rate == 40 and co.heart_rate == 115
+
+
 @pytest.mark.parametrize("enabled", [True, False])
 async def test_raw_low_requires_opt_in_and_confirmed_presence(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes, enabled: bool
@@ -184,6 +219,68 @@ async def test_raw_low_requires_opt_in_and_confirmed_presence(
     hass.states.async_set("binary_sensor.bed", "off")
     await advance(hass, freezer, 2)
     assert co.data.breathing is None
+
+
+async def test_delayed_video_frame_cannot_resolve_an_incident_on_reoccupancy(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(place={CONF_ENGINE_ID: "crib", CONF_PRESENCE_ENTITY: "binary_sensor.bed"})
+    hass.states.async_set("binary_sensor.bed", "on")
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    await turn_on(hass, entry, "monitoring")
+    await turn_on(hass, entry, "breathing_alert")
+    live = "checkbaby/engine/crib/"
+    async_fire_mqtt_message(hass, live + "availability", "online")
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
+    await advance(hass, freezer, 2)
+    assert co.data.breathing
+    co.monitor.alerts.raise_alert(AlertKind.NO_BREATHING, AlertLevel.CRITICAL, {"sources": ["video"]}, co._now())
+    hass.states.async_set("binary_sensor.bed", "off")
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None
+    old = _engine_frame("periodic", 36)
+    await advance(hass, freezer, 2)
+    hass.states.async_set("binary_sensor.bed", "on")
+    await advance(hass, freezer, 2)
+    async_fire_mqtt_message(hass, live + "state", old)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None and AlertKind.NO_BREATHING in co.monitor.alerts.active
+    assert not co.monitor.watchdog.ready(co._now())
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("periodic", 36))
+    await advance(hass, freezer, 2)
+    assert co.data.breathing and AlertKind.NO_BREATHING not in co.monitor.alerts.active
+
+
+@pytest.mark.parametrize("arrival", ["old", "old_then_quiet", "current"])
+async def test_video_frames_received_before_the_first_occupancy_poll(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes, arrival: str
+) -> None:
+    entry = make_entry(place={CONF_ENGINE_ID: "crib", CONF_PRESENCE_ENTITY: "binary_sensor.bed"})
+    hass.states.async_set("binary_sensor.bed", "off")
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    live = "checkbaby/engine/crib/"
+    async_fire_mqtt_message(hass, live + "availability", "online")
+    old = _engine_frame("periodic", 36)
+    await advance(hass, freezer, 2)
+    with patch.object(co, "async_refresh_now"):
+        hass.states.async_set("binary_sensor.bed", "on")
+        frame = _engine_frame("periodic", 36) if arrival == "current" else old
+        async_fire_mqtt_message(hass, live + "state", frame)
+        await advance(hass, freezer, 2)
+        if arrival == "old_then_quiet":
+            async_fire_mqtt_message(hass, live + "state", _engine_frame("no_motion"))
+            await advance(hass, freezer, 2)
+    co.async_refresh_now()
+    if arrival == "current":
+        assert co.data.breathing and co.data.breathing_rate == 36
+    elif arrival == "old_then_quiet":
+        assert co.data.breathing is False
+        assert co.monitor.signals.vitals["video"].last_breathing is None
+    else:
+        assert co.data.breathing is None
+        assert not co.monitor.watchdog.ready(co._now())
 
 
 async def test_retained_and_synthetic_frames_never_arm_the_engine(

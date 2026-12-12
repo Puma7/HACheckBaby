@@ -3,6 +3,7 @@
 import asyncio
 
 from homeassistant.core import HomeAssistant, ServiceCall
+import pytest
 
 from custom_components.checkbaby import coordinator
 from custom_components.checkbaby.const import (
@@ -89,7 +90,8 @@ async def test_hung_press_times_out_without_blocking_the_other_domain(hass, push
     assert "heartbeat_button" not in notices(hass)
 
 
-async def test_delayed_cancellation_cannot_override_recovery(hass, pushes, monkeypatch):
+@pytest.mark.parametrize("propagate", [False, True])
+async def test_delayed_cancellation_cannot_override_recovery(hass, pushes, monkeypatch, propagate):
     entry = await _entry(hass)
     co = entry.runtime_data.coordinator
     monkeypatch.setattr(coordinator, "_HEARTBEAT_PRESS_TIMEOUT_S", 0.1)
@@ -103,6 +105,8 @@ async def test_delayed_cancellation_cannot_override_recovery(hass, pushes, monke
             except asyncio.CancelledError:
                 cancelled.set()
                 await release.wait()
+                if propagate:
+                    raise
                 raise RuntimeError
 
     hass.services.async_register("button", "press", delayed)
