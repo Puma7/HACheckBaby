@@ -836,12 +836,22 @@ void test_phase_rejection_and_recovery() {
         feed_frame(proc, phase_frame(0.6f * std::sin(kTwoPi * 1.3f * static_cast<float>(t)), 0, 0), stamp);
       }
       const auto o = proc.evaluate(12);
+      CHECK(o.in_bed_valid && o.in_bed && o.phase_dsp_active);
       if (hz >= 10 && burst == 0) {
         CHECK(o.status == VitalStatus::PERIODIC && std::fabs(o.breath_rate - 78) < 1);
       } else {
         CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.breath_rate));
       }
       CHECK(std::isnan(o.heart_rate));
+      // The exact same tone must recover after a clean acquisition window.
+      for (int i = 121; i <= 240; ++i) {
+        const double t = i / 10.0;
+        if (i % 10 == 0) feed_frame(proc, distance_frame(1,70), t);
+        feed_frame(proc, phase_frame(0.6f * std::sin(kTwoPi * 1.3f * static_cast<float>(t)), 0, 0), t);
+      }
+      const auto clean = proc.evaluate(24);
+      CHECK(clean.status == VitalStatus::PERIODIC && std::fabs(clean.breath_rate - 78) < 1);
+      CHECK(std::isnan(clean.heart_rate));
     }
   }
   for (int rate : {85, 90, 92, 94, 96, 144}) {
@@ -855,23 +865,41 @@ void test_phase_rejection_and_recovery() {
       if (i == 120) CHECK(proc.evaluate(t).status == VitalStatus::PERIODIC);
     }
     const auto o = proc.evaluate(30);
+    CHECK(o.in_bed_valid && o.in_bed && o.phase_dsp_active);
     CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.heart_rate));
   }
-  for (bool colored : {false,true}) {
-    uint32_t seed = 17;
+}
+
+void test_noise_with_fresh_position_and_tone_control() {
+  const auto present = distance_frame(1, 70);
+  const auto run = [&](uint32_t &seed, bool colored, bool with_tone) {
+    Mr60bha2Processor proc;
+    float last = 0;
+    for (int i = 0; i <= 120; ++i) {
+      const double t = i / 10.0;
+      // A single range at each end of 12 s would expire at 10 s and
+      // erase all phase evidence before the spectral test could run.
+      if (i % 10 == 0) feed_frame(proc, present, t);
+      seed = 1664525u * seed + 1013904223u;
+      const float noise = static_cast<float>(0.4 * (seed / 2147483648.0 - 1));
+      last = colored ? 0.65f * last + 0.35f * noise : noise;
+      const float x = with_tone ? 0.6f * std::sin(kTwoPi * 0.7f * static_cast<float>(t)) + 0.15f * last : last;
+      feed_frame(proc, phase_frame(x,0,0), t);
+    }
+    const auto out = proc.evaluate(12);
+    CHECK(proc.phase_sample_count() == 121 && out.phase_frames_ok == 121);
+    CHECK(out.in_bed_valid && out.in_bed && out.phase_dsp_active && out.phase_rate_hz == 10);
+    return out;
+  };
+  for (bool colored : {false, true}) {
+    uint32_t control_seed = 17;
+    const auto tone = run(control_seed, colored, true);
+    CHECK(tone.status == VitalStatus::PERIODIC && std::fabs(tone.breath_rate - 42) < 1);
+    uint32_t seed = 17;  // Preserve the complete sequence of 1,000 trials per noise type.
     for (int trial = 0; trial < 1000; ++trial) {
-      Mr60bha2Processor proc;
-      float last = 0;
-      feed_frame(proc, distance_frame(1, 70), 0);
-      for (int i=0; i<=120; ++i) {
-        seed = 1664525u * seed + 1013904223u;
-        const float noise = static_cast<float>(0.4 * (seed / 2147483648.0 - 1));
-        last = colored ? 0.65f * last + 0.35f * noise : noise;
-        feed_frame(proc,phase_frame(last,0,0),i/10.0);
-      }
-      feed_frame(proc, distance_frame(1, 70), 12);
-      const auto o = proc.evaluate(12);
-      CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.heart_rate));
+      const auto out = run(seed, colored, false);
+      CHECK(out.status == VitalStatus::UNUSABLE && std::strcmp(out.quality, "low_confidence") == 0);
+      CHECK(std::isnan(out.breath_rate) && std::isnan(out.heart_rate));
     }
   }
 }
@@ -942,9 +970,9 @@ void test_recent_amplitude_fit() {
     for (int i = 0; i <= 120; ++i) {
       const double t = i/10.0;
       const float b = static_cast<float>(1.2 + 0.09 * std::sin(kTwoPi * hz * t + 0.7));
+      if (i % 10 == 0) feed_frame(proc, distance_frame(1,70), t);
       feed_frame(proc, phase_frame(0, b, 0), t);
     }
-    feed_frame(proc, distance_frame(1,70), 12);
     const auto out = proc.evaluate(12);
     CHECK(out.status == VitalStatus::PERIODIC && out.from_breath_channel);
     CHECK(std::fabs(out.breath_fine_hz - hz) < 0.01);
@@ -956,9 +984,9 @@ void test_diagnostic_snapshot_validity() {
   for (int i = 0; i <= 120; ++i) {
     const double t = i/10.0;
     const float b = static_cast<float>(0.6 * std::sin(kTwoPi * 0.5 * t));
+    if (i % 10 == 0) feed_frame(ready, distance_frame(1,70), t);
     feed_frame(ready, phase_frame(b,0,0), t);
   }
-  feed_frame(ready, distance_frame(1,70), 12);
   const auto out = ready.evaluate(12);
   const double end = out.phase_end_s;
   CHECK(ready.phase_current(end,12));
@@ -1172,6 +1200,7 @@ void test_position_integrity_and_config_epochs() {
 
 int main() {
   test_phase_rejection_and_recovery();
+  test_noise_with_fresh_position_and_tone_control();
   test_weak_signal_is_not_quiet();
   test_recent_amplitude_fit();
   test_diagnostic_snapshot_validity();
