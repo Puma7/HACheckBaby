@@ -6,7 +6,7 @@
 
 ## Reproduktion
 
-Im Hauptverzeichnis mit Python ab 3.10, NumPy 2 und einem C++17-Compiler. Der [Endwertvergleich](../endpoint/README.de.md) verwendet `CXX` oder standardmäßig g++ unter Linux und Clang mit LLD in einer Windows-Entwicklerkonsole. Der Referenzlauf verwendete Python 3.12.6, NumPy 2.2.0 und Clang 21.1.6.
+Im Hauptverzeichnis mit Python ab 3.10, NumPy 2 und einem C++17-Compiler. Der [Endwertvergleich](../endpoint/replay.cpp) verwendet `CXX` oder standardmäßig g++ unter Linux und Clang mit LLD in einer Windows-Entwicklerkonsole. Der Referenzlauf verwendete Python 3.12.6, NumPy 2.2.0 und Clang 21.1.6.
 
 ~~~sh
 python research/campaign/local_cycles/run.py --quick
@@ -36,3 +36,24 @@ Treffer beziehen alle 640 Zielfenster einschließlich ausgelassener Ausgaben ein
 | phase | 506 | 378 | 59,06 % | 140 / 60 | 1,916 | 7,285 |
 
 Bei Richtungswechseln stieg die Trefferzahl von 25 bei E auf 63 bei zeros je 64 Fälle, bei Impulsen sank sie von 63 auf 48. Bei kreuzenden Tönen trafen diese vier Verfahren höchstens 15/64 Fälle. Alle unterdrückten Ausgaben bei Lücken. Unter 192 Kontrollfenstern lieferten die lokalen Verfahren bei Rauschen und bei allen 64 klaren Pausen keinen Wert. E gab bei den Pausen 64 Werte aus. Die lokale Amplitudenprüfung trägt zum Unterschied bei. Alle Verfahren lieferten Werte bei 64/64 fremden, zum Zielsignal identischen Oszillatoren. Diese gepaarten synthetischen Fenster belegen weder Quellenzuordnung noch Gerätelaufzeiten.
+
+## Wie wichtig ist der angenommene Nullpunkt?
+
+[Getrennter Versuch](offset.py) · [Ergebnisse mit Versatz](offset.csv)
+
+~~~sh
+python research/campaign/local_cycles/offset.py --quick
+python research/campaign/local_cycles/offset.py --out offsets.csv
+~~~
+
+Neue Startwerte 8000–8031 (Kurztest 8100–8101) wiederholen alle 13 Szenarien unverändert, mit +0,35 rad Versatz oder einer bei null beginnenden Drift von +0,035 rad/s. Die Änderung erfolgt vor der nativen Signalverarbeitung und kann die Freigabe beeinflussen. Der Versuch übernimmt das freigegebene Zeitfenster einschließlich einer Verkürzung nach einem Impuls. Vor der gleichen Nulldurchgangsberechnung wird wahlweise nichts abgezogen, der Mittelwert der letzten 5 s, eine Ausgleichsgerade über 5 s oder die Mitte zwischen Minimum und Maximum der letzten 3 s. E dient als native Referenz. Jede Zelle enthält Treffer / Ausgaben auf **640 Zielfenstern**.
+
+| Methode | Unverändert | Konstanter Versatz | Lineare Drift |
+|---|---:|---:|---:|
+| E | 292 / 468 | 292 / 468 | 283 / 454 |
+| Rohe Nulldurchgänge | 385 / 523 | 0 / 0 | 0 / 0 |
+| Mittelwert | 384 / 520 | 384 / 520 | 329 / 468 |
+| Gerade | 378 / 518 | 378 / 518 | 367 / 504 |
+| Mitte der Spannweite | 355 / 497 | 355 / 497 | 310 / 464 |
+
+Der Nullpunkt war entscheidend. Gegenüber dem Mittelwert gewann die Gerade bei Drift 38 Treffer, bei konstantem Versatz verlor sie sechs. Eine kurze Anpassung kann Teile der Schwingung aufnehmen. Alle neu zentrierten Varianten gaben je Bedingung auf allen 64 Kontrollen mit fremder Quelle einen Wert aus. Das Schweigen der Rohmethode bei Versatz zeigt einen Verlust an Verfügbarkeit. Die künstlichen Verschiebungen sind Belastungstests ohne Kalibrierung an einem echten Sensor.

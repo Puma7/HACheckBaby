@@ -6,7 +6,7 @@
 
 ## Reproduce
 
-From the repository root with Python 3.10+, NumPy 2 and a C++17 compiler. The [endpoint replay](../endpoint/README.md) uses `CXX` or defaults to g++ on Linux and Clang with LLD in a Windows developer shell. The reference used Python 3.12.6, NumPy 2.2.0 and Clang 21.1.6.
+From the repository root with Python 3.10+, NumPy 2 and a C++17 compiler. The [endpoint replay](../endpoint/replay.cpp) uses `CXX` or defaults to g++ on Linux and Clang with LLD in a Windows developer shell. The reference used Python 3.12.6, NumPy 2.2.0 and Clang 21.1.6.
 
 ~~~sh
 python research/campaign/local_cycles/run.py --quick
@@ -36,3 +36,24 @@ Hits count all 640 target windows including abstentions. Gains and losses compar
 | phase | 506 | 378 | 59.06% | 140 / 60 | 1.916 | 7.285 |
 
 Zeros improved reversals from E's 25 to 63 hits per 64, but fell from 63 to 48 under impulses. Crossing tones yielded at most 15/64 hits among these four. All methods withheld on gaps. On 192 control windows the local methods withheld on noise and on all 64 clean pauses. E still produced 64 pause estimates. The local methods share an extra amplitude gate, so this comparison cannot credit the timing method alone. All reported on 64/64 unrelated oscillators identical to the target. No source identification or device timing follows from these paired, synthetic windows.
+
+## Does the assumed zero level matter?
+
+[Independent replay](offset.py) · [Offset results](offset.csv)
+
+~~~sh
+python research/campaign/local_cycles/offset.py --quick
+python research/campaign/local_cycles/offset.py --out offsets.csv
+~~~
+
+Fresh seeds 8000–8031 (smoke 8100–8101) repeat all 13 scenes. Each receives either no adjustment, a +0.35 rad offset or a +0.035 rad/s drift starting at zero. The change precedes native processing and can affect acceptance. The replay uses the accepted suffix, including a shortened one after an impulse. Before the same crossing calculation, subtract either nothing, the latest 5 s mean, a least-squares line over 5 s or the midpoint of the latest 3 s minimum and maximum. E is the native reference. Each cell gives hits / reports on **640 target windows**.
+
+| Method | Unchanged | Constant offset | Linear drift |
+|---|---:|---:|---:|
+| E | 292 / 468 | 292 / 468 | 283 / 454 |
+| Raw crossings | 385 / 523 | 0 / 0 | 0 / 0 |
+| Mean | 384 / 520 | 384 / 520 | 329 / 468 |
+| Line | 378 / 518 | 378 / 518 | 367 / 504 |
+| Midrange | 355 / 497 | 355 / 497 | 310 / 464 |
+
+The zero reference was decisive. Removing a line gained 38 hits over removing the mean under drift but lost six with a constant offset. A short fit can absorb part of an oscillation. Every recentered variant still emitted on all 64 unrelated-source controls per condition. A silent raw method under bias shows loss of coverage. The imposed offsets are stress tests and have no calibration against a real sensor.
