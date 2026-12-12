@@ -66,9 +66,11 @@ def grid(quick: bool) -> list[Trace]:
 def replay(traces: list[Trace]) -> list[str]:
     with tempfile.TemporaryDirectory() as temp:
         exe = Path(temp) / ("replay.exe" if os.name == "nt" else "replay")
+        compiler = os.environ.get("CXX", "clang++" if os.name == "nt" else "g++")
+        linker = ["-fuse-ld=lld"] if os.name == "nt" and "clang" in Path(compiler).name else []
         subprocess.run(
             [
-                os.environ.get("CXX", "g++"),
+                compiler, *linker,
                 "-std=c++17", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror",
                 "-I", str(INCLUDE), str(HERE / "replay.cpp"), "-o", str(exe),
             ],

@@ -39,8 +39,10 @@ def replay(quick: bool) -> tuple[list[str], int]:
     )
     with tempfile.TemporaryDirectory() as temp:
         exe = Path(temp) / ("withdraw.exe" if os.name == "nt" else "withdraw")
+        compiler = os.environ.get("CXX", "clang++" if os.name == "nt" else "g++")
+        linker = ["-fuse-ld=lld"] if os.name == "nt" and "clang" in Path(compiler).name else []
         subprocess.run(
-            [os.environ.get("CXX", "g++"), "-std=c++17", "-O2", "-ffp-contract=off",
+            [compiler, *linker, "-std=c++17", "-O2", "-ffp-contract=off",
              "-Wall", "-Wextra", "-Werror", "-I", str(INCLUDE), str(HERE / "withdraw.cpp"),
              "-o", str(exe)], cwd=temp, check=True,
         )
