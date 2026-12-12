@@ -265,6 +265,14 @@ struct SpectrumPeak {
     notch_hz: f32,
 }
 
+struct Position {
+    valid: bool,
+    occupied: bool,
+    conflict: bool,
+    ambiguous: bool,
+    room: bool,
+}
+
 // Fit offset + a*cos(wt) + b*sin(wt) to the recent native samples only.
 // Older, stronger cycles in the Hann window can otherwise sustain a stale rate.
 #[derive(Default)]
@@ -659,64 +667,8 @@ impl Mr60bha2Processor {
 
         out.phase_rate_hz = self.phase_rate_hz(now_s);
 
-        let fresh_2d = self.has_2d && (now_s - self.last_2d_s) <= timeout;
-        out.target_count = if fresh_2d { self.target_count } else { 0 };
-        out.targets_in_bed = if fresh_2d { self.targets_in_bed } else { 0 };
-        let fresh_dist = self.has_distance && (now_s - self.last_distance_s) <= timeout;
-        let dist_valid_target =
-            fresh_dist && self.last_range_flag != 0 && self.last_distance_cm.is_finite();
-        let dist_in_bed = dist_valid_target
-            && self.last_distance_cm >= self.cfg.bed_distance_min_cm
-            && self.last_distance_cm <= self.cfg.bed_distance_max_cm;
-        let fresh_alt = self.has_alt_pos && (now_s - self.last_alt_pos_s) <= timeout;
-
-        // Distance output (best available fresh estimate).
-        if self.cfg.use_2d_zone && fresh_2d && self.targets_in_bed > 0 {
-            out.distance_cm = self.best_2d_distance_cm;
-        } else if dist_valid_target {
-            out.distance_cm = self.last_distance_cm;
-        } else if self.cfg.use_2d_zone && fresh_2d && self.target_count > 0 {
-            out.distance_cm = self.closest_any_2d_cm;
-        } else if fresh_alt && self.alt_pos_valid_target {
-            out.distance_cm = self.alt_pos_dist_cm;
-        } else if (self.cfg.use_2d_zone && fresh_2d) || fresh_dist || fresh_alt {
-            out.distance_cm = 0.0;
-        }
-
-        // Global vital packets cannot be attributed to an individual track.
-        let tracked = self.cfg.use_2d_zone && fresh_2d && self.target_count > 0;
-        let room = self.has_human_exist && now_s - self.last_human_exist_s <= timeout;
-        out.position_source = if tracked {
-            "2d"
-        } else if fresh_dist {
-            "range"
-        } else if fresh_alt {
-            "alt"
-        } else if self.cfg.use_2d_zone && fresh_2d {
-            "2d"
-        } else if room {
-            "room"
-        } else {
-            "none"
-        };
-        let raw_valid = fresh_dist || fresh_alt || (self.cfg.use_2d_zone && fresh_2d);
-        let raw_in_bed = if tracked {
-            self.targets_in_bed > 0
-        } else if fresh_dist {
-            dist_in_bed
-        } else {
-            fresh_alt && self.alt_pos_in_bed
-        };
-        let conflict = (tracked
-            && fresh_dist
-            && (raw_in_bed != dist_in_bed
-                || (raw_in_bed
-                    && libm::fabsf(self.best_2d_distance_cm - self.last_distance_cm) > 12.0)))
-            || (fresh_alt
-                && (tracked || fresh_dist)
-                && (raw_in_bed != self.alt_pos_in_bed
-                    || (raw_in_bed && libm::fabsf(out.distance_cm - self.alt_pos_dist_cm) > 12.0)));
-        if conflict || self.invalid_position != 0 {
+        let pos = self.position(now_s, &mut out);
+        if pos.conflict || self.invalid_position != 0 {
             self.update_presence(false, false, now_s);
             out.distance_cm = f32::NAN;
             out.quality = if self.invalid_position != 0 {
@@ -726,14 +678,14 @@ impl Mr60bha2Processor {
             };
             return out;
         }
-        if !raw_valid && room {
+        if !pos.valid && pos.room {
             out.quality = "room_only";
         }
-        self.update_presence(raw_valid, raw_in_bed, now_s);
+        self.update_presence(pos.valid, pos.occupied, now_s);
         out.in_bed_valid = self.presence_valid;
         out.in_bed = self.presence_in_bed;
 
-        if fresh_2d && self.target_count > 1 {
+        if pos.ambiguous {
             self.clear_breathing_evidence();
             out.quality = "ambiguous_target";
             return out;
@@ -796,6 +748,74 @@ impl Mr60bha2Processor {
         self.saw_valid_phase_breath = false;
         self.evaluate_raw_fallback(now_s, &mut out);
         out
+    }
+
+    fn position(&self, now_s: f64, out: &mut Output) -> Position {
+        let timeout = f64::from(self.cfg.uart_timeout_s);
+        let fresh_2d = self.has_2d && (now_s - self.last_2d_s) <= timeout;
+        out.target_count = if fresh_2d { self.target_count } else { 0 };
+        out.targets_in_bed = if fresh_2d { self.targets_in_bed } else { 0 };
+        let fresh_dist = self.has_distance && (now_s - self.last_distance_s) <= timeout;
+        let dist_valid_target =
+            fresh_dist && self.last_range_flag != 0 && self.last_distance_cm.is_finite();
+        let dist_in_bed = dist_valid_target
+            && self.last_distance_cm >= self.cfg.bed_distance_min_cm
+            && self.last_distance_cm <= self.cfg.bed_distance_max_cm;
+        let fresh_alt = self.has_alt_pos && (now_s - self.last_alt_pos_s) <= timeout;
+
+        // Distance output (best available fresh estimate).
+        if self.cfg.use_2d_zone && fresh_2d && self.targets_in_bed > 0 {
+            out.distance_cm = self.best_2d_distance_cm;
+        } else if dist_valid_target {
+            out.distance_cm = self.last_distance_cm;
+        } else if self.cfg.use_2d_zone && fresh_2d && self.target_count > 0 {
+            out.distance_cm = self.closest_any_2d_cm;
+        } else if fresh_alt && self.alt_pos_valid_target {
+            out.distance_cm = self.alt_pos_dist_cm;
+        } else if (self.cfg.use_2d_zone && fresh_2d) || fresh_dist || fresh_alt {
+            out.distance_cm = 0.0;
+        }
+
+        // Global vital packets cannot be attributed to an individual track.
+        let tracked = self.cfg.use_2d_zone && fresh_2d && self.target_count > 0;
+        let room = self.has_human_exist && now_s - self.last_human_exist_s <= timeout;
+        out.position_source = if tracked {
+            "2d"
+        } else if fresh_dist {
+            "range"
+        } else if fresh_alt {
+            "alt"
+        } else if self.cfg.use_2d_zone && fresh_2d {
+            "2d"
+        } else if room {
+            "room"
+        } else {
+            "none"
+        };
+        let raw_valid = fresh_dist || fresh_alt || (self.cfg.use_2d_zone && fresh_2d);
+        let raw_in_bed = if tracked {
+            self.targets_in_bed > 0
+        } else if fresh_dist {
+            dist_in_bed
+        } else {
+            fresh_alt && self.alt_pos_in_bed
+        };
+        let conflict = (tracked
+            && fresh_dist
+            && (raw_in_bed != dist_in_bed
+                || (raw_in_bed
+                    && libm::fabsf(self.best_2d_distance_cm - self.last_distance_cm) > 12.0)))
+            || (fresh_alt
+                && (tracked || fresh_dist)
+                && (raw_in_bed != self.alt_pos_in_bed
+                    || (raw_in_bed && libm::fabsf(out.distance_cm - self.alt_pos_dist_cm) > 12.0)));
+        Position {
+            valid: raw_valid,
+            occupied: raw_in_bed,
+            conflict,
+            ambiguous: fresh_2d && self.target_count > 1,
+            room,
+        }
     }
 
     fn invalidate_tracking(&mut self) {
@@ -946,10 +966,11 @@ impl Mr60bha2Processor {
         {
             self.invalidate_tracking();
         }
-        if matches!(
+        let position_frame = matches!(
             frame_type,
             FRAME_TARGET_INFO | FRAME_DISTANCE | FRAME_ALT_POSITION
-        ) {
+        );
+        if position_frame {
             let bit = match frame_type {
                 FRAME_TARGET_INFO => 1,
                 FRAME_DISTANCE => 2,
@@ -1213,6 +1234,19 @@ impl Mr60bha2Processor {
                 self.has_firmware = true;
             }
             _ => {}
+        }
+        // A brief loss and reacquisition can both occur before the next
+        // evaluation. Drop evidence as soon as position ceases to support it.
+        if position_frame {
+            let pos = self.position(now_s, &mut Output::default());
+            if !pos.valid
+                || !pos.occupied
+                || pos.conflict
+                || pos.ambiguous
+                || self.invalid_position != 0
+            {
+                self.clear_breathing_evidence();
+            }
         }
     }
 

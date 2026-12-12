@@ -215,6 +215,30 @@ SCENARIO in_band_pair
 PHASE_SINE 0.0 255 0.047244094488188976 0.60 0.70 0.12 2.40 0.0 0.70
 EVAL 12.0
 
+# No evaluation sees the empty target list. Neither periodic nor quiet
+# evidence may survive loss and reacquisition between evaluations.
+SCENARIO phase_position_interrupted
+PHASE_SINE 0.0 143 0.1 0.60 0.70 0.0 0.0 0.0 0.70
+EVAL 14.201
+TARGETS 14.21 0
+PHASE_SINE 14.3 18 0.1 0.60 0.70 0.0 0.0 0.0 0.70
+EVAL 16.0
+PHASE_SINE 16.1 100 0.1 0.60 0.70 0.0 0.0 0.0 0.70
+EVAL 26.0
+TARGETS 26.01 0
+PHASE_SINE 26.1 45 0.1 0.0 0.0 0.0 0.0 0.0 0.70
+EVAL 30.5
+
+SCENARIO raw_position_interrupted
+DIST 0.0 1 70.0
+BREATH 0.0 37.0
+EVAL 0.0
+DIST 0.1 0 0.0
+DIST 0.2 1 70.0
+EVAL 0.2
+BREATH 0.3 36.0
+EVAL 0.3
+
 SCENARIO conflict
 TARGETS 1.0 1 0.70 0.50 0 1
 DIST 1.0 1 70.0

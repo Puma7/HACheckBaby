@@ -693,6 +693,36 @@ mod tests {
             ("alias_exact t=12.00", "unusable", "breath=nan heart=nan"),
             ("harmonic3 t=12.00", "periodic", "breath=42.0 heart=nan"),
             (
+                "phase_position_interrupted t=14.20",
+                "periodic",
+                "breath=42.0 heart=nan",
+            ),
+            (
+                "phase_position_interrupted t=16.00",
+                "unusable",
+                "breath=nan heart=nan",
+            ),
+            (
+                "phase_position_interrupted t=26.00",
+                "periodic",
+                "breath=42.0 heart=nan",
+            ),
+            (
+                "phase_position_interrupted t=30.50",
+                "unusable",
+                "breath=nan heart=nan",
+            ),
+            (
+                "raw_position_interrupted t=0.20",
+                "unusable",
+                "breath=nan heart=nan",
+            ),
+            (
+                "raw_position_interrupted t=0.30",
+                "periodic",
+                "breath=36.0 heart=nan",
+            ),
+            (
                 "in_band_pair t=12.00",
                 "periodic",
                 "breath=42.0 heart=144.0",

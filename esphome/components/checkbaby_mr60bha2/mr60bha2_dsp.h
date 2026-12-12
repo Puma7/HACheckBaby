@@ -896,10 +896,11 @@ class Mr60bha2Processor {
       default:
         break;
     }
-    // An occupancy interruption can begin and end in a single UART drain.
-    if (std::isfinite(accepted_phase_end_s_) &&
-        (frame_type == FRAME_TARGET_INFO || frame_type == FRAME_DISTANCE || frame_type == FRAME_ALT_POSITION) &&
-        !occupied_now_(now_s)) accepted_phase_end_s_ = NAN;
+    // An occupancy interruption can begin and end between evaluations, even
+    // in one UART drain. Drop both phase and raw evidence at the interruption
+    // regardless of the previous decision or whether a comparison is running.
+    if ((frame_type == FRAME_TARGET_INFO || frame_type == FRAME_DISTANCE || frame_type == FRAME_ALT_POSITION) &&
+        !occupied_now_(now_s)) clear_breathing_evidence_();
   }
 
   void mark_gross_motion_(double now_s) {
