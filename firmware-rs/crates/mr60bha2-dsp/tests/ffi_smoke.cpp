@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "checkbaby_mr60bha2_ffi.h"
+#include "../../../../esphome/components/checkbaby_mr60bha2/mr60bha2_dsp.h"
 
 namespace {
 
@@ -41,6 +42,108 @@ void push_f32(std::vector<uint8_t> &v, float x) {
 
 void push_u32(std::vector<uint8_t> &v, uint32_t u) {
   for (int i = 0; i < 4; ++i) v.push_back(static_cast<uint8_t>((u >> (8 * i)) & 0xFF));
+}
+
+// R1 oscillator controls. Both processors see the very same UART bytes.
+enum class Expected { NoPrimary, Withheld, Detuned, Coincident, Crosstalk };
+struct Signal {
+  const char *name;
+  double primary, harmonic, secondary, delta_hz;
+  bool dedicated;
+  double coupling;
+  Expected expected;
+};
+
+bool check_window(const Signal &s, int fs, int order, CheckBabyMr60bha2Processor *rust,
+                  unsigned &false_outputs, unsigned &ambiguous_outputs) {
+  namespace dsp = checkbaby_mr60bha2_dsp;
+  dsp::Mr60bha2Processor cpp;
+  if (!checkbaby_mr60bha2_init(rust, nullptr)) return false;
+  std::vector<uint8_t> range;
+  push_u32(range, 1);
+  push_f32(range, 70.0f);
+  const auto distance = frame(dsp::FRAME_DISTANCE, range);
+  constexpr double tau = 6.283185307179586, centre = 2.16;
+  const int end = s.expected == Expected::Detuned ? 25 : 12;
+  for (int i = 0; i <= end * fs; ++i) {
+    const double t = static_cast<double>(i) / fs;
+    const double carrier = tau * centre * t;
+    const double h = s.harmonic * std::sin(carrier);
+    const double second = t <= 12 ? s.secondary * std::sin(carrier + tau * s.delta_hz * t + 0.43) : 0;
+    // Keep the dedicated field active after the secondary stops, as in R1.
+    const double dither = 0.006 * std::sin(tau * 3.91 * t);
+    std::vector<uint8_t> phase;
+    push_f32(phase, static_cast<float>(s.primary * std::sin(carrier / order) + h + second));
+    push_f32(phase, 0.0f);
+    push_f32(phase, s.dedicated ? static_cast<float>(second + dither + s.coupling * h) : 0.0f);
+    for (const auto &packet : {distance, frame(dsp::FRAME_PHASE, phase)}) {
+      for (uint8_t b : packet) {
+        if (cpp.feed(b, t) != checkbaby_mr60bha2_feed(rust, b, t)) return false;
+      }
+    }
+    if (i != 12 * fs && i != 25 * fs) continue;
+
+    const auto a = cpp.evaluate(t);
+    CheckBabyMr60bha2Output b{};
+    if (!checkbaby_mr60bha2_evaluate(rust, t, &b)) return false;
+    const auto samples = static_cast<uint32_t>(i + 1);
+    const auto same = [](float x, float y) {
+      return (std::isnan(x) && std::isnan(y)) || std::fabs(x - y) < 0.001f;
+    };
+    const auto matches = [](float rate, double hz) {
+      return std::fabs(rate / 60.0 - hz) <= 0.02001;  // 20 mHz plus float grid drift.
+    };
+    if (a.frames_ok != 2 * samples || b.frames_ok != a.frames_ok ||
+        a.phase_frames_ok != samples || b.phase_frames_ok != samples ||
+        a.checksum_errors || b.checksum_errors || !a.phase_dsp_active || !b.phase_dsp_active ||
+        !a.in_bed_valid || !b.in_bed_valid || !a.in_bed || !b.in_bed || a.motion || b.motion ||
+        static_cast<uint8_t>(a.status) != b.status || !same(a.breath_rate, b.breath_rate) ||
+        !same(a.heart_rate, b.heart_rate)) return false;
+    if (s.expected == Expected::NoPrimary)
+      return a.status == dsp::VitalStatus::UNUSABLE && std::isnan(a.breath_rate) && std::isnan(a.heart_rate);
+    if (a.status != dsp::VitalStatus::PERIODIC || !matches(a.breath_rate, centre / order)) return false;
+    if (s.expected == Expected::Withheld || t > 12) {
+      if (!std::isnan(a.heart_rate)) return false;
+    } else if (s.expected == Expected::Detuned) {
+      if (!matches(a.heart_rate, centre + s.delta_hz)) return false;
+    } else if (!std::isnan(a.heart_rate)) {
+      // Neither a matching frequency nor agreement proves an independent
+      // source. Count leakage as false. A future shared veto may withhold it.
+      if (!matches(a.heart_rate, centre)) return false;
+      if (s.expected == Expected::Crosstalk) ++false_outputs;
+      else ++ambiguous_outputs;
+    }
+  }
+  return true;
+}
+
+bool secondary_parity(CheckBabyMr60bha2Processor *rust) {
+  const Signal cases[] = {
+      {"flat", 0, 0, 0, 0, false, 0, Expected::NoPrimary},
+      {"mixed secondary only", 0, 0, 0.14, 0, false, 0, Expected::NoPrimary},
+      {"dedicated secondary only", 0, 0, 0.14, 0, true, 0, Expected::NoPrimary},
+      {"primary only", 0.50, 0, 0, 0, false, 0, Expected::Withheld},
+      {"mixed harmonic", 0.50, 0.10, 0, 0, false, 0, Expected::Withheld},
+      {"isolated harmonic", 0.50, 0.10, 0, 0, true, 0, Expected::Withheld},
+      {"mixed coincidence", 0.50, 0.10, 0.14, 0, false, 0, Expected::Withheld},
+      {"dedicated coincidence", 0.50, 0.10, 0.14, 0, true, 0, Expected::Coincident},
+      {"harmonic copy only", 0.50, 0.10, 0, 0, true, 0.60, Expected::Crosstalk},
+      {"detuned then stopped", 0.50, 0.10, 0.14, 0.18, true, 0, Expected::Detuned},
+  };
+  unsigned false_outputs = 0, ambiguous_outputs = 0;
+  for (int fs : {10, 20}) {
+    for (int order : {2, 3, 4}) {
+      for (const auto &s : cases) {
+        if (!check_window(s, fs, order, rust, false_outputs, ambiguous_outputs)) {
+          std::fprintf(stderr, "Secondary parity failed for %s, fs=%d Hz, order=%d\n", s.name, fs, order);
+          return false;
+        }
+      }
+    }
+  }
+  std::printf("Synthetic secondary parity: false outputs with crosstalk %u/6, "
+              "ambiguous outputs at dedicated coincidence %u/6\n", false_outputs, ambiguous_outputs);
+  return true;
 }
 
 }  // namespace
@@ -134,6 +237,10 @@ int main() {
   if (!checkbaby_mr60bha2_evaluate(proc, 1.5, &out)) {
     std::free(mem);
     return 4;
+  }
+  if (!secondary_parity(proc)) {
+    std::free(mem);
+    return 18;
   }
   std::free(mem);
 

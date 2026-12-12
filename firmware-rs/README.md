@@ -46,6 +46,10 @@ These measurements apply to the earlier build. Measure current runtime, stack an
 
 ## Running Tests, Cross-Compile & Conformance Diff
 
+Step 4 also checks [R1 secondary-channel ambiguity](../research/campaign/harmonics/README.md) with identical synthetic UART frames in both processors. At 10 and 20 Hz it exercises harmonic orders 2–4. A separate oscillator at 2.34 Hz must be detected at 12 s and withheld at 25 s after it stops. Flat input or the secondary alone must yield no rates. A mixed harmonic or an isolated channel without a secondary must yield no second frequency.
+
+The test counts two dedicated-channel cases separately. A genuine oscillator coinciding with the 2.16 Hz harmonic has ambiguous origin. A copy of 60% of the 0.10 rad harmonic without a second oscillator is a false output if reported. Both implementations may withhold these values. CI checks agreement within 0.001 cycles/min and frequency matches within 20 mHz plus 0.01 mHz for grid rounding. Passing establishes software agreement only. It cannot confirm physiological origin or accuracy on people.
+
 ```bash
 # 1. Unit tests & strict Clippy (default + FFI feature)
 cargo test --manifest-path firmware-rs/Cargo.toml --workspace

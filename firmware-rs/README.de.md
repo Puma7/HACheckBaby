@@ -46,6 +46,10 @@ Die Werte gelten für den früheren Build. Daraus folgen keine Aussage zur aktue
 
 ## Tests, Cross-Compile & Konformitäts-Diff ausführen
 
+Schritt 4 prüft auch die [Mehrdeutigkeit des Zweitkanals aus R1](../research/campaign/harmonics/README.de.md) mit identischen synthetischen UART-Paketen in beiden Prozessoren. Bei 10 und 20 Hz werden die Ordnungen 2–4 geprüft. Ein eigener Oszillator mit 2,34 Hz muss bei 12 s erkannt werden und nach seinem Stopp bei der Auswertung bei 25 s fehlen. Konstante Eingabe oder der Zweitton allein dürfen keine Frequenzen liefern. Bei einer Harmonischen im Mischsignal oder einem isolierten Kanal ohne Zweitton muss die zweite Frequenz fehlen.
+
+Zwei Fälle im separaten Kanal werden getrennt gezählt. Bei einem echten Oszillator auf der Harmonischen von 2,16 Hz bleibt die Herkunft mehrdeutig. Wird eine Kopie von 60 % der 0,10-rad-Harmonischen ohne zweiten Oszillator gemeldet, zählt sie als Fehlausgabe. Beide Implementierungen dürfen diese Werte zurückhalten. CI prüft die Übereinstimmung auf 0,001 Zyklen/min und Frequenztreffer auf 20 mHz zuzüglich 0,01 mHz für die Rasterrundung. Das Bestehen belegt nur die Übereinstimmung der Software. Es bestätigt weder die physiologische Herkunft noch die Genauigkeit am Menschen.
+
 ```bash
 # 1. Unit-Tests & striktes Clippy (Standard + FFI-Feature)
 cargo test --manifest-path firmware-rs/Cargo.toml --workspace
