@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+Die [neue Versuchsreihe](campaign/README.de.md) umfasst die Wiedergabe durch den tatsächlichen DSP, Störungen, Parameter, Stopps, Controller-Zeitverhalten und Alternativen zur Frequenzanalyse. Sämtliche Daten sind künstlich erzeugt.
+
 Wie gut schätzt jedes Verfahren die **aktuelle Frequenz einer künstlichen Schwingung**, wenn Daten unregelmäßig eintreffen, sich die Quelle ändert oder ein zweiter Ton hinzukommt? Dieser Versuch liefert keine Werte an Home Assistant, Geräte oder Alarmregeln. Das Modell hat einen Phasenkanal, keine Entfernung und keine Referenz für eine Herzfrequenz. Es kann weder die Ursache einer Bewegung bestimmen noch einen Atembewegungshinweis validieren.
 
 ## Reproduktion ab dem Projektverzeichnis
