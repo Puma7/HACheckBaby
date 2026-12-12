@@ -953,6 +953,103 @@ async def test_delayed_tick_catches_stale_once(hass, freezer, calls):
     assert len(calls["siren"]) == 1
 
 
+async def test_implausible_rate_neither_arms_nor_clears(hass, freezer, calls):
+    """The standalone blueprint uses the same upper limit as the integration."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "unavailable")
+    await use(hass, "radar_no_breathing.yaml", NO_BREATHING)
+    await breathe(hass, freezer, 30, "9999")
+    await advance(hass, freezer, 30)  # A stalled invalid rate cannot qualify.
+    await breathe(hass, freezer, 30, "9999")
+    await breathe(hass, freezer, 30, "0")
+    assert not calls["push"] and not calls["siren"]
+
+    await breathe(hass, freezer, 30, "120")
+    await breathe(hass, freezer, 24, "0")
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 8, "120.01")
+    assert not clears(calls["push"])
+    await breathe(hass, freezer, 4, "5")
+    assert len(clears(calls["push"])) == 1
+
+
+async def test_same_sample_live_recovery_before_next_outage(hass, freezer, calls):
+    """Avoid two open incidents if the repeat interval exceeds the silence time."""
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "repeat_interval": 120})
+    await breathe(hass, freezer, 30, "30")
+    await advance(hass, freezer, 27)
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 8, "30")
+    assert len(clears(calls["push"])) == 1
+    await advance(hass, freezer, 26)
+    assert len(calls["siren"]) == 2
+    await breathe(hass, freezer, 8, "30")
+    assert len(clears(calls["push"])) == 2
+
+
+async def test_shadow_recovers_on_identical_reports(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(MOTION, "off")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_no_breathing.yaml", {**NO_BREATHING, "record_only": True})
+    await breathe(hass, freezer, 30, "30")
+    for episode in (1, 2):
+        await advance(hass, freezer, 30)
+        assert len(calls["log"]) == 2 * episode - 1
+        await breathe(hass, freezer, 10, "30")
+        assert len(calls["log"]) == 2 * episode
+    assert not calls["push"] and not calls["siren"]
+
+
+@pytest.mark.parametrize("gap", ["unavailable", "unknown", "0"])
+async def test_one_range_hint_until_actual_resolution(hass, freezer, calls, gap):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 70, "75")
+    assert len(alarms(calls["push"])) == 1
+    for value in (gap, "0", "unavailable"):
+        await breathe(hass, freezer, 8, value)
+        await breathe(hass, freezer, 70, "75")
+    assert not clears(calls["push"])
+    assert len(alarms(calls["push"])) == 1
+    await breathe(hass, freezer, 6, "30")
+    assert len(clears(calls["push"])) == 1
+    await breathe(hass, freezer, 70, "75")
+    assert len(alarms(calls["push"])) == 2
+
+
+async def test_range_hold_restarts_after_interruption(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    for value in ("unknown", "0", "unavailable"):
+        await breathe(hass, freezer, 50, "75")
+        await breathe(hass, freezer, 4, value)
+    await breathe(hass, freezer, 36, "75")
+    assert not calls["push"]
+    await breathe(hass, freezer, 30, "76")
+    assert len(alarms(calls["push"])) == 1
+
+
+async def test_range_hint_survives_stalled_then_identical_reports(hass, freezer, calls):
+    hass.states.async_set(PRESENCE, "on")
+    hass.states.async_set(RATE, "30")
+    await use(hass, "radar_reading_check.yaml", READING)
+    await breathe(hass, freezer, 70, "75")
+    await advance(hass, freezer, 190)
+    assert len(alarms(calls["push"])) == 2  # Range and missing data.
+    await breathe(hass, freezer, 80, "75")
+    assert len(clears(calls["push"])) == 1
+    assert len(alarms(calls["push"])) == 2
+    await breathe(hass, freezer, 4, "35")
+    assert len(clears(calls["push"])) == 2
+
+
 async def test_bed_entry_does_not_bypass_range_hold(hass, freezer, calls):
     hass.states.async_set(PRESENCE, "off")
     hass.states.async_set(RATE, "30")

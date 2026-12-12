@@ -222,7 +222,11 @@ Three blueprints in [`blueprints/automation/checkbaby/`](../../blueprints/automa
 
 The stock component can withhold zeroes. A missing update is ambiguous. Keep freshness checks and test with simulated inputs, including outages and delayed recovery.
 
-The standalone blueprint requires stable presence and no interfering activity for 10 seconds before the qualifying rate of at least 5/min. A data outage cannot establish missing movement. The stock [example](../examples/esphome-mr60bha2.yaml) sets `force_update: true` on breathing, heart rate and distance. In HA Developer Tools, render `{{ states.sensor.bed_radar_breathing_rate.last_reported }}` twice, using your entity ID. Confirm that the timestamp advances between identical repeated samples.
+The standalone movement blueprint requires stable presence and no interfering activity for 10 seconds before a qualifying rate of 5–120/min. Only a new report in that range can indicate rate recovery. These are technical input limits without medical significance. A data outage cannot establish missing movement. Both notification and record-only modes check for renewed identical samples every five seconds, independently of the notification interval.
+
+In the separate reading check, a zero or an unavailable reading interrupts the range hold. Once a range hint is active, it stays open across such gaps. A fresh in-range reading, an empty bed or switching monitoring off ends it. A missing-data hint can coexist with it.
+
+The stock [example](../examples/esphome-mr60bha2.yaml) sets `force_update: true` on breathing, heart rate and distance. In HA Developer Tools, render `{{ states.sensor.bed_radar_breathing_rate.last_reported }}` twice, using your entity ID. Confirm that the timestamp advances between identical repeated samples.
 
 Keep the first two blueprints in record-only mode. Their thresholds are experimental. A quiet logbook cannot demonstrate sensitivity.
 

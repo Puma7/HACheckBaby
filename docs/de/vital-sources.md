@@ -222,7 +222,11 @@ Drei Vorlagen in [`blueprints/automation/checkbaby/`](../../blueprints/automatio
 
 Die Standardkomponente kann Nullwerte unterdrücken. Fehlende Meldungen sind mehrdeutig. Behalte Aktualitätsprüfungen bei und teste mit simulierten Eingängen, einschließlich Ausfall und verspäteter Rückkehr.
 
-Die eigenständige Vorlage erfordert 10 Sekunden stabile Präsenz ohne störende Aktivität vor der qualifizierenden Rate von mindestens 5/min. Fehlende Daten belegen keine fehlende Bewegung. Das [Beispiel](../examples/esphome-mr60bha2.yaml) setzt `force_update: true` für Atemrate, Herzrate und Abstand. Werte in den HA-Entwicklerwerkzeugen zweimal `{{ states.sensor.bed_radar_breathing_rate.last_reported }}` mit deiner Entitäts-ID aus. Prüfe, ob der Zeitstempel zwischen zwei gleichlautenden Messungen weiterläuft.
+Die eigenständige Vorlage für Atembewegung erfordert 10 Sekunden stabile Präsenz ohne störende Aktivität vor einer Rate von 5–120/min. Nur eine neue Meldung in diesem Bereich kann die Rückkehr einer Rate anzeigen. Die Eingabegrenzen haben keine medizinische Bedeutung. Fehlende Daten belegen keine fehlende Bewegung. Im Benachrichtigungs- und Aufzeichnungsmodus prüft die Vorlage unabhängig vom Wiederholungsintervall alle fünf Sekunden, ob wieder gleichlautende Messwerte eintreffen.
+
+Bei der separaten Messwertprüfung unterbricht ein Nullwert oder ein nicht verfügbarer Messwert die Wartezeit für den Bereichshinweis. Ein bereits aktiver Hinweis bleibt über solche Lücken hinweg offen. Erst ein frischer Wert im Bereich, ein leeres Bett oder das Abschalten der Überwachung beendet ihn. Ein Hinweis auf fehlende Daten kann gleichzeitig bestehen.
+
+Das [Beispiel](../examples/esphome-mr60bha2.yaml) setzt `force_update: true` für Atemrate, Herzrate und Abstand. Werte in den HA-Entwicklerwerkzeugen zweimal `{{ states.sensor.bed_radar_breathing_rate.last_reported }}` mit deiner Entitäts-ID aus. Prüfe, ob der Zeitstempel zwischen zwei gleichlautenden Messungen weiterläuft.
 
 Belasse die ersten beiden Vorlagen im Aufzeichnungsmodus. Ihre Schwellen sind experimentell. Ein ruhiges Logbuch belegt keine Empfindlichkeit.
 

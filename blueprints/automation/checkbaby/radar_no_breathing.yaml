@@ -41,7 +41,7 @@ blueprint:
     and it kept reporting 1.0. While someone breathes normally it also dips to
     1.0 for some seconds. With "Rate below 5 means no breathing" switched on,
     a rate above 0 but below 5 that lasts the time you set counts as no
-    breathing movement, and only a rate of 5 or more counts as breathing. It is
+    breathing movement, and only a rate of 5 to 120/min counts as breathing. It is
     off by default: test it with record-only first.
 
 
@@ -65,7 +65,7 @@ blueprint:
 
     Rules against false alarms (the same as in the CheckBaby integration):
 
-    - Silence only counts after the radar reported a plausible rate (>= 5/min;
+    - Silence only counts after the radar reported a plausible rate (5–120/min,
     the MR60BHA2 outputs 1.0 when it has lost the chest). A rate below 5 only
     counts right after a plausible rate and while it keeps being reported. Lost updates after a qualifying
     positive rate or a low nonzero rate give an outage warning instead. A rate that comes back from
@@ -89,8 +89,8 @@ blueprint:
     seconds are part of normal newborn breathing.
 
 
-    The alarm repeats until the radar reports a plausible rate (>= 5/min) again
-    (checked at least at every repetition), the presence sensor goes
+    The alarm repeats until the radar reports a plausible rate (5–120/min) again
+    (checked every five seconds even between repetitions), the presence sensor goes
     off, a sign of life turns on or the enable switch goes off. A radar that
     becomes unavailable during the alarm does not end it. A radar that is
     unavailable before the alarm is not reported here; use the blueprint
@@ -264,7 +264,7 @@ blueprint:
 
 # Parallel because every notification is sent by a run of its own (see the
 # trigger "send"). The alarm itself cannot start twice: its trigger only fires
-# again after the rate was >= 5/min, which ends the running alarm.
+# again after a rate of 5–120/min, which ends the running alarm.
 mode: parallel
 max: 50
 
@@ -364,11 +364,11 @@ conditions:
                    last accepted run at/after this report's deadline latches
                    it until a new report advances that deadline. #}
                 {% set deadline = breath_ts + silence_time %}
-                {{ s.state | float >= 5 and now().timestamp() >= deadline
+                {{ 5 <= s.state | float <= 120 and now().timestamp() >= deadline
                    and as_timestamp(this.attributes.get('last_triggered'), 0) < deadline }}
               {% else %}
                 {{ trigger.from_state is not none and is_number(trigger.from_state.state)
-                   and trigger.from_state.state | float >= 5
+                   and 5 <= trigger.from_state.state | float <= 120
                    and ((s.state | float == 0 and not stale)
                         or (low_counts and 0 < s.state | float < 5))
                    and (trigger.to_state.last_changed.timestamp() - breath_ts < silence_time
@@ -440,15 +440,22 @@ actions:
           message: >-
             {{ 'würde Alarm auslösen (nur aufzeichnen): ' if language == 'de'
                else 'would raise an alarm (record only): ' }}{{ message }}
-      # What ends the alarm. A radar or presence sensor that becomes
-      # unavailable does not, nor does a rate below 5 (such as the kit's 1.0).
-      - wait_template: &resolved >-
-          {% set s = states[rate_entity] %}
-          {{ (s is not none and is_number(s.state) and s.state | float >= 5
-              and s.last_reported.timestamp() > breath_ts)
-             or is_state(presence_entity, 'off')
-             or (signs | select('is_state', 'on') | list | count > 0)
-             or (enable_entity != '' and is_state(enable_entity, 'off')) }}
+      # Identical samples can advance last_reported without a state change.
+      # Re-evaluate in record-only mode as well, even with no repeat pushes.
+      - repeat:
+          sequence:
+            - wait_template: &resolved >-
+                {% set s = states[rate_entity] %}
+                {{ (s is not none and is_number(s.state) and 5 <= s.state | float <= 120
+                    and s.last_reported.timestamp() > breath_ts)
+                   or is_state(presence_entity, 'off')
+                   or (signs | select('is_state', 'on') | list | count > 0)
+                   or (enable_entity != '' and is_state(enable_entity, 'off')) }}
+              timeout: "00:00:05"
+              continue_on_timeout: true
+          until:
+            - condition: template
+              value_template: *resolved
       - action: logbook.log
         continue_on_error: true
         data:
@@ -482,10 +489,24 @@ actions:
                   title: "{{ title }}"
                   message: "{{ message }}"
                   data: "{{ push_data }}"
-        - wait_template: *resolved
-          timeout:
-            seconds: "{{ repeat_interval }}"
-          continue_on_timeout: true
+        # Repeated identical reports update last_reported without waking
+        # a state listener. Poll sooner than another outage can begin, but
+        # preserve the configured interval between phone notifications.
+        - variables:
+            next_repeat: "{{ now().timestamp() + repeat_interval }}"
+        - repeat:
+            sequence:
+              - wait_template: *resolved
+                timeout:
+                  seconds: "{{ [5, [0, next_repeat - now().timestamp()] | max] | min }}"
+                continue_on_timeout: true
+            until:
+              - condition: or
+                conditions:
+                  - condition: template
+                    value_template: *resolved
+                  - condition: template
+                    value_template: "{{ now().timestamp() >= next_repeat }}"
       until:
         - condition: template
           value_template: *resolved
@@ -499,7 +520,7 @@ actions:
           {{ 'Das Radar sieht niemanden mehr im Bett.' if language == 'de' else 'The radar no longer sees anyone in bed.' }}
         {% elif signs | select('is_state', 'on') | list | count > 0 %}
           {{ 'Lebenszeichen gemeldet.' if language == 'de' else 'A sign of life was reported.' }}
-        {% elif s is not none and is_number(s.state) and s.state | float >= 5 and s.last_reported.timestamp() > breath_ts %}
+        {% elif s is not none and is_number(s.state) and 5 <= s.state | float <= 120 and s.last_reported.timestamp() > breath_ts %}
           {{ 'Das Radar meldet wieder eine Atemrate.' if language == 'de' else 'The radar reports a breathing rate again.' }}
         {% else %}
           {{ 'Hinweis beendet. Ursache prüfen.' if language == 'de' else 'Alert ended. Check the cause.' }}

@@ -221,19 +221,28 @@ triggers:
          and (s is none or not is_number(s.state)
               or ((s.state | float > 0 or is_state(presence_entity, 'on'))
                   and (now() - s.last_reported).total_seconds() > missing_s)) }}
+  # One owner per range episode. Zero, invalid readings and uncertain
+  # occupancy interrupt qualification, but cannot resolve an existing hint.
   - trigger: template
     id: range
-    value_template: &outside >-
+    value_template: &range_open >-
       {% set r = states(rate_entity) %}
-      {{ range_enabled and low < high and (enable_entity == '' or is_state(enable_entity, 'on'))
-         and (presence_entity == '' or is_state(presence_entity, 'on'))
-         and is_number(r) and r | float > 0 and (r | float < low or r | float > high) }}
+      {{ range_enabled and low < high and (enable_entity == '' or not is_state(enable_entity, 'off'))
+         and (presence_entity == '' or not is_state(presence_entity, 'off'))
+         and not (is_number(r) and low <= r | float <= high) }}
+  # Startup can find both a missing reading and an unresolved range.
   - trigger: homeassistant
     event: start
-    id: start
+    id: missing
   - trigger: event
     event_type: automation_reloaded
-    id: start
+    id: missing
+  - trigger: homeassistant
+    event: start
+    id: range
+  - trigger: event
+    event_type: automation_reloaded
+    id: range
   # Each notification goes out in a run of its own, so that a notify service
   # that does not exist cannot keep the other phones from being told.
   - trigger: event
@@ -247,17 +256,21 @@ variables:
   child: !input child_name
   range_s: !input range_time
   missing_now: *missing
-  outside_now: *outside
-  kind: >-
-    {% if trigger.id == 'start' %}
-      {{ 'missing' if missing_now else 'range' if outside_now else 'none' }}
-    {% else %}{{ trigger.id }}{% endif %}
+  range_open_now: *range_open
+  outside_now: &outside >-
+    {% set s = states[rate_entity] %}
+    {{ range_enabled and low < high and (enable_entity == '' or is_state(enable_entity, 'on'))
+       and (presence_entity == '' or is_state(presence_entity, 'on'))
+       and s is not none and is_number(s.state) and s.state | float > 0
+       and (s.state | float < low or s.state | float > high)
+       and (now() - s.last_reported).total_seconds() <= missing_s }}
+  kind: "{{ trigger.id }}"
 
 conditions:
   - condition: template
     value_template: >-
       {{ (kind == 'send' and not record_only and trigger.event.data.automation == this.entity_id)
-         or (kind == 'missing' and missing_now) or (kind == 'range' and outside_now) }}
+         or (kind == 'missing' and missing_now) or (kind == 'range' and range_open_now) }}
 
 actions:
   - if:
@@ -279,28 +292,59 @@ actions:
           message: "{{ trigger.event.data.message }}"
           data: "{{ trigger.event.data.data }}"
       - stop: sent
-  # A candidate owns the hold timer. Cancel immediately on recovery or
-  # disable, even if the fault later recurs before the original deadline.
-  # At entry only credit a duration that last_changed actually proves.
-  - variables:
-      remaining: >-
-        {% set s = states[rate_entity] %}
-        {% set age = (now() - s.last_changed).total_seconds() if s is not none else 0 %}
-        {% if kind == 'missing' and s is not none and is_number(s.state) %}{{ 0 }}
-        {% else %}{{ [0, (missing_s if kind == 'missing' else range_s) - age] | max }}{% endif %}
-  - if: "{{ remaining > 0 }}"
+  - if: "{{ kind == 'missing' }}"
     then:
-      - wait_template: >-
-          {% set s = states[rate_entity] %}
-          {% set enabled = enable_entity == '' or is_state(enable_entity, 'on') %}
-          {% set numeric = s is not none and is_number(s.state) %}
-          {{ not enabled or (numeric if kind == 'missing' else
-             (not numeric or s.state | float <= 0 or low <= s.state | float <= high
-              or (presence_entity != '' and not is_state(presence_entity, 'on')))) }}
-        timeout:
-          seconds: "{{ remaining }}"
-      - condition: template
-        value_template: "{{ not wait.completed }}"
+      # Changes between invalid states keep the original deadline.
+      - variables:
+          remaining: >-
+            {% set s = states[rate_entity] %}
+            {% set age = (now() - s.last_changed).total_seconds() if s is not none else 0 %}
+            {{ 0 if s is not none and is_number(s.state) else [0, missing_s - age] | max }}
+      - if: "{{ remaining > 0 }}"
+        then:
+          - wait_template: >-
+              {{ (enable_entity != '' and not is_state(enable_entity, 'on'))
+                 or is_number(states(rate_entity)) }}
+            timeout:
+              seconds: "{{ remaining }}"
+          - condition: template
+            value_template: "{{ not wait.completed }}"
+    else:
+      # A fresh outside reading starts a hold. After an interruption,
+      # require a full new hold without starting another automation run.
+      - repeat:
+          sequence:
+            - wait_template: >-
+                {% set s = states[rate_entity] %}
+                {{ (enable_entity != '' and is_state(enable_entity, 'off'))
+                   or (presence_entity != '' and is_state(presence_entity, 'off'))
+                   or (s is not none and is_number(s.state) and s.state | float > 0
+                       and (low <= s.state | float <= high or
+                            ((enable_entity == '' or is_state(enable_entity, 'on'))
+                             and (presence_entity == '' or is_state(presence_entity, 'on'))
+                             and (now() - s.last_reported).total_seconds() <= missing_s))) }}
+            - variables:
+                unresolved: *range_open
+            - if: "{{ not unresolved }}"
+              then:
+                - stop: range episode ended before qualification
+            - wait_template: >-
+                {% set s = states[rate_entity] %}
+                {{ (enable_entity != '' and not is_state(enable_entity, 'on'))
+                   or (presence_entity != '' and not is_state(presence_entity, 'on'))
+                   or s is none or not is_number(s.state) or s.state | float <= 0
+                   or low <= s.state | float <= high
+                   or (now() - s.last_reported).total_seconds() > missing_s }}
+              timeout:
+                seconds: >-
+                  {% set s = states[rate_entity] %}
+                  {% set age = (now() - s.last_changed).total_seconds()
+                     if repeat.first and outside_now and s is not none else 0 %}
+                  {{ [0, range_s - age] | max }}
+              continue_on_timeout: true
+          until:
+            - condition: template
+              value_template: *outside
   - variables:
       still_missing: *missing
       still_outside: *outside
