@@ -69,13 +69,13 @@ struct Rig {
   }
 
   // 10 Hz phase samples of a 0.707 Hz reference tone, one target at 70 cm.
-  void tick(uint32_t ms) {
+  void tick(uint32_t ms, float amplitude = 0.6f, bool report_distance = true) {
     esphome::test_time_ms = ms;
     if (ms % 100 == 0) {
       uint8_t distance[8] = {1}, phase[12]{};
       put_f32(distance + 4, 70);
-      put_f32(phase, 0.6f * std::sin(kTwoPi * 0.707f * ms / 1000));
-      queue(FRAME_DISTANCE, distance);
+      put_f32(phase, amplitude * std::sin(kTwoPi * 0.707f * ms / 1000));
+      if (report_distance) queue(FRAME_DISTANCE, distance);
       queue(FRAME_PHASE, phase);
     }
     hub.loop();
@@ -120,6 +120,51 @@ void test_controls() {
   CHECK(reboot.hub.research().window_s == ResearchConfig{}.window_s);
   reboot.until(2000);
   reboot.expect_blank("off");
+}
+
+void test_lab_number_steps_and_record() {
+  Rig rig;
+  auto &hub = rig.hub;
+  hub.set_research_mode("All");
+  auto set = [&](float window, float radius, float fit) {
+    hub.update_research(&ResearchConfig::window_s, window);
+    hub.update_research(&ResearchConfig::radius_hz, radius);
+    hub.update_research(&ResearchConfig::min_fit, fit);
+  };
+  auto expect = [&](float window, float radius, float fit) {
+    const auto &cfg = hub.research();
+    CHECK(cfg.window_s == window && cfg.radius_hz == radius && cfg.min_fit == fit);
+  };
+
+  // Direct API calls can bypass a number control's step size. Reject
+  // invalid inputs even if rounding would bring them back into range.
+  set(8, 0.02f, 0.5f);
+  set(5.99f, 0.0099f, 0.249f);
+  set(12.01f, 0.0401f, 0.951f);
+  set(NAN, INFINITY, -INFINITY);
+  expect(8, 0.02f, 0.5f);
+
+  set(6.01f, 0.0101f, 0.251f);
+  expect(6, 0.01f, 0.25f);
+  rig.until(14200);
+  set(6, 0.01f, 0.25f);
+  CHECK(rig.record.state.find(",I,31,6.00,0.0100,0.250,61,6.000,") != std::string::npos);
+  set(11.99f, 0.0399f, 0.949f);
+  expect(12, 0.04f, 0.95f);
+  rig.until(16200);
+  set(12, 0.04f, 0.95f);
+  CHECK(rig.record.state.find(",I,31,12.00,0.0400,0.950,121,12.000,") != std::string::npos);
+
+  set(6.999f, 0.020041f, 0.5004f);
+  expect(7, 0.02f, 0.5f);
+  rig.until(18200);
+  CHECK(rig.record.state.find(",I,31,7.00,0.0200,0.500,71,7.000,") != std::string::npos);
+  const auto previous = rig.record.state;
+  set(7.001f, 0.0199f, 0.499f);
+  CHECK(rig.record.state == previous);  // Same applied settings, no cancellation.
+  set(7.25f, 0.026f, 0.59f);
+  expect(7.5f, 0.025f, 0.6f);
+  rig.expect_blank();
 }
 
 bool same(float x, float y) { return x == y || (std::isnan(x) && std::isnan(y)); }
@@ -179,6 +224,49 @@ void test_paired_results_and_discard() {
   on.expect_blank();
 }
 
+void test_target_loss_between_publications(bool timeout) {
+  Rig off, on;
+  on.hub.set_research_mode("All");
+  for (uint32_t ms = 10; ms <= 14200; ms += 10) {
+    off.tick(ms);
+    on.tick(ms);
+  }
+  check_record(on, 7);
+  check_live(on, off);
+
+  // Both the interruption and recovery happen between evaluations.
+  // The range after recovery is unchanged. Phase frames keep arriving.
+  if (timeout) {
+    // At 24.21 s the last position (14.2 s) has expired. Phase packets
+    // keep the UART alive until the position returns at 24.7 s.
+    for (uint32_t ms = 14210; ms < 24700; ms += 10) {
+      off.tick(ms, 0.6f, false);
+      on.tick(ms, 0.6f, false);
+      check_live(on, off);
+      if (ms > 24200) on.expect_blank();
+    }
+  } else {
+    // An explicit absence just 90 ms before the target returns.
+    const uint8_t absent[1]{};
+    off.queue(FRAME_DISTANCE, absent);
+    on.queue(FRAME_DISTANCE, absent);
+  }
+  const uint32_t shift = timeout ? 10000 : 0;
+  for (uint32_t ms = esphome::millis() + 10; ms <= 26000 + shift; ms += 10) {
+    off.tick(ms, 0);
+    on.tick(ms, 0);
+    check_live(on, off);
+    on.expect_blank();
+    if (ms % 2000 == 0) {
+      // Neither a periodic value nor a no_motion decision can refer to
+      // evidence collected before the interruption.
+      CHECK(on.status.state == "unusable" && std::isnan(on.breath.state));
+    }
+  }
+  on.until(40200 + shift);
+  check_record(on, 20 + shift / 2000);  // New periodic evidence can qualify normally.
+}
+
 void test_changes_and_deadlines() {
   Rig rig;
   auto &hub = rig.hub;
@@ -215,7 +303,10 @@ void test_changes_and_deadlines() {
 
 int main() {
   test_controls();
+  test_lab_number_steps_and_record();
   test_paired_results_and_discard();
+  test_target_loss_between_publications(false);
+  test_target_loss_between_publications(true);
   test_changes_and_deadlines();
   std::puts("ESPHome adapter tests passed with simulated UART, clock and entities.");
 }

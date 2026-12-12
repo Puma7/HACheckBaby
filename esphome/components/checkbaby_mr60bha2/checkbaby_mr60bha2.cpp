@@ -1,4 +1,5 @@
 #include "checkbaby_mr60bha2.h"
+#include <cmath>
 #include <cstdio>
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
@@ -84,9 +85,14 @@ void CheckBabyMR60BHA2Component::set_research_bit(uint8_t bit, bool enabled) {
 
 void CheckBabyMR60BHA2Component::update_research(float ResearchConfig::*field, float value) {
   auto candidate = this->research_config_;
-  if (candidate.*field == value) return;
   candidate.*field = value;
   if (!checkbaby_mr60bha2_dsp::ResearchSweep::valid_config(candidate)) return;
+  // Direct API writes can bypass the UI step size. Snap only valid inputs
+  // to the YAML grid so Lab Record describes the exact settings used.
+  const float steps_per_unit = field == &ResearchConfig::window_s ? 2.0f
+                             : field == &ResearchConfig::radius_hz ? 200.0f : 20.0f;
+  candidate.*field = std::round(value * steps_per_unit) / steps_per_unit;
+  if (candidate.*field == this->research_config_.*field) return;
   this->research_config_ = candidate;
   this->clear_research_();
 }
