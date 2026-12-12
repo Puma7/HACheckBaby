@@ -14,12 +14,18 @@ import yaml
 HERE = Path(__file__).resolve().parent
 CUSTOM = HERE / "mr60bha2-checkbaby.yaml"
 STOCK = HERE.parent / "docs/examples/esphome-mr60bha2.yaml"
+PROBE = HERE / "tests/c6-crossings.yaml"
 
 
 def check_templates() -> None:
     """Portable wiring checks. The real ESPHome schema and compiler run separately."""
     config = yaml.load(CUSTOM.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     stock = yaml.load(STOCK.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    probe = yaml.load(PROBE.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    if set(probe) != {"esp32", "esphome"} or probe["esp32"] != config["esp32"]:
+        raise ValueError("The isolated crossing probe must use the same C6 target")
+    if probe["esphome"]["name"] == config["substitutions"]["name"]:
+        raise ValueError("The crossing probe requires a separate build directory")
     for data in (config, stock):
         for key in ("breath_rate", "heart_rate", "distance"):
             if data["sensor"][0][key].get("force_update") != "true":
@@ -95,6 +101,10 @@ def compile_c6(folder: Path) -> None:
         if not result.returncode or "Expected finite bounds" not in result.stdout + result.stderr:
             raise ValueError(f"Failed to reject invalid {axis} bounds as expected")
     subprocess.run([*command, "compile", CUSTOM.name], cwd=folder, check=True)
+    # Separate synthetic link probe. Nothing is injected into the live image.
+    shutil.copyfile(PROBE, folder / PROBE.name)
+    shutil.copyfile(PROBE.with_name("c6_crossings.h"), folder / "c6_crossings.h")
+    subprocess.run([*command, "compile", PROBE.name], cwd=folder, check=True)
 
 
 if __name__ == "__main__":
