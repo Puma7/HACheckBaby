@@ -1,5 +1,7 @@
 # Radarforschung R1 · 12. Dezember 2026
 
+[Weiter zu R2](adaptive/README.de.md) · Der gemeinsame Prüflauf umfasst die neun R1-Tabellen und zwei R2-Tabellen.
+
 [English](README.md) · [Versuchsplan](PLAN.de.md) · [Firmwarebasis](https://github.com/Puma7/HACheckBaby/tree/9f7e0dcf5fe85e91bef9a6ab0e73907ab740b7e5) · [Prüfsummen](reference.json)
 
 **Die größte offene Frage ist die Herkunft der Schwingung.** Wurden identische Messpunkte einmal dem Ziel und einmal einer fremden Quelle zugeschrieben, meldeten alle lokal nachzentrierten Varianten bei der fremden Quelle 64/64 Werte je Bedingung. Ein anderer Frequenzschätzer allein kann diesen Unterschied nicht erkennen. Für den nächsten Prüfstand sind zwei unabhängig ansteuerbare Bewegungsquellen deshalb wichtiger als ein noch feineres Frequenzraster.

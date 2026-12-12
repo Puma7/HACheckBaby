@@ -64,6 +64,12 @@
       "rows": 300,
       "reference_sha256": "9c14ef0570dbd8ce012ed947212fc1119f91278d245e13389656adc2ea7ba602",
       "different_rows": 0
+    },
+    "adaptive/weak": {
+      "sha256": "f9d8c48d5d258620c81dd65266629b07f1f62d813a35be027224dcf8dfa94101",
+      "rows": 30,
+      "reference_sha256": "f9d8c48d5d258620c81dd65266629b07f1f62d813a35be027224dcf8dfa94101",
+      "different_rows": 0
     }
   }
 }
