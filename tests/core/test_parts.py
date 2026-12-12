@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import itertools
 
 import pytest
@@ -80,7 +81,7 @@ def test_parse_rejects_nan_confidence() -> None:
 
 
 def test_unreadable_values_never_read_as_harmless() -> None:
-    parsed = _assessment(airway_risk="???", position="floating", face_visible="maybe", view_ok="maybe", confidence=7)
+    parsed = _assessment(airway_risk="???", position="floating", face_visible="maybe", view_ok="maybe", confidence=1.0)
     assert parsed.airway_risk == "possible"
     assert parsed.position == "unknown"
     assert parsed.face_visible is None
@@ -119,7 +120,7 @@ def test_ai_can_only_produce_its_own_alert_kinds() -> None:
 
 
 def test_single_assessment_never_reaches_critical() -> None:
-    worst = _assessment(airway_risk="likely", position="prone", view_ok=False, assessment="critical", confidence=1.0)
+    worst = _assessment(airway_risk="likely", position="prone", view_ok=True, assessment="critical", confidence=1.0)
     levels = {item.level for item in evaluate_assessment(worst, None, AgeProfile.NEWBORN)}
     assert AlertLevel.CRITICAL not in levels
     assert AlertLevel.WARNING in levels
@@ -161,7 +162,7 @@ def test_hidden_face_raises_airway_risk() -> None:
     assert [(i.kind, i.level) for i in evaluate_assessment(warn, None, AgeProfile.NEWBORN)] == [
         (AlertKind.AIRWAY_RISK, AlertLevel.WARNING)
     ]
-    assert [(i.kind, i.level) for i in evaluate_assessment(warn, warn, AgeProfile.NEWBORN)] == [
+    assert [(i.kind, i.level) for i in evaluate_assessment(replace(warn, at=120), warn, AgeProfile.NEWBORN)] == [
         (AlertKind.AIRWAY_RISK, AlertLevel.CRITICAL)
     ]
 
@@ -194,7 +195,7 @@ def test_prone_position_by_age(profile: AgeProfile, single: AlertLevel | None, c
         return found[0] if found else None
 
     assert level(None) is single
-    assert level(prone) is confirmed
+    assert level(replace(prone, at=80)) is confirmed
 
 
 def test_nothing_is_raised_for_a_child_that_is_not_in_bed() -> None:
@@ -206,7 +207,7 @@ def test_blocked_camera_view_warns_once_confirmed() -> None:
     blocked = _assessment(view_ok=False, hazards="")
     assert evaluate_assessment(blocked, None, AgeProfile.NEWBORN)[0].level is AlertLevel.INFO
     assert needs_recheck(evaluate_assessment(blocked, None, AgeProfile.NEWBORN))
-    assert evaluate_assessment(blocked, blocked, AgeProfile.NEWBORN)[0].level is AlertLevel.WARNING
+    assert evaluate_assessment(replace(blocked, at=120), blocked, AgeProfile.NEWBORN)[0].level is AlertLevel.WARNING
 
 
 def test_fine_assessment_needs_no_recheck() -> None:

@@ -12,6 +12,7 @@ DEFAULTS: dict[str, float | bool | None] = {
     "door": False,
     "presence": True,
     "smoke": False,
+    "siren_online": True,
     "internet": True,
 }
 

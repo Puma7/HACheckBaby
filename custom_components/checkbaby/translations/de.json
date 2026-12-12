@@ -96,6 +96,8 @@
       }
     },
     "error": {
+      "duplicate_place": "Bitte einen eindeutigen Namen für den Schlafplatz wählen.",
+      "bad_engine_id": "1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.",
       "name_required": "Bitte einen Namen eingeben.",
       "no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
       "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
@@ -290,6 +292,8 @@
         }
       },
       "error": {
+        "duplicate_place": "Bitte einen eindeutigen Namen für den Schlafplatz wählen.",
+        "bad_engine_id": "1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.",
         "name_required": "Bitte einen Namen eingeben.",
         "no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
         "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",

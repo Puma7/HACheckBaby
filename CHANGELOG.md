@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Before upgrading
+
+- **Withdrawn guidance.** This section supersedes earlier claims about crib mounting, camera fit, collision checks, radar accuracy and alert readiness. Keep all devices, power supplies and the entire cable path at least 1 m from every part of the cot and out of reach. Attach nothing to the cot. Use independent supports that cannot fall into it. Retire previous prints. The revised [models](hardware/3d-prints/README.md) are bench prototypes only. The basic Reolink E1 requires a Home Hub or NVR for RTSP. Verify the exact camera revision.
+- **Keep the breathing-movement alert off.** No physical validation of this revision has been completed. Synthetic inputs and C++/Rust agreement cannot establish target attribution, accuracy on infants, clinical safety, cable retention, load capacity or real phone and siren delivery. Neither coverage nor a quiet trial establishes sensitivity. Continue direct supervision, safe sleep practices and an independent audio monitor. See the [bench protocol](hardware/README.md).
+- **Upgrade the optional video engine to 0.2.0 together with the integration.** Earlier payloads cannot establish a live source. Synchronize clocks and use the fixed `checkbaby/engine` prefix with a 0.5–5 s publish interval. State messages require the latest accepted frame's UTC timestamp, the boolean `synthetic: false`, valid status, confidence, motion and rate fields. Lab streams use `checkbaby/lab/engine`. Stale, repeated, malformed and simulated observations cannot renew live evidence. See [MQTT migration](engine/README.md).
+- **Check older radar sensors and saved settings.** Rate reports and status without a heartbeat expire after 15 s. For a deduplicated status, select the matching heartbeat counter and verify that it advances within 8 s. A standalone distance sensor still uses a separate 120 s limit. Check that repeated values reach HA. A frozen display or missing report cannot establish that movement stopped. With working audio, loss of optional radar in shadow mode can appear as INFO without waking anyone.
+- **XIAO ESP32-C6.** Back up the current settings before any bench upgrade. Put durable calibration in the YAML hub. Live control changes are temporary and revert on restart or OTA. Radial limits are independent of Y bounds. The experimental ESPHome component processes UART data without replacing the closed radar firmware. See [device checks](docs/development/radar-validation.md).
+
+### Behavior changes
+
+- The radar processing checks sampling cadence, signal ambiguity, malformed frames, multiple targets and position conflicts. Expect more unknown readings. Fresh evidence must be established after interruptions. Low positive fallback rates require explicit opt-in and occupancy confirmation before they count as no movement. Untimed Rust replay reports diagnostic counts only.
+- An unanswered live critical movement alert can survive signal loss. Phone **Seen** and **Quiet for 5 min** apply only to the incident on that notification. Old actions cannot acknowledge a new incident. The HA buttons and services still apply across the selected child's alerts. Snooze cannot silence a critical alert.
+- Shared local alarms track demand across children. Failed commands are retried against reported device state. Local-only operation and unsuccessful critical push attempts can trigger the local path immediately. A successful service call cannot confirm that a sound was heard. Repeat the end-to-end function and outage tests after upgrading.
+- Privacy and sleep-place changes invalidate pending AI results. Quick checks no longer reuse an old assessment after a failed request. Privacy mode suppresses scheduled reports and camera references in pushes. Data already sent cannot be recalled.
+- The video engine rejects degraded capture windows and reports loss of fresh data. Standalone radar automations distinguish lost data from sustained low readings. Reimport changed blueprints and check their inputs, including the optional [outage buzzer](blueprints/automation/checkbaby/outage_buzzer.yaml).
+
 ## 0.0.6
 
 - **Default branch `main` & full HACS / Home Assistant Marketplace readiness:**

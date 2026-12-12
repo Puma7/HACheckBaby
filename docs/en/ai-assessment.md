@@ -61,7 +61,7 @@ The model has to fill in these fields:
 
 The answer is treated as untrusted. If a required field is missing, the whole answer is rejected. A value that is not in the list is replaced by the cautious choice: an unreadable airway value becomes "possible", never "none".
 
-The plan foresaw a series of three or four images. AI Task delivers one current image per camera, so the confirmation works through a second look after 15 seconds instead.
+Each request returns one assessment. CheckBaby may request another look after 15 seconds. The provider interface cannot guarantee that the camera supplies a different frame.
 
 ## When it runs
 
@@ -72,18 +72,18 @@ Automatic assessments need all of this: an AI task and the consent (from the set
 | State change | The state becomes "Crying" or "Awake". |
 | No breathing movement | The breathing-movement rule starts to hold, also in shadow mode. |
 | Routine | Every 10 minutes (number "AI routine check interval", 2 to 60 minutes), counted from the last automatic assessment. |
-| Second look | 15 seconds after an assessment that produced an airway or prone warning, or a first "camera view blocked". Only once; a second look never schedules a third. |
+| Second look | Eligible 15 seconds after an airway or prone warning or a first camera obstruction hint, subject to the priority limits. A second look cannot schedule a third. |
 | Manual | The button "AI check now", the action `checkbaby.assess_now`, or `checkbaby.quick_check` with `with_ai`. |
 
 Only one assessment runs at a time.
 
-A manual assessment is carried out whenever AI tasks, consent and a camera entity are configured and privacy mode is off. It ignores the switch "AI assessment", the budget and whether Monitoring is on. While Monitoring is off, its result is displayed but raises no alert.
+Manual requests bypass the budget and AI assessment switch. They require consent, a configured AI task, a camera at the active sleep place, privacy mode off and no other assessment running. When Monitoring is off, a result can be displayed but cannot raise an alert.
 
-**In privacy mode no assessment is carried out at all, not even a manual one.** No image is sent; the button only reports that privacy mode is on, and the action returns an empty result.
+**Privacy mode blocks manual AI requests too.** A quick check uses only the result of its own request. A failed, skipped or blocked check omits any previous AI verdict from its current summary.
 
 ### The result of "AI check now"
 
-The button "AI check now" always shows what came of it: in Home Assistant's notifications (the bell in the sidebar) and as a notification on the phone on duty. A newer result replaces the older one.
+“AI check now” reports results in Home Assistant and to the phone on duty. New results replace older ones. A result from a context that has changed is discarded.
 
 - **If a check ran,** you read the AI's verdict, how sure it is and its reason in one sentence, for example "Looks fine (90 % sure). The child lies on its back and the face is free." The verdicts are "Looks fine", "Worth a look", "Please check" and "Possible danger".
 - **If no check ran,** you read why: no AI task is chosen, sending pictures is not confirmed, privacy mode is on, the active sleep place has no camera entity, or a check is already running.
@@ -93,10 +93,11 @@ The action `checkbaby.assess_now` behaves as before: it returns the data and sho
 
 ## Budget, timeout and fallback
 
-- **Budget:** at most the configured number of calls in any 60 minutes. When it is used up, routine assessments are skipped until calls drop out of the hour. Safety-critical checks (confirming second look and "No breathing movement") as well as manual assessments are always carried out and count towards the budget. The sensor "AI calls in the last hour" shows the count. With a routine check every 10 minutes, expect roughly 6 calls per hour plus the event-driven ones; the cost depends on your provider.
+- **Regular budget.** The configured limit applies to automatic routine and state-change checks over a rolling hour. Manual and priority calls count towards its usage.
+- **Priority limits.** “No breathing movement” and second looks share a ceiling of four priority calls per rolling hour. Two calls for the same reason must be at least 120 seconds apart. These limits apply even with ordinary budget left. A denied check is logged as `ai_skipped` and discarded. A confirmation may never arrive. Deterministic alerts continue independently.
 - **Fallback order:** the AI tasks are asked in the order you chose. The first usable answer wins. This is how you put a cloud model first and a local model second, or the other way round.
-- **Timeout:** each AI task has 20 seconds. A timeout, an error or an unusable answer moves on to the next task.
-- **If none answers:** the binary sensor "AI assessment available" turns off and nothing else changes. A check started with the button "AI check now" also says so in its result. The deterministic alerts work as before. An AI that cannot be reached never results in "all fine".
+- Each AI task has 20 seconds. On timeout, error or unusable data, CheckBaby checks consent, privacy and the active sleep place again before contacting the next task.
+- When no provider returns a usable answer, AI assessment available turns off. An outage gives no evidence that a problem has ended.
 
 One assessment counts as one call towards the budget, however many AI tasks had to be tried.
 
@@ -106,7 +107,9 @@ The AI can only create, change and clear five alerts of its own: **Airway risk**
 
 When a deterministic **"No breathing movement"** alert triggers an automatic priority AI check, CheckBaby sends the AI's one-sentence result straight to all parents as an additional context message — without clearing, lowering or delaying the critical alert.
 
-"Confident" below means a confidence of at least 0.5. "Confirmed" means that the assessment before this one, at most 180 seconds earlier, said the same.
+“Confident” requires a usable view and confidence of at least 0.5. Missing, nonnumeric, nonfinite or out-of-range confidence values invalidate the answer. The valid range is 0 through 1 inclusive. A critical AI alert requires two consecutive assessments of the same sleep place that both meet these quality criteria and identify the same risk. The second must arrive strictly later and within 180 seconds of the first.
+
+Before calling a provider, CheckBaby requests one additional still from the camera for local comparison. It keeps only a digest in memory between checks. If either comparison image is unavailable or both are byte-identical, a first warning can still be raised, but the result cannot confirm a critical risk or lower an existing warning. The AI service retrieves its own attachment separately. A changing timestamp overlay or compression noise can change the bytes of a frozen scene. This check can reject duplicates but cannot certify the age or independence of the provider's images.
 
 | What the AI reports | Result |
 |---|---|
@@ -117,17 +120,19 @@ When a deterministic **"No breathing movement"** alert triggers an automatic pri
 | Position "prone", toddler profile | Nothing |
 | Child in bed, position "standing", toddler profile | **Warning** if confident, otherwise a hint |
 | Loose objects named | **Warning** in the newborn profile (when confident), otherwise a hint, with the objects in the alert details |
-| View not ok (or unreadable `view_ok`) | Hint; **warning** once confirmed |
+| Obstructed view or unreadable `view_ok` | Hint. Two such assessments more than zero and at most 180 seconds apart raise a camera **warning**. |
 
 So on its own, with a single image, the AI reaches a warning at most. Critical needs two assessments in a row that see the same defined danger.
 
-An AI alert ends when a later assessment no longer reports its cause, and it drops to a lower level when a later assessment reports the cause as less serious. For example, a confident "possible" after a "likely" lowers an airway warning to a hint, and the notification is then removed from the phones. One exception protects against an unsure look: an assessment that is not confident neither ends nor lowers an AI alert that is at warning or above. The AI alerts are also cleared when Monitoring is switched off, privacy mode is switched on or someone is with the child.
+An obstructed, missing or uncertain view cannot clear or lower an existing AI warning or critical alert. A later usable and confident assessment can do so if it reports that the risk has disappeared or diminished. Turning Monitoring off, enabling privacy mode or attending the child resets AI alerts.
 
 Once raised, an AI alert behaves like any other alert of its level: a critical one goes to all phones, repeats every 30 seconds and switches on the local alarm after a minute until someone taps "Seen" (see [How it works](how-it-works.md#the-three-alert-levels)). The next routine assessment may be up to the routine interval away, so acknowledge it yourself after you have checked.
 
 ## Comparing AI models
 
-Before trusting a cloud or local model (for example Gemini vs. an Ollama vision model), you can run [`scripts/benchmark_ai.py`](../../scripts/benchmark_ai.py) against a set of test photos of **a doll or an empty crib** (never real children) copied into Home Assistant's `/media` folder. It sends CheckBaby's exact prompt and schema to one or more `ai_task` entities, scores every answer through `parse_assessment` and `evaluate_assessment`, and prints a Markdown table of valid-JSON rate, field accuracy, missed alerts, false warnings and latency.
+Use [`scripts/benchmark_ai.py`](../../scripts/benchmark_ai.py) only with test images of **a doll or an empty crib** in Home Assistant’s media folder. The summary scores first looks only. `expected_alerts` refers to actionable first-look findings. A model with no labelled fields has `N/A` field accuracy.
+
+To opt in to a pair, add `"recheck_media_content_id": "media-source://media_source/local/bench/second.jpg"` to a case. In live mode this may make one extra billable request after 15 seconds if the policy requests another look and the priority budget permits it. The observations table reports the two results separately. The archive stores media IDs and timestamps. Offline scoring cannot confirm an observation without a matching second response. Different media IDs cannot establish that the pixels differ.
 
 ## Privacy and consent
 
@@ -136,6 +141,7 @@ Before trusting a cloud or local model (for example Gemini vs. an Ollama vision 
 - **Check your provider's terms.** Depending on the plan, a provider may use submitted images to train its models. For Gemini, check whether you are on a paid plan and what it says about this.
 - **CheckBaby does not store images.** It keeps the latest answer in memory (fields and the one-sentence reason) and shows it in the sensors "AI assessment" and "Position". The sentence appears in notifications. The planned debug archive for images is not implemented.
 - **Home Assistant may keep the sentence in its history**, because it is an attribute of the sensor "AI assessment".
-- **Privacy mode stops every assessment**, the automatic ones and the manual one. While it is on, no image is sent to an AI task.
+- **Context changes.** Changing the sleep place, privacy setting or consent, or unloading the integration, invalidates pending checks. An image already delivered to a provider cannot be recalled.
+- **Privacy and notifications.** Scheduled morning reports and interruption notices are suppressed. Smoke and CO alerts remain active. Outgoing notifications, including explicitly requested tests, omit camera references.
 
 See also [Safety and privacy](safety-and-privacy.md).

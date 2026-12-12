@@ -207,47 +207,33 @@ trigger_variables:
   high: !input high
   enable_entity: !input enable_entity
 
+  range_enabled: !input range_enabled
+
 triggers:
-  # No number at all. The template stays true while the state flips between
-  # "unknown" and "unavailable", so the time counts from the last number.
+  # Include enable and presence in the predicates. Turning either on now
+  # takes the same path as an ordinary sensor change. Invalid states form
+  # one continuous episode, even across unknown <-> unavailable.
   - trigger: template
     id: missing
-    value_template: "{{ not is_number(states(rate_entity)) }}"
-    for:
-      seconds: !input missing_time
-  # A number that has not been reported again for too long. A 0 that stands
-  # only counts while someone is in bed: the MR60BHA2 publishes 0 together
-  # with "no target" and may not repeat it while the bed stays empty.
-  - trigger: template
-    id: missing
-    value_template: >-
+    value_template: &missing >-
       {% set s = states[rate_entity] %}
-      {{ s is not none and is_number(s.state)
-         and (s.state | float > 0 or is_state(presence_entity, 'on'))
-         and (now() - s.last_reported).total_seconds() > missing_s }}
+      {{ (enable_entity == '' or is_state(enable_entity, 'on'))
+         and (s is none or not is_number(s.state)
+              or ((s.state | float > 0 or is_state(presence_entity, 'on'))
+                  and (now() - s.last_reported).total_seconds() > missing_s)) }}
   - trigger: template
     id: range
-    value_template: >-
+    value_template: &outside >-
       {% set r = states(rate_entity) %}
-      {{ low < high and is_number(r) and r | float > 0
-         and (r | float < low or r | float > high) }}
-    for:
-      seconds: !input range_time
-  # A template trigger fires only when it turns true. Faults that already exist
-  # when Home Assistant starts, when automations are reloaded, when the enable
-  # switch turns on or when someone gets into bed are checked by these.
+      {{ range_enabled and low < high and (enable_entity == '' or is_state(enable_entity, 'on'))
+         and (presence_entity == '' or is_state(presence_entity, 'on'))
+         and is_number(r) and r | float > 0 and (r | float < low or r | float > high) }}
   - trigger: homeassistant
     event: start
     id: start
   - trigger: event
     event_type: automation_reloaded
     id: start
-  - trigger: template
-    id: enabled
-    value_template: "{{ enable_entity != '' and is_state(enable_entity, 'on') }}"
-  - trigger: template
-    id: in_bed
-    value_template: "{{ presence_entity != '' and is_state(presence_entity, 'on') }}"
   # Each notification goes out in a run of its own, so that a notify service
   # that does not exist cannot keep the other phones from being told.
   - trigger: event
@@ -255,72 +241,72 @@ triggers:
     event_type: checkbaby_radar_notify
 
 variables:
-  range_enabled: !input range_enabled
   record_only: !input record_only
   targets: !input notify_targets
   language: !input language
   child: !input child_name
-  # When this run started, and whether the range was already broken then.
-  t0: "{{ now().timestamp() }}"
-  outside_at_t0: &outside >-
-    {% set r = states(rate_entity) %}
-    {{ low < high and is_number(r) and r | float > 0
-       and (r | float < low or r | float > high) }}
+  range_s: !input range_time
+  missing_now: *missing
+  outside_now: *outside
+  kind: >-
+    {% if trigger.id == 'start' %}
+      {{ 'missing' if missing_now else 'range' if outside_now else 'none' }}
+    {% else %}{{ trigger.id }}{% endif %}
 
 conditions:
-  - condition: or
-    conditions:
-      - condition: template
-        value_template: >-
-          {{ trigger.id == 'send' and trigger.event.data.automation == this.entity_id }}
-      - condition: and
-        conditions:
-          - condition: template
-            value_template: "{{ trigger.id != 'send' }}"
-          - condition: template
-            value_template: "{{ enable_entity == '' or is_state(enable_entity, 'on') }}"
+  - condition: template
+    value_template: >-
+      {{ (kind == 'send' and not record_only and trigger.event.data.automation == this.entity_id)
+         or (kind == 'missing' and missing_now) or (kind == 'range' and outside_now) }}
 
 actions:
   - if:
       - condition: trigger
         id: send
     then:
+      - condition: template
+        value_template: >-
+          {{ (now() - trigger.event.time_fired).total_seconds() < 5
+             and trigger.event.data.action.startswith('notify.')
+             and (trigger.event.data.action in targets or trigger.event.data.action[7:] in targets)
+             and (trigger.event.data.message == 'clear_notification'
+                  or (enable_entity == '' or is_state(enable_entity, 'on'))
+                  and ((trigger.event.data.kind == 'missing' and missing_now)
+                       or (trigger.event.data.kind == 'range' and outside_now))) }}
       - action: "{{ trigger.event.data.action }}"
         data:
           title: "{{ trigger.event.data.title }}"
           message: "{{ trigger.event.data.message }}"
           data: "{{ trigger.event.data.data }}"
       - stop: sent
-  - if:
-      - condition: trigger
-        id: start
-    then:
-      # Give the radar time to connect after the start.
-      - delay:
-          seconds: "{{ missing_s }}"
+  # A candidate owns the hold timer. Cancel immediately on recovery or
+  # disable, even if the fault later recurs before the original deadline.
+  # At entry only credit a duration that last_changed actually proves.
   - variables:
-      in_bed_now: "{{ presence_entity == '' or is_state(presence_entity, 'on') }}"
-      outside_now: *outside
-      missing_now: >-
+      remaining: >-
         {% set s = states[rate_entity] %}
-        {{ s is none or not is_number(s.state)
-           or ((s.state | float > 0 or is_state(presence_entity, 'on'))
-               and (now() - s.last_reported).total_seconds() > missing_s) }}
-      # Whether the fault was already there when this run started. After a
-      # start or reload only those are reported here; one that begins later is
-      # caught by its own trigger, and would otherwise be reported twice.
-      missing_at_t0: >-
-        {% set s = states[rate_entity] %}
-        {{ s is none
-           or (not is_number(s.state) and s.last_changed.timestamp() <= t0)
-           or (is_number(s.state) and (s.state | float > 0 or is_state(presence_entity, 'on'))
-               and t0 - s.last_reported.timestamp() > missing_s) }}
-      kind: >-
-        {% if trigger.id == 'missing' %}{{ 'missing' }}{% elif trigger.id == 'range' %}{{ 'range' }}{% elif trigger.id == 'start' and missing_now and missing_at_t0 %}{{ 'missing' }}{% elif trigger.id == 'enabled' and missing_now %}{{ 'missing' }}{% elif trigger.id in ['start', 'enabled', 'in_bed'] and outside_now and (trigger.id != 'start' or outside_at_t0) %}{{ 'range' }}{% else %}{{ 'none' }}{% endif %}
+        {% set age = (now() - s.last_changed).total_seconds() if s is not none else 0 %}
+        {% if kind == 'missing' and s is not none and is_number(s.state) %}{{ 0 }}
+        {% else %}{{ [0, (missing_s if kind == 'missing' else range_s) - age] | max }}{% endif %}
+  - if: "{{ remaining > 0 }}"
+    then:
+      - wait_template: >-
+          {% set s = states[rate_entity] %}
+          {% set enabled = enable_entity == '' or is_state(enable_entity, 'on') %}
+          {% set numeric = s is not none and is_number(s.state) %}
+          {{ not enabled or (numeric if kind == 'missing' else
+             (not numeric or s.state | float <= 0 or low <= s.state | float <= high
+              or (presence_entity != '' and not is_state(presence_entity, 'on')))) }}
+        timeout:
+          seconds: "{{ remaining }}"
+      - condition: template
+        value_template: "{{ not wait.completed }}"
+  - variables:
+      still_missing: *missing
+      still_outside: *outside
   - condition: template
-    value_template: "{{ kind != 'none' }}"
-  - condition: template
-    value_template: "{{ kind != 'range' or (range_enabled and in_bed_now) }}"
+    value_template: >-
+      {{ still_missing if kind == 'missing' else (still_outside and not still_missing) }}
   - variables:
       tag: "checkbaby_radar_{{ kind }}_{{ this.entity_id | replace('automation.', '') }}"
       rate: "{{ states(rate_entity) }}"
@@ -341,6 +327,7 @@ actions:
         - event: checkbaby_radar_notify
           event_data:
             automation: "{{ this.entity_id }}"
+            kind: "{{ kind }}"
             action: >-
               {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
             title: "{{ title }}"
@@ -382,6 +369,7 @@ actions:
         - event: checkbaby_radar_notify
           event_data:
             automation: "{{ this.entity_id }}"
+            kind: "{{ kind }}"
             action: >-
               {{ repeat.item if repeat.item.startswith('notify.') else 'notify.' ~ repeat.item }}
             title: ""

@@ -16,7 +16,7 @@ CheckBaby ist ein Aufmerksamkeits- und Komfortsystem für Eltern. Es sagt dir, w
 
 Was daraus für dich folgt:
 
-- Behalte ein einfaches Babyphone als Rückfallebene, mindestens bis CheckBaby zwei Wochen daneben gelaufen ist, ohne ein Weinen zu verpassen und ohne unbemerkt auszufallen.
+- Behalte ein unabhängiges Audio-Babyphone. Ein störungsfreier Probelauf belegt keine zuverlässige Erkennung.
 - Lass ein stilles Handy nie das Nachsehen bei deinem Kind ersetzen.
 - Wiederhole den Testalarm regelmäßig.
 - Es ist keine Reiselösung. Unterwegs bleibt ein einfaches Gerät die vernünftige Wahl.

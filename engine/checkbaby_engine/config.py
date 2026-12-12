@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import os
 import re
 from collections.abc import Mapping
@@ -178,12 +179,14 @@ def _coerce(key: str, value: object) -> str | int | float:
         if kind is str:
             return str(value)
         number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
         if kind is int:
             if number != int(number):
                 raise ValueError
             return int(number)
         return number
-    except ValueError:
+    except (ValueError, OverflowError):
         # The value itself is not shown: it could be a secret in the wrong field.
         raise ConfigError(f"{key}: expected {kind.__name__}") from None
 
@@ -211,24 +214,36 @@ def _validate(config: Config) -> None:
     require(16 <= config.frame_width <= 320, "frame_width must be between 16 and 320")
     require(bool(mqtt.host), "mqtt_host is required")
     require(1 <= mqtt.port <= 65535, "mqtt_port must be between 1 and 65535")
-    require(
-        re.fullmatch(r"[^/+#\s]+(/[^/+#\s]+)*", mqtt.topic_prefix) is not None,
-        "topic_prefix must be a plain topic without wildcards or outer slashes",
-    )
-    require(0.5 <= mqtt.publish_interval_s <= 60.0, "publish_interval_s must be 0.5..60")
+    require(mqtt.topic_prefix == "checkbaby/engine", "topic_prefix must be checkbaby/engine for Home Assistant")
+    require(0.5 <= mqtt.publish_interval_s <= 5.0, "publish_interval_s must be 0.5..5")
     require(
         config.log_level in ("DEBUG", "INFO", "WARNING", "ERROR"),
         "log_level must be DEBUG, INFO, WARNING or ERROR",
     )
-    require(0.0 < signal.band_low_hz < signal.band_high_hz, "band_low_hz must be below band_high_hz")
+    require(
+        0.1 <= signal.band_low_hz < signal.band_high_hz <= 2.0,
+        "band_low_hz must be below band_high_hz, both in 0.1..2 Hz",
+    )
     require(
         signal.min_fps > 2.0 * signal.band_high_hz,
         "min_fps must be more than twice band_high_hz",
     )
     require(
-        3.0 / signal.band_low_hz <= signal.min_window_s <= signal.window_s,
-        "min_window_s must cover three of the slowest breaths and not exceed window_s",
+        3.0 / signal.band_low_hz <= signal.min_window_s <= signal.window_s <= 60.0,
+        "min_window_s must cover three of the slowest cycles and not exceed window_s (max 60 s)",
     )
+    require(
+        (signal.band_high_hz - signal.band_low_hz) * signal.min_window_s >= 3.0,
+        "band_high_hz - band_low_hz must cover at least three FFT bins at min_window_s",
+    )
+    require(0.0 < signal.peak_halfwidth_hz < signal.band_high_hz - signal.band_low_hz, "invalid peak_halfwidth_hz")
+    require(0.0 <= signal.min_amplitude <= 100.0, "min_amplitude must be 0..100")
+    require(0.0 <= signal.gross_motion_threshold <= 100.0, "gross_motion_threshold must be 0..100")
+    require(0.0 <= signal.dark_level < signal.saturated_level <= 255.0, "invalid dark_level or saturated_level")
+    require(0.0 <= signal.max_saturated_fraction <= 1.0, "max_saturated_fraction must be 0..1")
+    require(0.0 <= signal.min_contrast <= 100.0, "min_contrast must be 0..100")
+    require(0.0 <= signal.max_noise <= 1.0, "max_noise must be 0..1")
+    require(0.5 <= signal.stale_after_s <= 5.0, "stale_after_s must be 0.5..5")
     require(0.0 < signal.periodic_confidence <= 1.0, "periodic_confidence must be in (0, 1]")
     require(signal.grid >= 2, "grid must be at least 2")
     require(

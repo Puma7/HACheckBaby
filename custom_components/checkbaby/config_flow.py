@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import re
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -244,6 +245,8 @@ def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str
     errors: dict[str, str] = {}
     if not str(data.get(CONF_PLACE_NAME, "")).strip():
         errors[CONF_PLACE_NAME] = "name_required"
+    if data.get(CONF_ENGINE_ID) and not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(data[CONF_ENGINE_ID])):
+        errors[CONF_ENGINE_ID] = "bad_engine_id"
     has_source = any(
         data.get(key)
         for key in (
@@ -462,6 +465,8 @@ class SleepPlaceFlow(ConfigSubentryFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             data, errors = validate_place(user_input)
+            if self._duplicate(data):
+                errors[CONF_PLACE_NAME] = "duplicate_place"
             if not errors:
                 return self.async_create_entry(title=str(data.pop(CONF_PLACE_NAME)), data=data)
 
@@ -471,12 +476,21 @@ class SleepPlaceFlow(ConfigSubentryFlow):
             errors=errors,
         )
 
+    def _duplicate(self, data: dict[str, Any], editing: str | None = None) -> bool:
+        name = str(data.get(CONF_PLACE_NAME, "")).casefold()
+        return any(
+            key != editing and item.title.strip().casefold() == name
+            for key, item in self._get_entry().subentries.items()
+        )
+
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Change a sleep place."""
         subentry = self._get_reconfigure_subentry()
         errors: dict[str, str] = {}
         if user_input is not None:
             data, errors = validate_place(user_input)
+            if self._duplicate(data, subentry.subentry_id):
+                errors[CONF_PLACE_NAME] = "duplicate_place"
             if not errors:
                 return self.async_update_and_abort(
                     self._get_entry(), subentry, title=str(data.pop(CONF_PLACE_NAME)), data=data

@@ -97,18 +97,26 @@ class SleepPlaceSelect(CheckBabyEntity, SelectEntity):
     @property
     def options(self) -> list[str]:
         """Return the names of the sleep places."""
-        return [place.name for place in self.coordinator.places.values()]
+        return [self._label(key) for key in self.coordinator.places]
+
+    def _label(self, key: str) -> str:
+        # Legacy configurations can contain ambiguous labels. In that case
+        # qualify every option, so a literal label cannot collide with a suffix.
+        places = self.coordinator.places
+        if len({p.name.strip().casefold() for p in places.values()}) != len(places):
+            return f"{places[key].name} [{key}]"
+        return places[key].name
 
     @property
     def current_option(self) -> str | None:
         """Return the name of the active sleep place."""
         place = self.coordinator.active_place
-        return place.name if place else None
+        return self._label(place.place_id) if place else None
 
     async def async_select_option(self, option: str) -> None:
         """Monitor a different sleep place."""
         for place in self.coordinator.places.values():
-            if place.name == option:
+            if self._label(place.place_id) == option:
                 await self.coordinator.async_set_setting("active_place", place.place_id)
                 break
         self.async_write_ha_state()

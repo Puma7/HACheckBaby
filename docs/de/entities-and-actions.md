@@ -63,7 +63,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Überwachung | `switch.baby_uberwachung` | aus | Schaltet die Überwachung scharf. Solange sie aus ist, melden sich nur Rauch/CO und der Testalarm. |
 | Privatmodus | `switch.baby_privatmodus` | aus | Pausiert Erkennung und Benachrichtigungen, siehe [So funktioniert es](how-it-works.md#privatmodus). |
 | KI-Bewertung | `switch.baby_ki_bewertung` | an | Eine Pausentaste: Ausschalten hält die automatischen KI-Bewertungen an. „An" bewirkt für sich nichts; die Bewertung läuft, sobald eine KI-Aufgabe gewählt und die Einwilligung gegeben ist, in der Einrichtung oder unter Konfigurieren → KI-Bewertung. |
-| Atembewegungs-Alarm | `switch.baby_atembewegungs_alarm` | aus | Aus: „keine Atembewegung" wird nur aufgezeichnet (Schattenmodus). An: Es löst einen kritischen Alarm aus. Lies [Vitalquellen](vital-sources.md), bevor du ihn einschaltest. |
+| Atembewegungs-Alarm | `switch.baby_atembewegungs_alarm` | aus | Im Schattenmodus wird die Regel nur aufgezeichnet. Bei aktiviertem Schalter kann sie einen kritischen Alarm auslösen. **Lass ihn ausgeschaltet.** Siehe [Vitalquellen](vital-sources.md). |
 | Radar-Rate unter 5 heißt keine Atembewegung | `switch.baby_radar_rate_unter_5_heisst_keine_atembewegung` | aus | An: Eine Radar-Rate über 0 und unter 5 (die 1,0 des MR60BHA2) zählt als „keine Atembewegung“, solange ein Bett-Sensor „im Bett“ sagt. Aus: Sie ist kein Messwert. Siehe [Vitalquellen](vital-sources.md). |
 | Ton-Weiterleitung | `switch.baby_ton_weiterleitung` | aus | Spielt den Ton-Stream des Zimmers auf dem Lautsprecher, solange es Geräusch gibt. |
 | Hinweis: wach, aber ruhig | `switch.baby_hinweis_wach_aber_ruhig` | aus | Schickt dem Handy im Dienst einen leisen Hinweis, wenn das Kind aus dem Schlaf aufgewacht und eine Minute lang ruhig geblieben ist (kein Weinen). Kein Alarm. |
@@ -98,9 +98,11 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 
 ## Tasten
 
+**Auf dem Handy** quittiert „Gesehen“ nur den angezeigten Vorfall. „5 min Ruhe“ pausiert nur diese Warnung. Tasten einer älteren Benachrichtigung können keinen neuen Vorfall quittieren. **In Home Assistant** gelten die Tasten und Aktionen für alle entsprechenden Alarme des gewählten Kindes. Prüfe vorher alle offenen Alarme.
+
 | Name | Entitäts-ID | Was sie tut | Wo das Ergebnis erscheint |
 |---|---|---|---|
-| Gesehen | `button.baby_gesehen` | Quittiert alle aktiven Alarme. | Ihre Benachrichtigungen verschwinden von den Handys und aus den Benachrichtigungen von Home Assistant. |
+| Gesehen | `button.baby_gesehen` | Quittiert die aktiven Warnungen und kritischen Alarme dieses Kindes. | Alarme anderer Kinder bleiben aktiv. |
 | 5 Minuten Ruhe | `button.baby_5_minuten_ruhe` | Hält Warnungen fünf Minuten zurück. | Angezeigte Warnungen verschwinden von den Handys und aus den Benachrichtigungen von Home Assistant. |
 | Schnell-Check | `button.baby_schnell_check` | Fasst in ein oder zwei Sätzen zusammen, wie es dem Kind gerade geht. | In den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst. |
 | KI-Check jetzt | `button.baby_ki_check_jetzt` | Fragt die KI zu einem frischen Kamerabild, unabhängig vom Schalter „KI-Bewertung", vom Budget und davon, ob die Überwachung an ist. Solange der Privatmodus an ist, wird kein Bild gesendet. | In den Benachrichtigungen von Home Assistant und auf dem Handy im Dienst: das Urteil der KI mit Sicherheit und Begründung, oder der Grund, warum kein Check lief. Siehe [KI-Bewertung](ai-assessment.md#das-ergebnis-von-ki-check-jetzt). |

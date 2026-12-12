@@ -111,15 +111,12 @@ Ziel: Welche Kamera taugt, und lässt sich der Ton auf einen Lautsprecher legen?
 - [ ] Lässt sich der Ton-Stream auf einem Lautsprecher im Schlafzimmer abspielen (Mediaplayer → Medium abspielen)? Mit welcher Verzögerung?
 - [ ] Falls zwei Kameras da sind: beide 14 Tage laufen lassen, Aussetzer zählen.
 
-## 4. Radar: Vortest an Erwachsenen
+## 4. Radar am Prüfstand
 
-Ziel: Was liefern MR60BHA2 und FP2 wirklich?
-
-- [ ] MR60BHA2 mit [`esphome/mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) flashen (Profil `Adult (Desk Test)` wählen), 0,5 bis 1 m über einer liegenden Person. Atemrate, Puls und `vital_status` (`periodic` / `gross_motion` / `no_motion` / `bed_empty`) mit Smartwatch oder Pulsoximeter vergleichen.
-- [ ] Wie schnell reagiert `vital_status` auf `no_motion`, wenn man 20–25 s die Luft anhält?
-- [ ] Wechselt `vital_status` beim Aufstehen sauber auf `bed_empty` (und Atem-/Herzrate auf `unknown`) und ignoriert die 2D-Zone eine Person neben dem Bett?
-- [ ] FP2: Präsenz-Zone „Bett" lokal über HomeKit einbinden. Vitaldaten über das SleepRadar-Add-on: Verzögerung, Verhalten ohne Internet.
-- [ ] Beide Sensoren gleichzeitig am selben Bett: ändern sich die Werte?
+- [ ] **Halte Geräte, Netzteile, Akkus und den gesamten Kabelweg mindestens 1 m von jedem Teil des Bettes entfernt und außer Reichweite.** Befestige nichts am Bett. Verwende nur unabhängige Halterungen, die nicht ins Bett fallen können. Wenn die Messgeometrie das nicht zulässt, lass den Sensor weg. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warnt vor Strangulation durch Babyphone-Kabel.
+- [ ] Verbindung und Diagnose prüfen gemäß [ESPHome](../../esphome/README.de.md).
+- [ ] Nutze ein unabhängig gesteuertes Testziel, synchronisierte Zeitstempel und eine separate Referenz. Prüfe Stillstand, Schwingungen, ein zweites Ziel, Ausfälle, Wiederverbindung und verspätete Meldungen. Verwende weder Kinder noch Atemversuche zur Abnahme. [Prüfplan](../../hardware/README.de.md).
+- [ ] Bei funktionierendem Ton und ausgeschaltetem Atembewegungs-Alarm (Standard) kann ein optionales Radar ausfallen und nur einen INFO-Eintrag (`vital_sensor`) auslösen, ohne Push oder lokalen Alarm. Im reinen Radar-Betrieb oder bei eingeschaltetem Atembewegungs-Alarm zählt ein erkannter Ausfall bei aktiver Überwachung als Überwachungsstörung. Die Zustellung hängt von HA, den eingerichteten Kanälen und der Stromversorgung ab. Prüfe Trennung und Wiederverbindung am Prüfstand. Behalte ein unabhängiges Audio-Babyphone.
 
 ## 5. CheckBaby selbst am echten System
 

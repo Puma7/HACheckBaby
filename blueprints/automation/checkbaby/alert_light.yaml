@@ -18,10 +18,9 @@ blueprint:
     silent channel, for example a lamp in the parents' bedroom.
 
 
-    It listens to the event entity "Alert" of a CheckBaby child. That entity
-    fires when an alert first sends a notification and when it rises to a
-    higher level; the attribute "level" is "warning" or "critical". Hints and
-    alerts that are only recorded do not fire it.
+    The "Unanswered alert" sensor supplies the highest unanswered level
+    across all alerts. Update CheckBaby with this blueprint. The old alert
+    event input remains for existing configurations and is no longer needed.
 
 
     The light is turned off when the binary sensor "Unanswered alert" turns
@@ -39,7 +38,8 @@ blueprint:
     min_version: 2024.10.0
   input:
     alert_event:
-      name: Alert event
+      name: Alert event (legacy, optional)
+      default: ""
       description: The event entity "Alert" of the child.
       selector:
         entity:
@@ -92,44 +92,34 @@ variables:
   critical_color: !input critical_color
   brightness: !input brightness
 
+  unanswered: !input unanswered_alert
+
 triggers:
-  # The state of an event entity is the time of its last event. After a restart
-  # Home Assistant restores the old time (unavailable -> old time); that is not
-  # a new alert, so changes from "unavailable" are ignored.
-  - trigger: state
-    entity_id: !input alert_event
-    not_from: unavailable
-    not_to:
-      - unavailable
-      - unknown
-    id: alert
+  # No from/to filters: a level-only update is significant.
   - trigger: state
     entity_id: !input unanswered_alert
-    from: "on"
-    to: "off"
-    id: answered
+  - trigger: homeassistant
+    event: start
+  - trigger: event
+    event_type: automation_reloaded
 
 actions:
   - choose:
-      - conditions:
-          - condition: trigger
-            id: alert
-          - condition: template
-            value_template: >-
-              {{ trigger.to_state is not none
-                 and trigger.to_state.attributes.get('level') in ['warning', 'critical'] }}
+      - conditions: "{{ is_state(unanswered, 'on') }}"
         sequence:
           - action: light.turn_on
             target:
               entity_id: !input light
             data:
+              # An older integration without the attribute must not downgrade
+              # an active incident. Show critical until upgraded.
               rgb_color: >-
-                {{ critical_color if trigger.to_state.attributes.get('level') == 'critical'
-                   else warning_color }}
+                {{ warning_color if state_attr(unanswered, 'level') == 'warning'
+                   else critical_color }}
               brightness_pct: "{{ brightness }}"
-      - conditions:
-          - condition: trigger
-            id: answered
+      - conditions: >-
+          {{ is_state(unanswered, 'off') and trigger.platform == 'state'
+             and trigger.from_state is not none and trigger.from_state.state == 'on' }}
         sequence:
           - action: light.turn_off
             target:

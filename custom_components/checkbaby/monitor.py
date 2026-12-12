@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, replace
+import math
 from typing import Any
 
 from .ai_policy import MIN_CONFIDENCE, evaluate_assessment, needs_recheck
@@ -137,6 +138,8 @@ class Monitor:
         # Rule alerts loaded by restore(); held briefly so tick 0 cannot wipe them before MQTT arrives.
         self._restored_rules: set[AlertKind] = set()
         self._restored_at: float | None = None
+        self._last_observation = now
+        self.local_only = False
 
     # -- inputs ------------------------------------------------------------
 
@@ -151,6 +154,7 @@ class Monitor:
             self._was_in_bed = True
             self.left_unattended = False
         elif in_bed is False:
+            self.signals.forget_breathing()
             if self._was_in_bed and not self.signals.caregiver_present(now, extra_s=delay_s):
                 self.left_unattended = True
             self._was_in_bed = False
@@ -180,6 +184,15 @@ class Monitor:
 
     def change_place(self, now: float) -> None:
         """A different sleep place is active: forget what the old one reported."""
+        self._enter(ChildState.UNKNOWN, now)
+        self.vital_log.update(False, {}, now)
+        self._ai_request = None
+        self._recheck_at = None
+        self._awake_note = False
+        self.ai_available = None
+        self.last_motion = None
+        for kind in AI_KINDS:
+            self.alerts.clear(kind, now)
         self.signals = Signals()
         self.durations = Durations()
         self._was_in_bed = False
@@ -195,10 +208,11 @@ class Monitor:
 
     def tick(self, now: float, profile: AgeProfile) -> None:
         """Re-evaluate state, rules and notification timing."""
+        self._last_observation = now
         settings = self.settings
         active = settings.armed and not settings.privacy
         self.alerts.everyone = settings.mode.value == "babysitter"
-        self.alerts.local_immediately = self.signals.internet is False
+        self.alerts.local_immediately = self.local_only or self.signals.internet is False
         self.alerts.snooze_until = settings.snooze_until
         if self.alerts.times.warning_escalate_s != settings.escalate_s:
             self.alerts.times = replace(self.alerts.times, warning_escalate_s=settings.escalate_s)
@@ -256,14 +270,35 @@ class Monitor:
             if now - self._restored_at >= RESTORE_HOLD_S:
                 self._restored_rules.clear()
         for item in desired:
-            is_new = item.kind not in self.alerts.active
-            self.alerts.raise_alert(item.kind, item.level, item.detail, now, shadow=item.shadow)
-            if is_new:
+            current = self.alerts.active.get(item.kind)
+            detail = item.detail
+            if item.kind is AlertKind.NO_BREATHING and current and not current.shadow and not current.acked:
+                # With two silent sources, losing one must not erase its
+                # contribution while the other still reports silence.
+                sources = set(current.detail.get("sources", [])) | set(detail["sources"])
+                detail = {**detail, "sources": sorted(sources)}
+            self.alerts.raise_alert(item.kind, item.level, detail, now, shadow=item.shadow)
+            if current is None:
                 self._log("alert", now, kind=item.kind.value, level=int(item.level), shadow=item.shadow, detail=item.detail)
                 if item.kind is AlertKind.NO_BREATHING:
                     self._ai_request = "no_breathing"
                     self.vital_log.hint(now, shadow=item.shadow)
         for kind in RULE_KINDS - wanted:
+            if kind is AlertKind.NO_BREATHING and active and settings.breathing_alert:
+                # Disconnect, conflicting occupancy or an expired sample is never
+                # a recovery. Only new observations from the original sources
+                # can resolve an unanswered live incident.
+                incident = self.alerts.active.get(kind)
+                if incident and not incident.shadow and not incident.acked:
+                    sources = incident.detail.get("sources", [])
+                    if not sources or not all(
+                        (reading := self.signals.vitals.get(source)) is not None
+                        and reading.usable(now) and reading.breathing and not reading.moving
+                        and reading.last_breathing is not None and reading.last_breathing > incident.raised_at
+                        and reading.quiet_for(now, self.signals.last_gross) == 0
+                        for source in sources
+                    ):
+                        continue
             if kind in self._restored_rules and (active or kind is AlertKind.SMOKE) and self.state is not ChildState.ATTENDED:
                 continue
             if kind in self.alerts.active:
@@ -282,7 +317,7 @@ class Monitor:
             crying_expected=crying_expected,
             level_changed=signals.level_changed,
             crying_since=max(crying, default=None),
-            problems=bool(self.problems),
+            problems=bool(self.problems) or not self.watchdog.ready(now),
         )
         if result is not None:
             self._function_test_result = result
@@ -290,7 +325,7 @@ class Monitor:
         # The configured sources count from the start, also before their first reading.
         names = self.expected_vitals if self.expected_vitals is not None else set(self.signals.vitals)
         self.vital_log.update(
-            None if self.state is ChildState.UNKNOWN else self.state in (ChildState.ASLEEP, ChildState.RESTLESS),
+            active and self.state in (ChildState.ASLEEP, ChildState.RESTLESS),
             {
                 name: reading is not None and reading.usable(now)
                 for name in names
@@ -364,11 +399,22 @@ class Monitor:
             self._last_ai = now
         return reason
 
-    def discard_ai_request(self) -> None:
-        """Drop a pending assessment request without resetting the routine interval."""
+    def discard_ai_request(self, now: float | None = None) -> None:
+        """Record skipped confirmations separately from observed assessments."""
+        if now is not None:
+            self._log("ai_skipped", now, reason=self._ai_request, cause="priority_budget")
         self._ai_request = None
 
-    def apply_assessment(self, assessment: Assessment, now: float, profile: AgeProfile, reason: str) -> None:
+    def invalidate_assessment(self) -> None:
+        """No assessment or scheduled second look crosses a privacy or place boundary."""
+        self.assessment = None
+        self.ai_available = None
+        self._ai_request = None
+        self._recheck_at = None
+
+    def apply_assessment(
+        self, assessment: Assessment, now: float, profile: AgeProfile, reason: str, *, changed_frame: bool = True
+    ) -> None:
         """Take in a validated AI answer. It can only touch the AI alert kinds."""
         previous = self.assessment
         self.assessment = assessment
@@ -385,9 +431,14 @@ class Monitor:
         active = self.settings.armed and not self.settings.privacy
         if not active or self.state is ChildState.ATTENDED:
             return
-        desired = evaluate_assessment(assessment, previous, profile)
+        # A repeated blocked view may still warn of a camera problem.
+        comparison = previous if changed_frame or not assessment.view_ok else None
+        desired = evaluate_assessment(assessment, comparison, profile)
         wanted = {item.kind for item in desired}
-        unsure = assessment.confidence < MIN_CONFIDENCE
+        unsure = (
+            not changed_frame or assessment.confidence < MIN_CONFIDENCE
+            or not assessment.view_ok or assessment.presence == "not_visible"
+        )
         for item in desired:
             existing = self.alerts.active.get(item.kind)
             if existing is not None and unsure and item.level < existing.level >= AlertLevel.WARNING:
@@ -401,7 +452,11 @@ class Monitor:
             if existing is None:
                 continue
             # An unsure look is not enough to take back a warning.
-            if existing.level >= AlertLevel.WARNING and unsure:
+            inconclusive = (
+                kind in (AlertKind.PRONE_POSITION, AlertKind.STANDING) and assessment.position == "unknown"
+                or kind is AlertKind.AIRWAY_RISK and assessment.face_visible is None
+            )
+            if existing.level >= AlertLevel.WARNING and (unsure or inconclusive):
                 continue
             self.alerts.clear(kind, now)
             self._log("alert_cleared", now, kind=kind.value)
@@ -414,19 +469,20 @@ class Monitor:
         if self.ai_available is not False:
             self._log("ai_failed", now, error=error)
         self.ai_available = False
+        self.assessment = None
 
     # -- user actions ------------------------------------------------------
 
-    def acknowledge(self, now: float, *, from_push: bool = False) -> int:
+    def acknowledge(self, now: float, *, from_push: bool = False, only: AlertKind | None = None) -> int:
         """Someone has seen the alerts.
 
         Only "Seen" on a phone counts for the function test: a button in Home
         Assistant proves nothing about the push.
         """
         test = self.alerts.active.get(AlertKind.TEST)
-        if from_push and test is not None and not test.acked:
+        if from_push and only in (None, AlertKind.TEST) and test is not None and not test.acked:
             self.function_test.seen()
-        count = self.alerts.acknowledge(now)
+        count = self.alerts.acknowledge(now, only=only)
         self._log("acknowledged", now, count=count)
         return count
 
@@ -579,6 +635,7 @@ class Monitor:
             "settings": self.settings.to_dict(),
             "alerts": self.alerts.to_dict(),
             "sleep_log": self.sleep_log.to_dict(),
+            "last_observation": self._last_observation,
             "vital_log": self.vital_log.to_dict(),
             "night_history": self.night_history.to_dict(),
             "function_test": self.function_test.to_dict(),
@@ -594,17 +651,31 @@ class Monitor:
         if not raw:
             return
         self.alerts.restore(raw.get("alerts"))
+        saved = raw.get("last_alive", raw.get("last_observation"))
+        if isinstance(saved, (int, float)) and math.isfinite(saved) and saved > self._last_observation:
+            # A backwards clock step across a restart must not postpone
+            # escalation or require a recovery reading from the future.
+            shift = saved - self._last_observation
+            self.alerts.snooze_until = self.settings.snooze_until = 0.0
+            for incident in self.alerts.active.values():
+                incident.raised_at -= shift
+                incident.level_since -= shift
+                incident.last_push -= shift
+                if incident.unanswered_since is not None:
+                    incident.unanswered_since -= shift
+                incident.held_until = incident.deferred_until = 0.0
         # A test alert does not outlive a restart: a running function test does not either,
         # and a test alert left over would ring without a test behind it.
         self.alerts.active.pop(AlertKind.TEST, None)
         self._restored_rules = {kind for kind in self.alerts.active if kind in RULE_KINDS}
         self._restored_at = None
         self.sleep_log.restore(raw.get("sleep_log"))
+        self.sleep_log.interrupt(raw.get("last_observation", raw.get("last_alive")))
         self.vital_log.restore(raw.get("vital_log"))
         self.night_history.restore(raw.get("night_history"))
         self.function_test.restore(raw.get("function_test"))
         baseline = raw.get("baseline_db")
-        if isinstance(baseline, (int, float)):
+        if isinstance(baseline, (int, float)) and math.isfinite(baseline):
             self.signals.baseline_db = float(baseline)
         cough = raw.get("cough_on_at")
         if isinstance(cough, (int, float)):

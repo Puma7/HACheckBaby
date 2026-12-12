@@ -28,6 +28,13 @@ CONF_PHASE_SNR = "phase_snr"
 CONF_PHASE_RATE = "phase_rate"
 CONF_CHECKSUM_ERRORS = "checksum_errors"
 CONF_HEARTBEAT = "heartbeat"
+DIAGNOSTICS = {
+    "invalid_frames": None,
+    "loop_stack_free": "B",
+    "max_eval_us": "µs",
+    "max_loop_gap_ms": "ms",
+    "uart_discard_events": None,
+}
 
 CONFIG_SCHEMA = cv.Schema(
     {
@@ -86,6 +93,14 @@ CONFIG_SCHEMA = cv.Schema(
             icon="mdi:heart-flash",
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
         ),
+        **{
+            cv.Optional(key): sensor.sensor_schema(
+                accuracy_decimals=0,
+                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+                **({"unit_of_measurement": unit} if unit else {}),
+            )
+            for key, unit in DIAGNOSTICS.items()
+        },
     }
 )
 
@@ -102,6 +117,7 @@ async def to_code(config):
         (CONF_PHASE_RATE, hub.set_phase_rate_sensor),
         (CONF_CHECKSUM_ERRORS, hub.set_checksum_errors_sensor),
         (CONF_HEARTBEAT, hub.set_heartbeat_sensor),
+        *((key, getattr(hub, f"set_{key}_sensor")) for key in DIAGNOSTICS),
     ):
         if sens_cfg := config.get(key):
             sens = await sensor.new_sensor(sens_cfg)

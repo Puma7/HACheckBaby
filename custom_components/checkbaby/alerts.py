@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import uuid4
 
 from .types import ONE_SHOT_KINDS, AlertKind, AlertLevel, Audience, Stage
 
@@ -49,6 +50,12 @@ class Alert:
     # Since when a notification has been out without an answer. It survives the
     # alert getting worse: a minute without a reaction is a minute, whatever the level.
     unanswered_since: float | None = None
+    # Never restore a phone action from another runtime or alert generation.
+    action_id: str = field(default_factory=lambda: uuid4().hex)
+    sent_to_all: bool = False
+    pending_reissue: bool = False
+    held_until: float = 0.0
+    deferred_until: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,7 @@ class Notification:
     stage: Stage
     audience: Audience
     detail: dict[str, Any] = field(default_factory=dict[str, Any])
+    action_id: str = ""
 
 
 class AlertManager:
@@ -74,6 +82,8 @@ class AlertManager:
         self.everyone = False
         # Internet down: the local channel fires at once instead of after a delay.
         self.local_immediately = False
+        # HA may still be loading the phone services on the first few ticks.
+        self.reissue_ready = True
         self._cleared_at: dict[AlertKind, float] = {}
         self._out: list[Notification] = []
 
@@ -102,7 +112,10 @@ class AlertManager:
 
     def local_wanted(self) -> bool:
         """True while an unanswered alert has reached the local alarm channel."""
-        return any(alert.local_fired and not alert.acked and not alert.shadow for alert in self.active.values())
+        return any(
+            alert.local_fired and not alert.acked and not alert.shadow and alert.level >= AlertLevel.WARNING
+            for alert in self.active.values()
+        )
 
     def drain(self) -> list[Notification]:
         """Return and forget the pending notifications."""
@@ -129,9 +142,10 @@ class AlertManager:
                 return
             recently_cleared = now - self._cleared_at.get(kind, float("-inf")) < self.times.cooldown_s
             if level is AlertLevel.WARNING and recently_cleared:
-                # The same warning flapping back: stay active, but do not push again.
-                alert.notified = True
-                alert.last_push = now
+                # Only a warning that actually reached the notification path can
+                # start a cooldown. Suppressed episodes must not renew it.
+                alert.deferred_until = self._cleared_at[kind] + self.times.cooldown_s
+                alert.unanswered_since = now
                 return
             self._push(alert, Stage.FIRST, now)
             return
@@ -164,6 +178,15 @@ class AlertManager:
             if level >= AlertLevel.WARNING:
                 self._push(alert, Stage.UPGRADE, now)
         elif level < alert.level:
+            # A critical push stays on the phones at warning level. Its Seen
+            # button belongs to this incident until we clear or replace it.
+            if level < AlertLevel.WARNING:
+                alert.action_id = uuid4().hex
+                alert.pending_reissue = False
+                alert.local_fired = False
+                alert.escalated = False
+                alert.unanswered_since = None
+                alert.deferred_until = alert.held_until = 0.0
             if alert.notified and level < AlertLevel.WARNING <= alert.level:
                 # No longer worth a notification: remove the one that is showing.
                 alert.notified = False
@@ -185,10 +208,12 @@ class AlertManager:
         """Let the next alert of this kind notify at once."""
         self._cleared_at.pop(kind, None)
 
-    def acknowledge(self, now: float) -> int:
+    def acknowledge(self, now: float, *, only: AlertKind | None = None) -> int:
         """Someone has seen the alerts. Returns how many were acknowledged."""
         count = 0
         for alert in list(self.active.values()):
+            if only is not None and alert.kind != only:
+                continue
             if alert.shadow or alert.acked or alert.level < AlertLevel.WARNING:
                 continue
             alert.acked = True
@@ -201,12 +226,19 @@ class AlertManager:
                 del self.active[alert.kind]
         return count
 
-    def snooze(self, until: float, now: float) -> None:
+    def snooze(self, until: float, now: float, *, only: AlertKind | None = None) -> None:
         """Hold warnings back until `until`. Critical alerts are not affected."""
-        self.snooze_until = until
+        if only is None:
+            self.snooze_until = until
         for alert in self.active.values():
+            if only is not None and alert.kind != only:
+                continue
             if alert.shadow or alert.acked or alert.level is not AlertLevel.WARNING:
                 continue
+            alert.held_until = until
+            alert.pending_reissue = False
+            alert.unanswered_since = None
+            alert.local_fired = False
             if alert.notified:
                 alert.notified = False
                 alert.local_fired = False
@@ -223,10 +255,10 @@ class AlertManager:
                 continue
             if alert.shadow or alert.acked or alert.level < AlertLevel.WARNING:
                 continue
-            if not alert.notified:
-                # Held back by snooze; _push decides whether it may go out now.
-                self._push(alert, Stage.FIRST, now)
+            if alert.level is AlertLevel.WARNING and now < max(self.snooze_until, alert.held_until):
                 continue
+            if not alert.notified and (self.local_immediately or now >= alert.deferred_until):
+                self._push(alert, Stage.FIRST, now)
             age = now - alert.level_since
             if alert.level is AlertLevel.CRITICAL:
                 if now - alert.last_push >= self.times.critical_repeat_s:
@@ -234,6 +266,11 @@ class AlertManager:
             elif not alert.escalated and age >= self.times.warning_escalate_s:
                 alert.escalated = True
                 self._push(alert, Stage.ESCALATE, now)
+            # Reconcile the cause first. An ordinary push already due above
+            # supplies the new buttons. Otherwise replace them once, without
+            # moving the repeat, escalation or local alarm deadlines.
+            if alert.pending_reissue and self.reissue_ready:
+                self._queue_push(alert, Stage.REPEAT)
             wants_local = alert.level is AlertLevel.CRITICAL or alert.kind in LOCAL_WARNING_KINDS
             waited = now - (alert.unanswered_since if alert.unanswered_since is not None else now)
             local_due = self.local_immediately or waited >= self.times.local_after_s
@@ -242,16 +279,28 @@ class AlertManager:
                 self._out.append(Notification(alert.kind, alert.level, Stage.LOCAL, Audience.ALL, alert.detail))
 
     def _push(self, alert: Alert, stage: Stage, now: float) -> None:
-        if alert.level < AlertLevel.CRITICAL and now < self.snooze_until:
+        if alert.level < AlertLevel.CRITICAL and now < max(self.snooze_until, alert.held_until):
             alert.notified = False
             return
-        to_all = alert.level is AlertLevel.CRITICAL or self.everyone or stage is Stage.ESCALATE
-        audience = Audience.ALL if to_all else Audience.ON_DUTY
+        if stage in (Stage.FIRST, Stage.UPGRADE):
+            alert.action_id = uuid4().hex
         alert.notified = True
         alert.last_push = now
         if alert.unanswered_since is None:
             alert.unanswered_since = now
-        self._out.append(Notification(alert.kind, alert.level, stage, audience, alert.detail))
+        self._queue_push(alert, stage)
+
+    def _queue_push(self, alert: Alert, stage: Stage) -> None:
+        if self.reissue_ready:
+            alert.pending_reissue = False
+        # Include both phones when replacing a previously escalated warning
+        # or a critical push that has since dropped to warning.
+        alert.sent_to_all = (
+            alert.level is AlertLevel.CRITICAL or self.everyone or stage is Stage.ESCALATE
+            or (stage is Stage.REPEAT and (alert.sent_to_all or alert.escalated))
+        )
+        audience = Audience.ALL if alert.sent_to_all else Audience.ON_DUTY
+        self._out.append(Notification(alert.kind, alert.level, stage, audience, alert.detail, alert.action_id))
 
     # -- persistence -----------------------------------------------------
 
@@ -268,11 +317,14 @@ class AlertManager:
                     "level_since": alert.level_since,
                     "acked": alert.acked,
                     "notified": alert.notified,
+                    "sent_to_all": alert.sent_to_all,
                     "last_push": alert.last_push,
                     "escalated": alert.escalated,
                     "local_fired": alert.local_fired,
                     "shadow": alert.shadow,
                     "unanswered_since": alert.unanswered_since,
+                    "held_until": alert.held_until,
+                    "deferred_until": alert.deferred_until,
                 }
                 for alert in self.active.values()
             ],
@@ -296,12 +348,16 @@ class AlertManager:
                     level_since=float(item["level_since"]),
                     acked=bool(item.get("acked", False)),
                     notified=bool(item.get("notified", False)),
+                    sent_to_all=bool(item.get("sent_to_all", False)),
                     last_push=float(item.get("last_push", 0.0)),
                     escalated=bool(item.get("escalated", False)),
                     local_fired=bool(item.get("local_fired", False)),
                     shadow=bool(item.get("shadow", False)),
                     unanswered_since=None if item.get("unanswered_since") is None else float(item["unanswered_since"]),
+                    held_until=float(item.get("held_until", 0.0)),
+                    deferred_until=float(item.get("deferred_until", 0.0)),
                 )
             except (KeyError, TypeError, ValueError):
                 continue
+            alert.pending_reissue = alert.notified and not alert.acked and alert.kind is not AlertKind.TEST
             self.active[alert.kind] = alert

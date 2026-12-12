@@ -1,0 +1,90 @@
+blueprint:
+  name: "CheckBaby: verify outage buzzer"
+  description: >-
+    Connect one child's Monitoring switch to the Armed and Manual Hold
+    switches in docs/examples/esphome-deadman-buzzer.yaml. Select the same
+    device's Heartbeat button in CheckBaby. BOOT sets a persistent manual
+    hold. Clear that switch explicitly to resume automatic arming.
+    Verify operation with a real outage before use. A persistent HA
+    notification can only report a mismatch while HA itself is running.
+  domain: automation
+  homeassistant:
+    min_version: 2024.10.0
+  input:
+    monitoring:
+      name: Child monitoring switch
+      selector:
+        entity:
+          filter:
+            - domain: switch
+    armed:
+      name: Buzzer Armed switch
+      selector:
+        entity:
+          filter:
+            - domain: switch
+    manual_hold:
+      name: Buzzer Manual Hold switch
+      selector:
+        entity:
+          filter:
+            - domain: switch
+mode: restart
+variables:
+  monitoring: !input monitoring
+  armed: !input armed
+  hold: !input manual_hold
+  notice: "checkbaby_buzzer_{{ this.entity_id | replace('automation.', '') }}"
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: event
+    event_type: automation_reloaded
+  - trigger: state
+    entity_id:
+      - !input monitoring
+      - !input armed
+      - !input manual_hold
+    to: null
+  - trigger: time_pattern
+    seconds: "/30"
+
+actions:
+  # Unknown monitoring, lost Wi-Fi or a manual override must never trigger
+  # an automatic arm. A missing HA state must not disarm a running timer.
+  - choose:
+      - conditions: >-
+          {{ is_state(monitoring, 'on') and is_state(hold, 'off') and is_state(armed, 'off') }}
+        sequence:
+          - action: switch.turn_on
+            continue_on_error: true
+            target:
+              entity_id: !input armed
+          - wait_template: "{{ is_state(armed, 'on') }}"
+            timeout: "00:00:05"
+      - conditions: >-
+          {{ is_state(armed, 'on') and (is_state(monitoring, 'off') or is_state(hold, 'on')) }}
+        sequence:
+          - action: switch.turn_off
+            continue_on_error: true
+            target:
+              entity_id: !input armed
+          - wait_template: "{{ is_state(armed, 'off') }}"
+            timeout: "00:00:05"
+  - if: >-
+      {{ (is_state(monitoring, 'on') and is_state(hold, 'off') and is_state(armed, 'on'))
+         or (is_state(monitoring, 'off') and is_state(armed, 'off')) }}
+    then:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "{{ notice }}"
+    else:
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ notice }}"
+          title: CheckBaby
+          message: >-
+            Buzzer state unconfirmed. Summerzustand prüfen.
+            {{ monitoring }} = {{ states(monitoring) }},
+            {{ armed }} = {{ states(armed) }},
+            {{ hold }} = {{ states(hold) }}.

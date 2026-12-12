@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_time_interval
 
 from .entity import LabEntity
 
@@ -38,6 +40,20 @@ class LabSensor(LabEntity, SensorEntity):
         super().__init__(hass, key, name)
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
+
+    async def async_added_to_hass(self) -> None:
+        """A live radar keeps reporting even when the displayed rate stays constant."""
+        await super().async_added_to_hass()
+        if self._key in ("breath_rate", "heart_rate"):
+            self.async_on_remove(
+                async_track_time_interval(self.hass, self._publish_sample, timedelta(seconds=1))
+            )
+
+    @callback
+    def _publish_sample(self, _now: datetime) -> None:
+        # Write just this sensor. Calling lab.changed() here would also bring
+        # deliberately unavailable devices such as the local siren back online.
+        self.async_write_ha_state()
 
     @property
     def native_value(self) -> float | None:

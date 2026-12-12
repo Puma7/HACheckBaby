@@ -47,13 +47,12 @@ Goal: verify `ai_task` accepts camera snapshots, returns structured JSON, and ha
 - [ ] Verify audio relay to bedroom media player (`media_player.play_media`) and measure delay.
 - [ ] Run a 14-day soak test counting stream dropouts.
 
-## 4. Radar: Adult Pre-Test (MR60BHA2)
+## 4. Radar bench checks
 
-- [ ] Flash [`esphome/mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) onto the Seeed MR60BHA2 Kit, select **`Adult (Desk Test)`**, mount 0.5–1.0 m above a lying adult (or test corner mount with `Bed Zone Yaw`).
-- [ ] Verify diagnostic entities: `Radar Firmware`, `Phase Frame Rate` (Hz), `UART Checksum Errors` (expect `0`).
-- [ ] Compare estimated breathing & heart rate against a smartwatch or pulse oximeter.
-- [ ] Hold breath for 20–25 s: verify `vital_status` transitions cleanly to `no_motion`.
-- [ ] Leave the bed: verify `vital_status` switches to `bed_empty` (and breathing/heart rates clear to `unknown`), and verify a person next to the crib stays outside the rotated 2D zone.
+- [ ] **Keep devices, adapters, batteries and the entire cable route at least 1 m from every part of the cot and out of reach.** Attach nothing to the cot. Use independent supports that cannot fall into it. If the sensing geometry conflicts with these limits, omit the sensor. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warns of strangulation from monitor cords.
+- [ ] Check connectivity and diagnostics following [ESPHome](../../esphome/README.md).
+- [ ] Use an independently driven test target, synchronized timestamps and a separate reference. Include stillness, vibration, a second target, dropouts, reconnection and late reports. Never involve a child or breathing exercises in acceptance testing. [Bench protocol](../../hardware/README.md).
+- [ ] With working audio and the breathing-movement alert off (default), a lost optional radar can cause only an INFO entry (`vital_sensor`) with no push or local alarm. In radar-only mode or with the alert enabled, a detected outage while monitoring is active counts as a monitoring failure. Delivery depends on HA, the configured channels and power. Test a disconnection and recovery on the bench. Keep a separate audio monitor.
 
 ## 5. CheckBaby End-to-End on Real Home Assistant
 

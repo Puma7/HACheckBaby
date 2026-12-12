@@ -17,11 +17,38 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      - name: Install this Home Assistant version's ESPHome adapter requirements
+        run: |
+          python - <<'PY'
+          import json, pathlib, subprocess, sys
+          import homeassistant
+          components = pathlib.Path(homeassistant.__file__).parent / "components"
+          requirements = set()
+          pending = {"esphome", "assist_satellite", "usb", "zeroconf", "camera"}
+          visited = set()
+          while pending:
+              domain = pending.pop()
+              visited.add(domain)
+              manifest = components / domain / "manifest.json"
+              spec = json.loads(manifest.read_text())
+              requirements.update(spec.get("requirements", []))
+              pending.update(set(spec.get("dependencies", [])) - visited)
+          subprocess.check_call([sys.executable, "-m", "pip", "install", *sorted(requirements)])
+          from homeassistant.components.esphome.entry_data import RuntimeEntryData
+          PY
       - run: pytest
       # Both checkers parse Home Assistant's own sources, so they must assume
       # the Python version this job runs.
       - run: mypy --python-version ${{ matrix.python-version }} custom_components/checkbaby/
       - run: pyright --pythonversion ${{ matrix.python-version }}
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s hardware
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends openscad
+      - run: bash hardware/3d-prints/build_stls.sh --check
   engine:
     runs-on: ubuntu-latest
     defaults:
@@ -37,6 +64,17 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest
       - run: python -m mypy
+  esphome-c6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install esphome==2026.11.3
+      - name: Validate both configurations and link the production C6 firmware
+        run: python esphome/check_build.py
   esphome-dsp:
     runs-on: ubuntu-latest
     steps:

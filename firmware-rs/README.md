@@ -8,7 +8,7 @@ This workspace is the **parallel Rust implementation** of the Seeed Studio MR60B
 
 ## Why maintain C++ and Rust in parallel?
 
-- **ESPHome today is C++ / ESP-IDF:** [`esphome/components/checkbaby_mr60bha2/`](../esphome/components/checkbaby_mr60bha2/) stays the production firmware that parents flash directly via ESPHome Builder with zero Rust toolchain required.
+- The XIAO ESPHome component uses C++ and requires no Rust toolchain.
 - **Rust brings three concrete advantages right now and future-proofs the stack:**
   1. **Memory-safe `no_std` core (`#![deny(unsafe_code)]`):** bounds-checked byte-stream parsing (with embedded-SOF resync, `0x0A16` meter/4-byte normalization, `0x0A17` fallback, and 256-byte `0x0A08` drain) with zero heap allocation and only a single external dependency (`libm`).
   2. **Cross-language verification:** a shared conformance suite ([`esphome/tests/conformance_scenarios.txt`](../esphome/tests/conformance_scenarios.txt)) runs both the C++ and Rust engines on identical frame sequences and diffs every `EVAL` checkpoint — catching silent drift or subtle parser bugs in either implementation.
@@ -22,14 +22,14 @@ This workspace is the **parallel Rust implementation** of the Seeed Studio MR60B
 | [`crates/mr60bha2-dsp`](crates/mr60bha2-dsp) | Zero-allocation `no_std` TinyFrame parser, 2D crib-zone filter, dual-channel Goertzel phase DSP (`Infant` / `Adult`), optional `extern "C"` FFI (`--features ffi`) | Host + ESP32-C6 (`riscv32imac-unknown-none-elf`) |
 | [`crates/mr60bha2-cli`](crates/mr60bha2-cli) | Host CLI for shared C++/Rust conformance tests (`conformance`) and real hardware UART capture inspection (`replay`) | Host (`std`) |
 
-## Measured ESP32-C6 Footprint (`riscv32imac-unknown-none-elf`, `--release`)
+## Historical footprint before DSP changes
 
 Measured with `rustc` release build (`--target riscv32imac-unknown-none-elf`, `lto=false` ELF object) and `readelf -SW`:
 
 - **Code + read-only data (`.text` + `.rodata`, excluding `libm`):** `12,304 B` + `551 B` = **`12.6 KiB`** (`.data = 0 B`, `.bss = 0 B`).
 - **State RAM (`size_of::<Mr60bha2Processor>()`):** **`6,960 B`** (align 8) vs. **`7,040 B`** (align 8) in the C++ counterpart (`Mr60bha2Processor`) — zero dynamic heap allocations.
 
-## Measured 24-Hour C++ vs. Rust Benchmark (Simulated Infant Night)
+## Historical synthetic benchmark on x86-64
 
 To answer honestly whether Rust is faster than C++ for this workload, both engines processed an identical synthetic **24-hour infant night** (`23,155,200` UART bytes at ~10 Hz `0x0A13` + 2 Hz `0x0A04` and `43,200` full dual-channel Goertzel `evaluate()` ticks, 3 trials each, identical outputs `avg_breath=36.00/min`, `avg_heart=126.00 bpm` on x86-64 Linux):
 
@@ -40,7 +40,7 @@ To answer honestly whether Rust is faster than C++ for this workload, both engin
 | C++ `clang++ -O3` | `170.2 ms` | `7.35 ns/B` | `6,265 ms` | `145.0 µs` |
 | Rust `rustc --release` (LTO, `no_std` `libm`) | `163.8 ms` | `7.07 ns/B` | `7,855 ms` | `181.8 µs` |
 
-**Takeaway:** Rust is **not** meaningfully faster than C++ here (both are within ~10–15% and use **< 0.1% of an ESP32-C6's CPU** over 24 hours; Rust's pure-Rust `libm` trails glibc's SIMD `cosf`/`sinf` slightly on x86-64, while on soft-float ESP32-C6 both use scalar software trig). Rust's real value in CheckBaby is **memory safety (`#![deny(unsafe_code)]`), 0-diff cross-language verification, and host replay tooling** — not throughput.
+These measurements apply to the earlier build. Measure current runtime, stack and CPU load on the ESP32-C6 separately. [Measurement plan](../docs/development/radar-validation.md).
 
 ## Running Tests, Cross-Compile & Conformance Diff
 
@@ -80,11 +80,9 @@ g++ -std=c++17 -Wall -Wextra -Werror -O2 \
 
 ## Replaying a Real MR60BHA2 UART Capture
 
-You can capture raw binary bytes, plain hex (including space-separated bytes), or timestamped hex lines (`<seconds> <hex>`) from the MR60BHA2 UART (`115200 8N1`) and inspect the detected radar firmware (`0xFFFF`), `0x0A13` phase arrival rate (`phase_hz`), frame-type histogram, checksum errors, and vital status transitions (including custom corner-mount `--bed-yaw` and `--bed-zone`):
+For timing and rates, record timestamps at acquisition and use one `<seconds> <hex>` line per sample or read. Preserve real gaps and bursts. Untimed binary and hex captures provide packet counts, checksums and version information only. Baud rate does not encode idle periods. Replay cannot establish target identity or accuracy.
 
 ```bash
 cargo run --manifest-path firmware-rs/Cargo.toml -p mr60bha2-cli -- \
-  replay capture.hex --profile adult --format auto --eval-s 2.0 \
-  --bed-yaw 35 --bed-zone 0,75,20,135
+  replay capture.hex --profile adult --format timestamped-hex --eval-s 2.0
 ```
-

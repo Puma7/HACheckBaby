@@ -2,7 +2,7 @@
 
 [Deutsche Fassung](../de/installation.md) · [Back to the index](README.md)
 
-CheckBaby is not a medical device. Keep a simple baby monitor as a fallback, at least until you have seen CheckBaby work in your home for a few weeks.
+CheckBaby is not a medical device. Always keep an independent audio baby monitor as a fallback.
 
 The setup described here is exercised in a lab: a real Home Assistant with simulated camera, phones and sensors, set up through the same interface that the dialogs use. A first installation on a real Home Assistant has taken place; what it showed led to changes in this version (phones are chosen with tick boxes, and results are visible in Home Assistant's notifications). It is not yet confirmed that a push arrives on a real phone, and nothing is known yet about a real Frigate, a real AI provider or a radar sensor. So treat the first evening as a test.
 
@@ -116,7 +116,7 @@ Home Assistant confirms the setup with a short note: "Done. Two things before th
 4. **Check what arrives.** Every ticked phone should receive a notification with the title "ALARM · (name)" and the text "Test alert. Tap “Seen” to end it." It should sound although the phone is silent. If you set a camera entity, it carries a picture.
 5. **Look at the bell in Home Assistant** (the notifications in the sidebar). There are two entries: the test alert itself and a delivery report. The report says where the alert went: which notify services accepted the message, which could not be reached, and which local alarm devices are set or unreachable. If nothing arrived on a phone, start here.
 6. **Wait a minute** if you chose a local alarm. The notification repeats every 30 seconds, and after 60 seconds without a reaction the local alarm switches on.
-7. **Tap "Seen"** in the notification. The notification disappears from all phones and from Home Assistant's notifications, and the local alarm switches off. The delivery report stays until you dismiss it. If nobody taps "Seen", the test ends by itself after ten minutes.
+7. **Tap “Seen” on the test notification.** This acknowledges only this test. Other incidents stay open and can keep a shared siren sounding. The delivery report stays until you dismiss it. The test expires after ten minutes without acknowledgement.
 8. **Switch on "Monitoring"** when the child sleeps.
 
 If no notification arrives, see [Troubleshooting](troubleshooting.md#no-notification-arrives-on-the-phone). If the critical alert arrives but does not sound, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
@@ -171,8 +171,10 @@ Changing a setting or a sleep place reloads the entry. Your settings, active ale
 ### Dashboard and automations
 
 - An example dashboard is in [`docs/examples/dashboard.yaml`](../examples/dashboard.yaml). The file explains at its top how to use it.
-- Six blueprints are in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/). Copy them to `config/blueprints/automation/checkbaby/` on your Home Assistant, or use **Settings → Automations & scenes → Blueprints → Import blueprint** with the address of the file on GitHub. HACS does not install blueprints.
-- With `gentle_soothing.yaml`, white noise can hide crying from the camera's microphone. Keep the speaker away from the camera and the volume low, and run the function test once while the white noise plays. Only crying that CheckBaby recognizes stops the soothing. Use a speaker and a light meant for the nursery (at the end the speaker is stopped and the light switched off, without restoring earlier settings) and a sound that lasts at least as long as "Stop after".
+- Seven blueprints are in [`blueprints/automation/checkbaby/`](../../blueprints/automation/checkbaby/). Copy them to `config/blueprints/automation/checkbaby/` on your Home Assistant, or use **Settings → Automations & scenes → Blueprints → Import blueprint** with the address of the file on GitHub. HACS does not install blueprints.
+- With `gentle_soothing.yaml`, white noise can hide crying from the camera's microphone. Keep the speaker away from the camera and the volume low, and run the function test once while the white noise plays. Only crying that CheckBaby recognizes stops the soothing. Use a speaker and a light meant for the nursery (at the end the speaker is stopped and the light switched off, without restoring earlier settings) and a sound that lasts at least as long as "Stop after". A speaker must report a volume at or below your setting within two seconds for playback to start. A percentage does not guarantee a particular sound pressure level.
+- Update the integration alongside `alert_light.yaml`. The light follows the highest unanswered severity in the Unanswered alert sensor’s `level` attribute. If the attribute is missing during an open alert, the light uses the critical colour as a precaution.
+- For [`outage_buzzer.yaml`](../../blueprints/automation/checkbaby/outage_buzzer.yaml), pair one child’s Monitoring switch with Armed and Manual Hold from the [ESPHome example](../examples/esphome-deadman-buzzer.yaml). Assign Heartbeat exclusively to this child. The blueprint checks on startup, reconnection and every 30 seconds. Pressing BOOT on the buzzer blocks automatic arming until you explicitly turn off Manual Hold. Check Home Assistant notifications and test a disconnect and power cycle on the actual device. The buzzer needs independent power during a power cut.
 
 ### Updates
 

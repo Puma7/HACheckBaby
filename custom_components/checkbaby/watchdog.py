@@ -14,6 +14,7 @@ class _Source:
     max_age_s: float | None
     last_seen: float | None = None
     healthy: bool | None = None
+    pending: bool = False
     core: bool = False
     minor: bool = False
 
@@ -58,6 +59,7 @@ class Watchdog:
         for source in self._sources.values():
             source.last_seen = None
             source.healthy = None
+            source.pending = False
 
     def seen(self, name: str, now: float) -> None:
         """A source reported something."""
@@ -65,12 +67,13 @@ class Watchdog:
         if source is not None:
             source.last_seen = now
 
-    def set_healthy(self, name: str, healthy: bool, now: float) -> None:
-        """A source reported its own health."""
+    def set_healthy(self, name: str, healthy: bool, now: float, *, pending: bool = False) -> None:
+        """A source can be online while its observation still needs confirmation."""
         source = self._sources.get(name)
         if source is not None:
             source.healthy = healthy
             source.last_seen = now
+            source.pending = pending
 
     def in_grace(self, now: float) -> bool:
         """True right after start, while sources may not have reported yet."""
@@ -84,7 +87,7 @@ class Watchdog:
             return source.healthy is None and not self.in_grace(now)
         if source.last_seen is None:
             return not self.in_grace(now)
-        return now - source.last_seen > source.max_age_s
+        return not 0 <= now - source.last_seen <= source.max_age_s
 
     def problems(self, now: float) -> list[str]:
         """Names of all sources that are unhealthy, stale or missing."""
@@ -96,5 +99,15 @@ class Watchdog:
         return source is not None and source.minor
 
     def usable(self, now: float) -> bool:
-        """False when a core source is a problem: the child's state is unknown then."""
-        return not any(source.core and self._is_problem(source, now) for source in self._sources.values())
+        """Grace delays warnings, but does not prove that the monitor works."""
+        return all(
+            not source.pending and source.last_seen is not None and not self._is_problem(source, now)
+            for source in self._sources.values() if source.core or source.pending
+        )
+
+    def ready(self, now: float) -> bool:
+        """Require actual observations, including optional configured sources, for a test."""
+        return all(
+            not source.pending and source.last_seen is not None and not self._is_problem(source, now)
+            for source in self._sources.values()
+        )

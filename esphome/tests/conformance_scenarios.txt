@@ -32,11 +32,21 @@ TARGETS 5.0 0
 DIST 5.0 0 0.0
 BREATH 5.0 0.0
 EVAL 5.5
+TARGETS 13.0 0
+DIST 13.0 0 0.0
+TARGETS 22.0 0
+DIST 22.0 0 0.0
 TARGETS 30.0 0
 DIST 30.0 0 0.0
 BREATH 30.0 0.0
 EVAL 30.5
 # After leave_delay_s elapses -> BED_EMPTY
+TARGETS 39.0 0
+DIST 39.0 0 0.0
+TARGETS 48.0 0
+DIST 48.0 0 0.0
+TARGETS 57.0 0
+DIST 57.0 0 0.0
 TARGETS 66.0 0
 DIST 66.0 0 0.0
 EVAL 66.5
@@ -83,6 +93,8 @@ EVAL 1.5
 TARGETS 3.0 0
 ALT 3.0 1.20 0.80
 EVAL 3.5
+TARGETS 9.0 0
+ALT 9.0 1.20 0.80
 TARGETS 14.0 0
 ALT 14.0 1.20 0.80
 EVAL 14.5
@@ -130,6 +142,7 @@ EVAL 1.5
 TARGETS 3.0 1 -0.467 0.406 0 1
 BREATH 3.0 16.0
 EVAL 3.5
+TARGETS 9.0 1 -0.467 0.406 0 1
 TARGETS 14.0 1 -0.467 0.406 0 1
 BREATH 14.0 16.0
 EVAL 14.5
@@ -146,5 +159,124 @@ ALT 26.0 -0.619 0.971
 BREATH 26.0 36.0
 EVAL 26.5
 
+SCENARIO raw_low_opt_in
+DIST 0.0 1 70.0
+BREATH 0.0 37.0
+EVAL 0.0
+BREATH 1.0 1.0
+EVAL 1.0
+BREATH 2.0 0.0
+EVAL 2.0
 
+SCENARIO undersampled
+PHASE_SINE 0.0 61 0.2 0.60 0.70 0.15 2.90 0.0 0.70
+EVAL 12.0
 
+SCENARIO cardiac_only
+PHASE_SINE 0.0 121 0.1 0.0 0.0 0.15 1.5333333 0.0 0.70
+EVAL 12.0
+
+# Weak periodic motion must not become silence after a strong signal.
+SCENARIO weak04
+PHASE_SINE 0.0 141 0.1 0.60 0.50 0.0 0.0 0.0 0.70
+EVAL 14.0
+PHASE_SINE 14.1 40 0.1 0.04 0.50 0.0 0.0 0.0 0.70
+EVAL 18.0
+PHASE_SINE 18.1 360 0.1 0.04 0.50 0.0 0.0 0.0 0.70
+EVAL 54.0
+
+# History must not briefly restore a rate at t=20 after an amplitude drop.
+SCENARIO weak06
+PHASE_SINE 0.0 141 0.1 0.60 0.50 0.0 0.0 0.0 0.70
+EVAL 14.0
+PHASE_SINE 14.1 40 0.1 0.06 0.50 0.0 0.0 0.0 0.70
+EVAL 18.0
+PHASE_SINE 18.1 20 0.1 0.06 0.50 0.0 0.0 0.0 0.70
+EVAL 20.0
+PHASE_SINE 20.1 60 0.1 0.06 0.50 0.0 0.0 0.0 0.70
+EVAL 26.0
+
+# Out-of-band tones below input Nyquist that alias on the 128-point grid.
+SCENARIO alias95
+PHASE_SINE 0.0 241 0.05 0.29 9.50 0.0 0.0 0.0 0.70
+EVAL 12.0
+
+SCENARIO alias_exact
+PHASE_SINE 0.0 255 0.047244094488188976 0.20 9.883333333 0.0 0.0 0.0 0.70
+EVAL 12.0
+
+# A third harmonic in the mixed phase channel is ambiguous.
+SCENARIO harmonic3
+PHASE_SINE 0.0 121 0.1 0.60 0.70 0.12 2.10 0.0 0.70
+EVAL 12.0
+
+# True in-band tones, with the second clear of a breathing harmonic.
+SCENARIO in_band_pair
+PHASE_SINE 0.0 255 0.047244094488188976 0.60 0.70 0.12 2.40 0.0 0.70
+EVAL 12.0
+
+# No evaluation sees the empty target list. Neither periodic nor quiet
+# evidence may survive loss and reacquisition between evaluations.
+# Evaluate 1 ms after the final generated timestamp so fused and unfused
+# start + i*dt arithmetic cannot accidentally put evaluation in the past.
+SCENARIO phase_position_interrupted
+PHASE_SINE 0.0 143 0.1 0.60 0.70 0.0 0.0 0.0 0.70
+EVAL 14.201
+TARGETS 14.21 0
+PHASE_SINE 14.3 18 0.1 0.60 0.70 0.0 0.0 0.0 0.70
+EVAL 16.001
+PHASE_SINE 16.1 100 0.1 0.60 0.70 0.0 0.0 0.0 0.70
+EVAL 26.001
+TARGETS 26.01 0
+PHASE_SINE 26.1 45 0.1 0.0 0.0 0.0 0.0 0.0 0.70
+EVAL 30.501
+
+# A genuinely earlier evaluation must still be rejected.
+SCENARIO backwards_evaluation
+DIST 2.0 1 70.0
+BREATH 2.0 37.0
+EVAL 1.99
+
+SCENARIO raw_position_interrupted
+DIST 0.0 1 70.0
+BREATH 0.0 37.0
+EVAL 0.0
+DIST 0.1 0 0.0
+DIST 0.2 1 70.0
+EVAL 0.2
+BREATH 0.3 36.0
+EVAL 0.3
+
+# Raw packets keep the UART alive, but the prior position has expired
+# when its replacement arrives. No evaluation sees the expired position.
+SCENARIO position_expired
+DIST 0.0 1 70.0
+BREATH 0.0 37.0
+EVAL 0.0
+BREATH 9.0 38.0
+DIST 10.1 1 70.0
+EVAL 10.1
+BREATH 10.2 36.0
+EVAL 10.2
+
+# Range remains valid after an outside target expires. Expiry alone cannot
+# make a rate acquired during the conflict attributable to the occupant.
+SCENARIO conflict_expires
+TARGETS 0.0 1 0.70 0.50 0 1
+DIST 9.0 1 70.0
+BREATH 9.5 38.0
+EVAL 10.1
+BREATH 10.2 36.0
+EVAL 10.2
+
+SCENARIO conflict
+TARGETS 1.0 1 0.70 0.50 0 1
+DIST 1.0 1 70.0
+BREATH 1.0 37.0
+EVAL 1.0
+
+SCENARIO invalid_config
+BED_ZONE 50.0 45.0 25.0 120.0
+TARGETS 1.0 1 0.0 0.70 0 1
+BREATH 1.0 37.0
+EVAL 1.0

@@ -9,7 +9,7 @@ Start with two places:
 
 For anything unexpected, use **Download diagnostics** on the CheckBaby entry. The file contains the event log with the cause of every decision.
 
-CheckBaby has been installed on a real Home Assistant once so far. Nothing is confirmed yet about a real Frigate, a push on a real phone, a real AI provider or a radar sensor, so a mismatch with any of them is a real possibility. If something does not behave as described here, the MQTT topic and payload, or the error from the Home Assistant log, are the most useful things for a bug report.
+CheckBaby has been installed on a real Home Assistant once so far. Nothing is confirmed yet about a real Frigate, a push on a real phone, a real AI provider or the custom radar firmware, so a mismatch with any of them is a real possibility. If something does not behave as described here, the MQTT topic and payload, or the error from the Home Assistant log, are the most useful things for a bug report.
 
 ## Monitoring problems
 
@@ -19,20 +19,23 @@ The names are the ones in the attribute `problems`. In a notification they appea
 |---|---|---|---|
 | `mqtt` | MQTT disconnected | The MQTT integration is not loaded or has lost the broker. | Check the broker and the MQTT integration. CheckBaby subscribes by itself once MQTT is back. |
 | `frigate` | Frigate offline | `<prefix>/available` does not say `online`, or nothing arrived on it within two minutes after the start. | Check that Frigate is running, that MQTT is enabled in Frigate, and that the topic prefix in the CheckBaby options matches Frigate's `topic_prefix`. |
-| `audio_level` | no sound from the camera | No value on `<prefix>/<camera>/audio/dBFS` for more than 60 seconds. Without Frigate: the sound level sensor has no numeric value. | Check that the stream has an audio track, that the input has the role `audio`, that audio detection is enabled for this camera, and that the "Frigate camera name" is spelled exactly as in Frigate. |
+| `audio_level` | no sound from the camera | No valid level report within 60 seconds or the audio role failed. | Check the audio track, camera ID and Frigate audio detection. For an entity source check `last_reported`. |
 | `microphone` | microphone signal flat | Levels arrive, but the value has not changed at all for 10 minutes. | The microphone may be dead or muted in the camera's settings. Listen to the stream. This check applies to Frigate's level only, not to a sound level sensor entity. |
 | `cry_sensor` | crying sensor unavailable | Without Frigate: the crying sensor is unavailable or unknown. | Check the device that provides it. |
 | `camera` | camera unavailable | The camera entity does not exist or is unavailable. | Check the camera integration in Home Assistant. Alerts still work; the picture and the AI assessment do not. |
-| `engine` | vital engine offline | The vital engine reported `offline`, or sent no state for more than 30 seconds. | Check that the engine runs, that it reaches the broker, that its ID matches "Vital engine ID" and that its topic prefix is still `checkbaby/engine`. |
-| `vital_sensor` | radar sensor unavailable | The breathing rate sensor has no numeric value, or it has not reported for more than 120 seconds. | Check the radar device and its Wi-Fi. If the device is fine, the sensor probably reports only when its value changes: make it report regularly, and remove filters that suppress repeated values. |
+| `engine` | vital engine offline | Offline, invalid message or over 15 seconds old. | Check connectivity, engine ID, UTC clock and [message format](vital-sources.md). |
+| `engine_simulated` | simulation active | A lab engine is running with the same ID. | Separate test and live sources. CheckBaby excludes simulated measurements. |
+| `caregiver_stale` / `motion_stale` | confirmation needed | Continuous caregiver presence or motion for 30 minutes. | Check in person and verify that the detector clears when activity ends. |
+| `radar_disagreement` | inconsistent occupancy | The radar status and configured bed detector disagree or lack confirmation for at least four seconds. | Check the presence detector and range settings. CheckBaby excludes contradictory readings. |
+| `vital_sensor` | radar sensor unavailable | Rate or status unusable or over 15 seconds old. With a configured heartbeat the counter must advance within eight seconds. | Check the device and Wi-Fi. Select the matching heartbeat and verify that it advances regularly. |
 | `notify` | a notification target is missing | A configured phone's notify service does not exist; or no phone is configured and no local alarm device is set or reachable. | See [No notification arrives on the phone](#no-notification-arrives-on-the-phone). |
 | `local_alarm` | local alarm unreachable | An entity chosen under "Local alarm" is missing or `unavailable` in Home Assistant, for example a smart lamp that is switched off at the wall switch. | Give the device power and check its integration. The delivery report of "Test alert" names the device. A lamp used as an alarm must stay switched on at the wall. |
 | `sleep_place` | no sleep place is active | The entry has no sleep place. | Add one with "Add sleep place". |
 
 The problems have two grades:
 
-- **Minor:** `camera` and `local_alarm` always, and `engine` and `vital_sensor` as long as the switch "Breathing-movement alert" is off. They are shown in the list, the binary sensor "Monitoring problem" is on and the alert level shows "Hint", but no notification is sent and the state does not change.
-- **Serious:** all others, and `engine` and `vital_sensor` once the switch "Breathing-movement alert" is on. While Monitoring is on, they raise the warning "Monitoring of (name) is impaired" and, after five minutes, a critical alert. With `mqtt` (when a Frigate camera is used), `frigate`, `audio_level`, `cry_sensor` or `sleep_place` the state also shows "Unknown".
+- **Minor** problems include `camera`, `local_alarm` and `engine_simulated`. With an audio source, `engine` and `vital_sensor` are also minor while the breathing-movement alert is off. These show as hints on the dashboard.
+- **Serious** problems include the remaining failures. While monitoring is armed, these trigger a warning and become critical after five minutes. The child state shows “Unknown” when a core input is missing.
 
 If you use an outage buzzer (dead-man buzzer): its sign of life stops only while a serious problem exists. A minor problem does not make the buzzer sound.
 
@@ -85,14 +88,16 @@ The path to the phone is fine then, and the reason is in the rules.
 1. **Is Monitoring on, and privacy mode off?** While Monitoring is off or privacy mode is on, only smoke/CO and the test alert notify.
 2. **Who is on duty?** A warning goes only to the phone selected in "On duty" at first, and to all phones after three minutes.
 3. **Is the phone ticked only under "Babysitters' phones"?** Those phones receive alerts only while the mode is "Babysitter".
-4. **Is a quiet time running?** After "Quiet for 5 min", warnings are held back.
+4. **Is a warning paused?** The phone action affects one warning. HA buttons and services can pause all warnings for this child.
 5. **Was it only a hint?** Hints (for example loose objects in the bed, a room slightly too warm, no internet) are never sent. They show in the sensors "Alert level" and "Alert reason".
 6. **Did someone count as being with the child?** While the door contact is open, or the camera sees a person and you turned that option on, the state is "Attended" and child-related alerts pause. If the state is "Attended" without anyone in the room, Frigate probably detects the child as a person: turn the option off.
-7. **Did the same warning just end?** A warning that was on the phones and comes back within two minutes is not sent again.
+7. **Did this warning just end?** It may be deferred until the 120-second cooldown ends.
 
 If the notification arrives without a picture: check that **Attach camera picture to notifications** is enabled under **Configure → Who is told**, the sleep place has a camera entity, and the phone can reach your Home Assistant (away from home through the external address).
 
-If "Seen" on the notification does nothing: the button needs a connection from the phone back to Home Assistant. Use the button "Seen" on the dashboard instead.
+**On a phone**, Seen acknowledges only the incident shown. Quiet for 5 min pauses only that warning. Buttons on an older notification cannot dismiss a new incident. **In Home Assistant**, the buttons and services apply across the selected child's alerts. Review every open alert before using them.
+
+If Seen has no effect, check the return connection to HA. Open the latest notification. A previous notification can become invalid after a restart, a new incident or a severity change.
 
 ## A critical alert does not sound
 
@@ -147,7 +152,7 @@ If a sleep place has both a Frigate camera name and a crying sensor, only Frigat
 
 ## "Breathing movement" stays unknown
 
-No vital source is usable. With a radar: the entity has no numeric state, or it has not reported for more than 120 seconds. With the vital engine: it reports `unusable` (covered, too dark, child not in the picture), it is offline, or its messages do not arrive. See [Vital sources](vital-sources.md).
+No vital source is usable. Check the age of the radar reports and the heartbeat. Darkness, an obstructed view or lost connectivity can prevent a valid video reading. See [Vital sources](vital-sources.md).
 
 ## The entity IDs in the examples do not exist
 
@@ -155,6 +160,6 @@ The examples use a child named "baby". Your IDs contain your child's name, and o
 
 ## The local alarm does not switch off
 
-The local alarm follows the alerts. It is switched off when the alert that switched it on is acknowledged with "Seen", is over, or, for a warning, is snoozed with "Quiet for 5 min". A local alarm that is on because of a critical alert is not switched off by "Quiet for 5 min"; tap "Seen".
+A shared siren or light stays active while any alert for any child still requires it. CheckBaby tracks the reported device state and retries failed commands. A reported state alone cannot confirm audible or visible output. Quiet for 5 min cannot silence a critical alarm.
 
-CheckBaby compares the alarm with the alerts every two seconds and also after a restart, so an alarm that was left on is switched off by itself. If a siren stays on although the sensor "Alert level" shows no warning or critical alert, switch it off by hand and send the diagnostics.
+Check all children and active alarms before intervening. If the device and HA state disagree, check power, connectivity, device feedback and the HA log. Keep the independent monitor available.

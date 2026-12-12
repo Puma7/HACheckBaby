@@ -3,4 +3,4 @@
 Not a medical device. See README.md for what it does and does not do.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

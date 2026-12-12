@@ -96,6 +96,8 @@
       }
     },
     "error": {
+      "duplicate_place": "Choose a unique name for this place.",
+      "bad_engine_id": "Use 1 to 64 letters (A-Z), digits, underscores or hyphens.",
       "name_required": "Enter a name.",
       "no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
       "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
@@ -290,6 +292,8 @@
         }
       },
       "error": {
+        "duplicate_place": "Choose a unique name for this place.",
+        "bad_engine_id": "Use 1 to 64 letters (A-Z), digits, underscores or hyphens.",
         "name_required": "Enter a name.",
         "no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
         "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",

@@ -9,7 +9,7 @@ Fang an zwei Stellen an:
 
 Bei allem Unerwarteten hilft **Diagnose herunterladen** am CheckBaby-Eintrag. Die Datei enthält das Ereignisprotokoll mit der Ursache jeder Entscheidung.
 
-CheckBaby wurde bisher ein einziges Mal auf einem echten Home Assistant installiert. Zu einem echten Frigate, einer Push-Nachricht auf einem echten Handy, einem echten KI-Anbieter oder einem Radarsensor ist noch nichts bestätigt; eine Abweichung zu jedem davon ist deshalb gut möglich. Verhält sich etwas nicht wie hier beschrieben, sind das MQTT-Thema mit Nutzlast oder die Fehlermeldung aus dem Home-Assistant-Protokoll die wichtigsten Angaben für einen Fehlerbericht.
+CheckBaby wurde bisher ein einziges Mal auf einem echten Home Assistant installiert. Zu einem echten Frigate, einer Push-Nachricht auf einem echten Handy, einem echten KI-Anbieter oder der eigenen Radar-Firmware ist noch nichts bestätigt; eine Abweichung zu jedem davon ist deshalb gut möglich. Verhält sich etwas nicht wie hier beschrieben, sind das MQTT-Thema mit Nutzlast oder die Fehlermeldung aus dem Home-Assistant-Protokoll die wichtigsten Angaben für einen Fehlerbericht.
 
 ## Störungen der Überwachung
 
@@ -19,20 +19,23 @@ Die Namen sind die aus dem Attribut `problems`. In einer Benachrichtigung stehen
 |---|---|---|---|
 | `mqtt` | MQTT getrennt | Die MQTT-Integration ist nicht geladen oder hat den Broker verloren. | Prüfe den Broker und die MQTT-Integration. CheckBaby abonniert von selbst, sobald MQTT zurück ist. |
 | `frigate` | Frigate offline | `<präfix>/available` meldet nicht `online`, oder dort kam in den zwei Minuten nach dem Start nichts an. | Prüfe, ob Frigate läuft, ob MQTT in Frigate eingeschaltet ist und ob das MQTT-Präfix in den CheckBaby-Optionen zu Frigates `topic_prefix` passt. |
-| `audio_level` | kein Ton von der Kamera | Länger als 60 Sekunden kein Wert auf `<präfix>/<kamera>/audio/dBFS`. Ohne Frigate: Der Geräuschpegel-Sensor hat keinen Zahlenwert. | Prüfe, ob der Stream eine Tonspur hat, ob der Eingang die Rolle `audio` hat, ob die Audio-Erkennung für diese Kamera eingeschaltet ist und ob der „Name der Frigate-Kamera" genau so geschrieben ist wie in Frigate. |
+| `audio_level` | kein Ton von der Kamera | Keine gültige Meldung des Pegels innerhalb von 60 Sekunden oder Ausfall der Audio-Rolle. | Prüfe Tonspur, Kamera-ID und die Audio-Erkennung von Frigate. Prüfe bei einem Pegelsensor den Zeitstempel `last_reported`. |
 | `microphone` | Mikrofonsignal flach | Pegel kommen an, aber der Wert hat sich 10 Minuten lang überhaupt nicht verändert. | Das Mikrofon kann tot oder in den Einstellungen der Kamera stummgeschaltet sein. Hör in den Stream hinein. Diese Prüfung gilt nur für den Pegel aus Frigate, nicht für eine Geräuschpegel-Sensor-Entität. |
 | `cry_sensor` | Wein-Sensor nicht verfügbar | Ohne Frigate: Der Wein-Sensor ist nicht verfügbar oder unbekannt. | Prüfe das Gerät, das ihn liefert. |
 | `camera` | Kamera nicht verfügbar | Die Kamera-Entität existiert nicht oder ist nicht verfügbar. | Prüfe die Kamera-Integration in Home Assistant. Alarme funktionieren weiter; das Bild und die KI-Bewertung nicht. |
-| `engine` | Vital-Engine offline | Die Vital-Engine hat `offline` gemeldet oder seit mehr als 30 Sekunden keinen Zustand gesendet. | Prüfe, ob die Engine läuft, ob sie den Broker erreicht, ob ihre ID zu „ID der Vital-Engine" passt und ob ihr Präfix noch `checkbaby/engine` ist. |
-| `vital_sensor` | Radarsensor nicht verfügbar | Der Atemraten-Sensor hat keinen Zahlenwert, oder er hat sich seit mehr als 120 Sekunden nicht gemeldet. | Prüfe das Radargerät und sein WLAN. Ist das Gerät in Ordnung, meldet der Sensor vermutlich nur bei einer Änderung seines Werts: Lass ihn regelmäßig melden, und entferne Filter, die wiederholte Werte unterdrücken. |
+| `engine` | Vital-Engine offline | Offline, unbrauchbare Nachricht oder älter als 15 Sekunden. | Prüfe Verbindung, Engine-ID, UTC-Uhr und [Nachrichtenformat](vital-sources.md). |
+| `engine_simulated` | Simulation aktiv | Die Labor-Engine läuft unter derselben ID. | Trenne Test und Live-Betrieb. Simulierte Messwerte bleiben ausgeschlossen. |
+| `caregiver_stale` / `motion_stale` | Signal prüfen | Seit 30 Minuten durchgehend Betreuung oder Bewegung gemeldet. | Prüfe die Situation vor Ort, die Klassifikation und das Rücksetzsignal. |
+| `radar_disagreement` | Bettbelegung unklar | Radarstatus passt seit mindestens vier Sekunden nicht zur Belegung oder die Bestätigung fehlt. | Prüfe Präsenzsensor und Messbereich. Bis zur Klärung bleiben die widersprüchlichen Messungen unbrauchbar. |
+| `vital_sensor` | Radarsensor nicht verfügbar | Status oder Rate ist unbrauchbar oder älter als 15 Sekunden. Bei konfiguriertem Heartbeat darf der Zähler höchstens acht Sekunden stillstehen. | Prüfe Gerät und WLAN. Ordne den Zähler desselben Geräts zu und prüfe, ob er regelmäßig steigt. |
 | `notify` | ein Benachrichtigungsziel fehlt | Der Benachrichtigungsdienst eines eingerichteten Handys existiert nicht; oder es ist kein Handy eingerichtet und kein Gerät für den lokalen Alarm eingetragen oder erreichbar. | Siehe [Auf dem Handy kommt keine Benachrichtigung an](#auf-dem-handy-kommt-keine-benachrichtigung-an). |
 | `local_alarm` | lokaler Alarm nicht erreichbar | Eine unter „Lokaler Alarm" gewählte Entität fehlt oder ist in Home Assistant `unavailable` (nicht verfügbar), zum Beispiel eine smarte Lampe, die am Wandschalter aus ist. | Gib dem Gerät Strom und prüfe seine Integration. Der Zustellbericht von „Testalarm" nennt das Gerät. Eine Lampe, die als Alarm dient, muss am Wandschalter eingeschaltet bleiben. |
 | `sleep_place` | kein Schlafplatz aktiv | Der Eintrag hat keinen Schlafplatz. | Füge mit „Schlafplatz hinzufügen" einen hinzu. |
 
 Die Störungen haben zwei Grade:
 
-- **Leicht:** `camera` und `local_alarm` immer, und `engine` und `vital_sensor`, solange der Schalter „Atembewegungs-Alarm" aus ist. Sie stehen in der Liste, der Binärsensor „Störung der Überwachung" ist an, und die Alarmstufe zeigt „Hinweis"; es wird aber keine Benachrichtigung gesendet, und der Zustand ändert sich nicht.
-- **Ernst:** alle anderen, und `engine` und `vital_sensor`, sobald der Schalter „Atembewegungs-Alarm" an ist. Bei eingeschalteter Überwachung lösen sie die Warnung „Die Überwachung von (Name) ist gestört" aus und nach fünf Minuten einen kritischen Alarm. Bei `mqtt` (wenn eine Frigate-Kamera genutzt wird), `frigate`, `audio_level`, `cry_sensor` oder `sleep_place` zeigt außerdem der Zustand „Unbekannt".
+- **Leicht** sind `camera`, `local_alarm` und `engine_simulated`. Bei vorhandener Tonquelle gehören auch `engine` und `vital_sensor` dazu, solange der Atembewegungs-Alarm ausgeschaltet ist. Ein Hinweis erscheint auf dem Dashboard.
+- **Ernst** sind die übrigen Ausfälle. Bei aktiver Überwachung folgt eine Warnung und nach fünf Minuten eine kritische Meldung. Bei fehlenden Kernquellen erscheint der Zustand „Unbekannt“.
 
 Falls du einen Ausfall-Summer („Dead-Man-Summer") nutzt: Sein Lebenszeichen setzt nur aus, solange eine ernste Störung besteht. Eine leichte Störung lässt den Summer nicht ertönen.
 
@@ -85,14 +88,16 @@ Dann ist der Weg zum Handy in Ordnung, und der Grund liegt in den Regeln.
 1. **Ist die Überwachung an und der Privatmodus aus?** Solange die Überwachung aus oder der Privatmodus an ist, melden sich nur Rauch/CO und der Testalarm.
 2. **Wer hat Dienst?** Eine Warnung geht zuerst nur an das Handy, das unter „Hat Dienst" gewählt ist, und nach drei Minuten an alle.
 3. **Ist das Handy nur unter „Handys der Babysitter" angekreuzt?** Diese Handys bekommen Alarme nur, solange der Modus auf „Babysitter" steht.
-4. **Läuft eine Ruhezeit?** Nach „5 min Ruhe" werden Warnungen zurückgehalten.
+4. **Pausiert die Warnung?** Die Taste am Handy betrifft nur eine Warnung. HA-Tasten und Aktionen können alle Warnungen dieses Kindes pausieren.
 5. **War es nur ein Hinweis?** Hinweise (zum Beispiel lose Gegenstände im Bett, ein etwas zu warmer Raum, kein Internet) werden nie gesendet. Sie stehen in den Sensoren „Alarmstufe" und „Alarmgrund".
 6. **Galt jemand als beim Kind?** Solange der Türkontakt offen ist oder die Kamera eine Person sieht und du diese Option eingeschaltet hast, ist der Zustand „Betreut", und kindbezogene Alarme pausieren. Steht der Zustand auf „Betreut", obwohl niemand im Raum ist, erkennt Frigate vermutlich das Kind als Person: Schalte die Option aus.
-7. **Ist dieselbe Warnung gerade erst zu Ende gegangen?** Eine Warnung, die auf den Handys war und innerhalb von zwei Minuten wiederkommt, wird nicht erneut gesendet.
+7. **Ist diese Warnung gerade zu Ende gegangen?** Eine neue Meldung kann sich bis zum Ende der 120 Sekunden Sperrzeit verzögern.
 
 Kommt die Benachrichtigung ohne Bild an: Prüfe, ob **Kamerabild in Benachrichtigungen anhängen** unter **Konfigurieren → Wer benachrichtigt wird** eingeschaltet ist, der Schlafplatz eine Kamera-Entität hat und das Handy dein Home Assistant erreichen kann (von unterwegs über die externe Adresse).
 
-Tut „Gesehen" in der Benachrichtigung nichts: Der Knopf braucht eine Verbindung vom Handy zurück zu Home Assistant. Nimm stattdessen die Taste „Gesehen" im Dashboard.
+**Auf dem Handy** quittiert „Gesehen“ nur den angezeigten Vorfall. „5 min Ruhe“ pausiert nur diese Warnung. Tasten einer älteren Benachrichtigung können keinen neuen Vorfall quittieren. **In Home Assistant** gelten die Tasten und Aktionen für alle entsprechenden Alarme des gewählten Kindes. Prüfe vorher alle offenen Alarme.
+
+Wenn „Gesehen“ nichts bewirkt, prüfe die Rückverbindung zu HA. Öffne die aktuelle Meldung. Nach einem Neustart, einem neuen Vorfall oder einer Änderung der Alarmstufe kann eine frühere Meldung ungültig sein.
 
 ## Ein kritischer Alarm ertönt nicht
 
@@ -147,7 +152,7 @@ Hat ein Schlafplatz sowohl den Namen einer Frigate-Kamera als auch einen Wein-Se
 
 ## „Atembewegung" bleibt unbekannt
 
-Keine Vitalquelle ist brauchbar. Beim Radar: Die Entität hat keinen Zahlenwert, oder sie hat sich seit mehr als 120 Sekunden nicht gemeldet. Bei der Vital-Engine: Sie meldet `unusable` (verdeckt, zu dunkel, Kind nicht im Bild), sie ist offline, oder ihre Meldungen kommen nicht an. Siehe [Vitalquellen](vital-sources.md).
+Keine Vitalquelle ist brauchbar. Prüfe die Aktualität der Radarmeldungen und den Heartbeat. Die Vital-Engine kann bei Dunkelheit, Verdeckung oder fehlender Verbindung ausfallen. Siehe [Vitalquellen](vital-sources.md).
 
 ## Die Entitäts-IDs aus den Beispielen gibt es nicht
 
@@ -155,6 +160,6 @@ Die Beispiele verwenden ein Kind namens „baby". Deine IDs enthalten den Namen 
 
 ## Der lokale Alarm geht nicht aus
 
-Der lokale Alarm folgt den Alarmen. Er wird ausgeschaltet, wenn der Alarm, der ihn eingeschaltet hat, mit „Gesehen" quittiert wird, vorbei ist oder, bei einer Warnung, mit „5 min Ruhe" geschlummert wird. Einen lokalen Alarm, der wegen eines kritischen Alarms an ist, schaltet „5 min Ruhe" nicht aus; tippe auf „Gesehen".
+Eine gemeinsam genutzte Sirene oder Leuchte bleibt aktiv, solange noch ein Alarm eines Kindes sie benötigt. CheckBaby prüft den gemeldeten Gerätezustand und wiederholt fehlgeschlagene Befehle. Der gemeldete Zustand allein belegt keine hörbare oder sichtbare Ausgabe. „5 min Ruhe“ schaltet keinen kritischen Alarm stumm.
 
-CheckBaby gleicht den Alarm alle zwei Sekunden und auch nach einem Neustart mit den Alarmen ab; ein Alarm, der an geblieben ist, wird also von selbst ausgeschaltet. Bleibt eine Sirene an, obwohl der Sensor „Alarmstufe" weder Warnung noch kritischen Alarm zeigt, schalte sie von Hand aus und schick die Diagnose.
+Prüfe vor jedem Eingriff alle Kinder und aktiven Alarme. Weichen Gerätezustand und HA-Anzeige voneinander ab, kontrolliere Strom, Verbindung, Rückmeldung und HA-Protokoll. Behalte das unabhängige Babyphone bei.

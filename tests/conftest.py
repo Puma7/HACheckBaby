@@ -80,10 +80,17 @@ def pushes(hass: HomeAssistant) -> dict[str, list[ServiceCall]]:
 @pytest.fixture
 def local_alarm(hass: HomeAssistant) -> dict[str, list[ServiceCall]]:
     """Calls that switch the local alarm channel."""
-    return {
-        "on": async_mock_service(hass, "homeassistant", "turn_on"),
-        "off": async_mock_service(hass, "homeassistant", "turn_off"),
-    }
+    calls: dict[str, list[ServiceCall]] = {"on": [], "off": []}
+
+    async def switch(call: ServiceCall) -> None:
+        state = call.service.removeprefix("turn_")
+        calls[state].append(call)
+        for entity in call.data["entity_id"]:
+            hass.states.async_set(entity, state)
+
+    for suffix in calls:
+        hass.services.async_register("homeassistant", "turn_" + suffix, switch)
+    return calls
 
 
 def notices(hass: HomeAssistant) -> dict[str, str]:

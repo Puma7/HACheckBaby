@@ -90,7 +90,7 @@ def no_breathing_movement(ctx: RuleContext) -> list[str] | None:
     signals = ctx.signals
     if signals.presence is False or ctx.state in (ChildState.ATTENDED, ChildState.EMPTY):
         return None
-    if signals.motion.active or signals.crying.active or signals.scream.active:
+    if (signals.motion.active and not signals.motion.stuck(ctx.now)) or signals.crying.active or signals.scream.active:
         return None
     quiet = {name: reading.quiet_for(ctx.now, signals.last_gross) for name, reading in signals.vitals.items()}
     usable = {name: seconds for name, seconds in quiet.items() if seconds is not None}
@@ -158,7 +158,7 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
         level = AlertLevel.WARNING
         if crying is not None:
             # Snoozing is an answer too: the clock for "nobody reacts" starts when it ends.
-            unanswered_since = max(crying.raised_at, settings.snooze_until)
+            unanswered_since = max(crying.raised_at, settings.snooze_until, crying.held_until)
             unanswered = not crying.acked and now - unanswered_since >= settings.cry_critical_s
             if crying.level is AlertLevel.CRITICAL or unanswered:
                 level = AlertLevel.CRITICAL

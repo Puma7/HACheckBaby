@@ -48,8 +48,8 @@ Takes about nine minutes because alert timings run in real time (for example, th
 | Frigate outage | Frigate offline, camera without audio — alert raised and recovered |
 | Broker restart | MQTT problem reported; recovers automatically after Mosquitto restarts |
 | AI assessment | Real `ai_task` call with camera image, warning, confirming second look, critical, clear, error handling, privacy mode |
-| Breathing movement | Lifting the child out does not alert, stillness after seen breathing becomes critical, missing radar reading reports a problem |
-| Vital Engine | Real engine process reports the synthetic test pattern; process crash is reported |
+| Breathing movement | Fresh samples arrive every second even at constant rates. With the bed still marked occupied, zero after gross movement does not alert. Only after renewed breathing movement can sustained zero readings trigger a critical alert. A missing reading reports a sensor problem. |
+| Vital Engine | A real process publishes marked test signals on a separate topic. The private broker checks the live message format, rejects replay and keeps simulation out of monitoring after a source stops. |
 | Smoke & internet | Smoke alerts even with monitoring off; local alarm fires immediately without internet |
 | Reports & diagnostics | Quick check, AI check, and test alert post to Home Assistant notifications; delivery report; unreachable local alarm; night report, dead-man heartbeat, diagnostics without child's name |
 | Restart | State persisted on disk, settings & sleep log survive restart, no false failure warnings during startup |

@@ -2,7 +2,7 @@
 
 [English version](../en/hardware.md) · [Zurück zur Übersicht](README.md)
 
-Diese Seite sammelt, was die Recherche des Projekts ergeben hat. **Keines der hier genannten Geräte wurde bisher mit CheckBaby getestet.** Die Angaben zu Kameras stammen von Herstellerseiten, aus der Frigate-Dokumentation und aus Forenberichten. Nimm die Tabellen als Ausgangspunkt für deine eigene Prüfung, nicht als Liste geprüfter Hardware; eine geprüfte Liste folgt, sobald es sie gibt.
+Die Kameraangaben stammen von Herstellerseiten, aus der Frigate-Dokumentation und aus Forenberichten. Nutze die Tabellen zur Recherche. Die [Beobachtungen mit dem Radar im Werkszustand](vital-sources.md) betreffen eine erwachsene Person. Kein Gesamtsystem wurde für die Überwachung von Säuglingen validiert.
 
 ## Was die Kamera können muss
 
@@ -17,13 +17,14 @@ Alle Kandidaten sind günstige WLAN-Innenkameras mit Netzteil. Nicht jedes Model
 | Kandidat | RTSP und Ton | Gegensprechen | Hinweise |
 |---|---|---|---|
 | UniFi G3 Instant | Über die UniFi-Protect-Konsole, nicht direkt von der Kamera; in go2rtc als `rtspx://` | Nur in der Protect-App | 1080p, 111° Weitwinkel, Infrarot bis 6 m. Die Konsole wird Teil der Alarmkette. CheckBaby überwacht die Konsole nicht selbst; fällt sie aus, siehst du das als fehlenden Ton (`audio_level`) oder als nicht verfügbare Kamera. |
-| Reolink E1 Pro / E1 Zoom (Schwenkkopf) | Direkt, Ton als AAC | Über go2rtc, modellabhängig | Siehe die Kauffalle unten. |
+| Reolink E1 / E320 / E321 | Über Reolink Home Hub oder NVR | Modellabhängig | Keine direkte RTSP-/ONVIF-Anbindung. |
+| Reolink E1 Pro / E330 | Direkt nach Aktivierung | Modellabhängig | Ethernet je Hardwareversion prüfen. |
 | TP-Link Tapo C200 / C210 / C120 | Direkt, nach Aktivierung in der App | Über go2rtc (`tapo://`), je nach Firmware | Günstig. Die App drängt zur Cloud, das lässt sich ignorieren. |
 | Eufy-Innenkamera mit Schwenkkopf | Unklar | Unklar | Keine belastbaren Berichte mit Frigate gefunden. Nicht ohne eigenen Test kaufen. |
 
 ### Die Kauffalle: die einfache Reolink E1
 
-**Die einfache Reolink E1 (ohne „Pro" oder „Zoom") kann RTSP und ONVIF nicht direkt.** Sie funktioniert nur über einen Reolink-Hub oder -NVR. E1 Pro und E1 Zoom können RTSP. Die Namen unterscheiden sich um ein Wort, und die Verpackungen sehen sich ähnlich. Prüfe deshalb das genaue Modell, bevor du bestellst.
+**Die einfache Reolink E1 (ohne „Pro" oder „Zoom") kann RTSP und ONVIF nicht direkt.** Sie funktioniert nur über einen Reolink-Hub oder -NVR. E1 Pro und E1 Zoom können RTSP. Die Namen unterscheiden sich um ein Wort, und die Verpackungen sehen sich ähnlich. Prüfe deshalb das genaue Modell, bevor du bestellst. Prüfe den Stream mit Bild und Ton in Frigate. Quelle [Reolink](https://support.reolink.com/articles/900000617826-Which-Reolink-Products-Support-CGI-RTSP-ONVIF/).
 
 ### So wählst du aus
 
@@ -59,16 +60,18 @@ Ohne lokalen Alarm hängt jeder Alarm an der Push-Nachricht, und die läuft norm
 
 ## Montage und Kabelsicherheit
 
-**Kabel sind die eigentliche Gefahr am Kinderbett.** Ein Kind kann ein Kabel ins Bett ziehen und sich darin verfangen.
+**Halte Geräte, Netzteile, Akkus und den gesamten Kabelweg mindestens 1 m von jedem Teil des Bettes entfernt und außer Reichweite.** Befestige nichts am Bett. Verwende nur unabhängige Halterungen, die nicht ins Bett fallen können. Wenn die Messgeometrie das nicht zulässt, lass den Sensor weg. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warnt vor Strangulation durch Babyphone-Kabel.
 
-- Halte jedes Kabel, jedes Netzteil und jedes Gerät **mindestens einen Meter vom Bett entfernt und außer Reichweite des Kindes**. Denk daran, dass die Reichweite wächst: Ein Kind, das heute nicht stehen kann, steht in ein paar Monaten.
+Die [3D-Modelle](../../hardware/3d-prints/README.de.md) sind nur für den Prüfstand. Verwende keine der Klemmen, Clips oder Halter am oder über dem Bett.
+
+- Prüfe die Reichweite des Kindes erneut, wenn es wächst oder du Möbel umstellst.
 - Führe Kabel in einem Kabelkanal an der Wand entlang, nicht lose und nicht am Bett entlang.
 - Befestige nichts am Bett selbst, und lege nichts ins Bett. Das gilt auch für Sensoren.
 - Montiere die Kamera so, dass sie nicht ins Bett fallen kann: an Wand oder Decke geschraubt, nicht auf einer Regalkante über dem Bett.
 
 Für das Bild:
 
-- Montiere die Kamera **möglichst senkrecht über dem Bett**. Ein flacher Winkel schwächt die KI-Bewertung und die Vital-Engine.
+- Wähle eine sichere Position mit freiem Blick auf die Matratze. Halte den oben genannten Abstand auch dann ein, wenn ein anderer Winkel ein besseres Bild liefern würde.
 - Prüfe das Nachtbild bei dunklem Raum. Überstrahlt das Infrarotlicht die Matratze, vergrößere den Abstand oder ändere den Winkel.
 - Hängt die Kamera in den ersten Monaten in deinem eigenen Schlafzimmer, denk an den Privatmodus und daran, was Frigate aufzeichnet; siehe [Sicherheit und Datenschutz](safety-and-privacy.md).
 
@@ -78,4 +81,6 @@ Für den lokalen Alarm:
 
 Für Radarsensoren:
 
-- Alle erhältlichen Module sind für Erwachsene bei bis zu 1,5 m ausgelegt. Forschung an Frühgeborenen arbeitete mit eigener Auswertung der Rohdaten aus etwa 45 cm Abstand. Welcher Abstand und Winkel bei einem Säugling mit einem fertigen Modul funktioniert, ist nicht bekannt und muss gemessen werden. Es gelten dieselben Regeln für Kabel.
+- Ein geeigneter Abstand und Winkel für Säuglinge ist nicht belegt. Ein Abstandsfenster kann mehrere Personen nicht sicher trennen.
+
+Bei funktionierendem Ton und ausgeschaltetem Atembewegungs-Alarm (Standard) kann ein optionales Radar ausfallen und nur einen INFO-Eintrag (`vital_sensor`) auslösen, ohne Push oder lokalen Alarm. Im reinen Radar-Betrieb oder bei eingeschaltetem Atembewegungs-Alarm zählt ein erkannter Ausfall bei aktiver Überwachung als Überwachungsstörung. Die Zustellung hängt von HA, den eingerichteten Kanälen und der Stromversorgung ab. Prüfe Trennung und Wiederverbindung am Prüfstand. Behalte ein unabhängiges Audio-Babyphone.

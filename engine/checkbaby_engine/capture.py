@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import threading
 import time
@@ -24,6 +25,7 @@ Image = npt.NDArray[np.float32]
 class Frame:
     ts: float  # unix epoch seconds
     image: Image  # grayscale ROI, grey levels 0..255
+    discontinuity: bool = False  # first frame after a break; discard any earlier analysis
 
 
 class FrameSource(Protocol):
@@ -76,20 +78,31 @@ class RtspSource:
         *,
         opener: Callable[[str], Any] | None = None,
         clock: Callable[[], float] = time.time,
+        monotonic: Callable[[], float] = time.monotonic,
         backoff_s: tuple[float, float] = (1.0, 30.0),
+        backoff_wait: Callable[[float], bool] | None = None,
+        stale_after_s: float = 2.0,
     ) -> None:
         self._url = url
         self._roi = roi
-        self._min_interval = 0.75 / fps
+        # Keep the fps argument for existing callers. Only the synthetic source
+        # selects a rate. RTSP needs every native frame to avoid temporal aliasing.
+        self._stale_after_s = stale_after_s
         self._frame_width = frame_width
         self._opener = opener or _open_av
         self._clock = clock
+        self._monotonic = monotonic
+        self._wall_offset: float | None = None
         self._backoff_s = backoff_s
         self._frames: queue.Queue[Frame] = queue.Queue(maxsize=64)
         self._stop = threading.Event()
+        self._backoff_wait = backoff_wait or self._stop.wait
         self._thread: threading.Thread | None = None
         self._anchor: float | None = None
+        self._previous_pts: float | None = None
         self._last_kept: float | None = None
+        self._reset_pending = True
+        self._backlog_since: float | None = None
 
     def read(self, timeout: float) -> Frame | None:
         if self._thread is None:
@@ -114,55 +127,92 @@ class RtspSource:
                 try:
                     _LOGGER.info("stream open: %s", masked)
                     self._anchor = None
+                    self._previous_pts = self._last_kept = None
+                    self._reset_pending = True
+                    self._backlog_since = None
                     for av_frame in container.decode(video=0):
                         if self._stop.is_set():
                             return
                         delay = self._backoff_s[0]
                         self._handle(av_frame)
+                        # A slow camera clock and accumulating delivery lag cannot
+                        # be distinguished from PTS alone. Reopen the transport
+                        # instead of promoting delayed frames on the same stream.
+                        if self._backlog_timed_out():
+                            raise TimeoutError("persistent video backlog")
                 finally:
                     container.close()
                 _LOGGER.warning("stream ended: %s", masked)
             except Exception as err:  # PyAV raises many unrelated error types
                 # FFmpeg error texts can quote the URL including its password.
                 _LOGGER.warning("stream error on %s: %s", masked, redact(str(err), self._url))
-            if self._stop.wait(delay):
+            if self._backoff_wait(delay):
                 return
             delay = min(delay * 2.0, self._backoff_s[1])
 
-    def _handle(self, av_frame: Any) -> None:
-        ts = self._timestamp(av_frame.time)
-        if self._last_kept is not None and 0.0 <= ts - self._last_kept < self._min_interval:
-            return  # drop to the target frame rate before the costly conversion
-        self._last_kept = ts
-        gray = av_frame.to_ndarray(format="gray")
-        frame = Frame(ts, crop_and_downsize(gray, self._roi, self._frame_width))
+    def _backlog_timed_out(self) -> bool:
+        since = self._backlog_since
+        return since is not None and self._monotonic() - since >= max(30.0, 2 * self._stale_after_s)
+
+    def _discard_queue(self) -> None:
+        self._reset_pending = True
         while True:
             try:
-                self._frames.put_nowait(frame)
+                self._frames.get_nowait()
+            except queue.Empty:
                 return
-            except queue.Full:  # consumer too slow: drop the oldest frame
-                try:
-                    self._frames.get_nowait()
-                except queue.Empty:
-                    pass
 
-    def _timestamp(self, media_time: float | None) -> float:
-        """Presentation time mapped onto the wall clock.
+    def _handle(self, av_frame: Any) -> None:
+        ts = self._timestamp(av_frame.time)
+        if ts is None or ts == self._last_kept:
+            return
+        self._last_kept = ts
+        gray = av_frame.to_ndarray(format="gray")
+        image = crop_and_downsize(gray, self._roi, self._frame_width)
+        if self._frames.full():
+            # Do not silently sample every nth frame under overload.
+            self._discard_queue()
+        self._frames.put_nowait(Frame(ts, image, self._reset_pending))
+        self._reset_pending = False
 
-        Arrival times jitter with the network; presentation times do not. A
-        frame can arrive late but never early, so the smallest offset seen is
-        the true one: follow it down at once (this also collapses the burst of
-        buffered frames after connecting) and up only slowly (clock drift).
-        """
+    def _timestamp(self, media_time: float | None) -> float | None:
+        """Measure relative lag on a steady clock and publish Unix observation time."""
+        arrival = self._monotonic()
         now = self._clock()
-        if media_time is None:
-            return now
-        offset = now - media_time
-        if self._anchor is None or abs(offset - self._anchor) > 1.0:
+        wall_offset = now - arrival
+        if self._wall_offset is not None and abs(wall_offset - self._wall_offset) > 0.25:
+            # The mapping to Unix time changed. Do not mix frames across
+            # the step or erase a real backlog measured on the steady clock.
+            self._discard_queue()
+            self._last_kept = None
+        self._wall_offset = wall_offset
+        if media_time is None or not math.isfinite(media_time):
+            # Arrival time alone cannot establish frame age.
+            self._reset_pending = True
+            return None
+        previous, self._previous_pts = self._previous_pts, media_time
+        if previous == media_time:
+            self._reset_pending = True
+            return None
+        offset = arrival - media_time
+        if self._anchor is None or (previous is not None and media_time < previous):
+            # A new stream or a backwards media-clock jump starts a new epoch.
             self._anchor = offset
-        else:
-            self._anchor = min(offset, self._anchor + 0.002 * (offset - self._anchor))
-        return self._anchor + media_time
+            self._reset_pending = True
+            self._backlog_since = None
+        if offset < self._anchor:
+            if self._anchor - offset > 1.0:
+                self._reset_pending = True
+            self._anchor = offset
+        delay = offset - self._anchor
+        if delay > self._stale_after_s and self._backlog_since is None:
+            self._backlog_since = arrival
+            self._reset_pending = True
+        if self._backlog_since is not None:
+            if delay > min(0.25, self._stale_after_s):
+                return None
+            self._backlog_since = None
+        return now - max(0.0, delay)
 
 
 def _still(_t: float) -> float:
@@ -216,7 +266,7 @@ class SyntheticSource:
         pattern *= np.sqrt(2.0 / self._kx.size)  # unit standard deviation
         image = self.gain(t) * (self.brightness + self.contrast * pattern)
         image += self._rng.normal(0.0, self.noise_sigma, image.shape)
-        return np.clip(np.rint(image), 0.0, 255.0).astype(np.float32)
+        return np.asarray(np.clip(np.rint(image), 0.0, 255.0), dtype=np.float32)
 
     def read(self, timeout: float = 0.0) -> Frame | None:
         t = self._index / self.fps

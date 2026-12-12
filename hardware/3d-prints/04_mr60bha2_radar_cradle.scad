@@ -1,19 +1,9 @@
-// CheckBaby 04 — RF-Clean MR60BHA2 Radar Cradle (2-Piece Bolted Clamshell)
-//
-// Fits EITHER:
-// - fit_mode = "bare_pcb"   : Seeed Studio XIAO MR60BHA2 Kit carrier PCB (30 x 48 mm, verified from Seeed Wiki)
-// - fit_mode = "seeed_case" : Seeed's official 3D-printed enclosure (35 x 54 x 22 mm, Printables #1326287)
-//
-// 60 GHz RF DESIGN:
-// - 100% OPEN front radar aperture so ZERO plastic/infill sits in front of the 2T2R microstrip antenna.
-// - Print ONLY in plain non-metallic PLA or PETG (NEVER carbon-fiber, metal-filled, or conductive filament).
-// - Positive 4x M3 bolted backplate traps the module rigidly (zero 60 GHz vibration; cannot drop downward).
-// - Integral rear 2-prong M5 knuckle mates directly with 02_wall_corner_bracket.scad or 03_rod_top_head.scad
-//   for rock-solid 0-60 deg downward tilt (recommended 35-45 deg).
-//
-// Print orientation: BOTH pieces print 100% flat on Z = 0 with ZERO supports and ZERO bridges!
+// CheckBaby bench prototype only. Never mount to or over a cot or route cords on it.
+// Radar cradle. Nominal pockets only. Measure connectors, board and RF aperture.
+// See README.md for limits and outstanding checks.
 
 include <lib_joints.scad>;
+echo("Bench prototype only. No cot use. Check fit on an unloaded fixture.");
 
 /* [Module Preset] */
 // "bare_pcb" (30x48 mm MR60BHA2 kit) or "seeed_case" (35x54x22 mm official Seeed 3D case)
@@ -26,7 +16,7 @@ clearance_mm = 0.5;        // [0.2:0.1:1.0]
 wall_mm = 3.2;             // [2.5:0.2:4.5]
 front_lip_mm = 2.8;        // Front retaining lip around edges (keeps antenna window wide open)
 
-// Verified dimensions from Seeed Studio Wiki & official 3D enclosure specs
+// Nominal dimensions only. Verify against actual board before bench assembly.
 inner_w = (fit_mode == "seeed_case" ? 35.0 : 30.0) + clearance_mm;
 inner_h = (fit_mode == "seeed_case" ? 54.0 : 48.0) + clearance_mm;
 inner_d = (fit_mode == "seeed_case" ? 22.0 : 18.0) + clearance_mm;
@@ -57,7 +47,7 @@ module front_cradle() {
             }
         }
 
-        // Open front radar window (ZERO plastic over the 60 GHz 2T2R antenna & BH1750 sensor)
+        // Open front radar window
         translate([0, 0, -0.5])
             rounded_box([ap_w, ap_h, front_t + 1.5], r = 2.0);
 
@@ -65,7 +55,7 @@ module front_cradle() {
         translate([-inner_w / 2, -inner_h / 2, front_t])
             cube([inner_w, inner_h, inner_d + 1.0]);
 
-        // Generous bottom (-Y) USB-C cable cutout (exits downward/rearward away from crib)
+        // Generous bottom (-Y) USB-C cable cutout
         translate([-usb_slot_w / 2, -outer_h / 2 - 1.0, front_t + 1.0])
             cube([usb_slot_w, wall_mm + 4.0, inner_d + 1.0]);
 
@@ -86,7 +76,7 @@ module front_cradle() {
 }
 
 // Piece B: Bolted backplate with captive M3 hex-nut pockets, rear USB strain-relief slot,
-// and integral vertical 2-prong M5 knuckle (prints flat on Z = 0, ZERO supports!).
+// and integral vertical 2-prong M5 knuckle.
 module backplate() {
     bp_t = 4.8;
 
@@ -99,7 +89,7 @@ module backplate() {
                 translate([sx * (outer_w / 2), sy * bolt_y, bp_t / 2])
                     cube([ear_w, 9.0, bp_t], center = true);
             }
-            // Integral 2-prong M5 knuckle rising straight up along +Z (length=22 clears pad & 0-60 deg tilt!)
+            // Integral 2-prong M5 knuckle rising straight up along +Z
             translate([0, 0, bp_t - 0.5])
                 rotate([90, 0, 0])
                     knuckle_2prong(length = 22.0);

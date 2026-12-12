@@ -121,12 +121,10 @@ def parse_assessment(data: Any, now: float) -> Assessment | None:
     """Read the AI answer. Returns None unless every required field is present."""
     if not isinstance(data, dict) or any(key not in data for key in REQUIRED):
         return None
-    try:
-        confidence = float(data["confidence"])
-    except (TypeError, ValueError):
+    value = data["confidence"]
+    if isinstance(value, bool) or not isinstance(value, (float, int)) or not 0 <= value <= 1:
         return None
-    if confidence != confidence:  # NaN
-        return None
+    confidence = float(value)
     raw_hazards = data.get("hazards") or ""
     if isinstance(raw_hazards, (list, tuple)):
         parts = [str(part) for part in raw_hazards]
@@ -144,7 +142,7 @@ def parse_assessment(data: Any, now: float) -> Assessment | None:
         # An unreadable view_ok must never read as "view is fine".
         view_ok=False if view_ok is None else view_ok,
         verdict=_choice(data["assessment"], VERDICT, "attention"),
-        confidence=min(1.0, max(0.0, confidence)),
+        confidence=confidence,
         reason=str(data["reason"]).strip()[:300],
         hazards=hazards[:10],
         at=now,

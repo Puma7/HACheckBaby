@@ -355,8 +355,10 @@ async def crying_chain(run: Run) -> None:
 
     await run.tap("seen")
     await run.until("tapping Seen switches the local alarm off", lambda: not run.siren(), 6)
-    cleared = [p for p in run.world.pushes if p["message"] == "clear_notification"]
-    run.check("the notification is cleared from the phones", len(cleared) >= 2, len(cleared))
+    await run.until("the notification is cleared from both phones",
+                    lambda: {PARENT_A, PARENT_B} <= {
+                        p["phone"] for p in run.world.pushes if p["message"] == "clear_notification"
+                    }, 6)
     count = len(run.pushes())
     await run.stays("no more notifications after Seen", lambda: len(run.pushes()) == count, 35)
     run.check("the alert stays visible while the child still cries", run.state("sensor", "alert_level") == "critical")
@@ -416,9 +418,14 @@ async def ai_assessment(run: Run) -> None:
                     lambda: run.state("sensor", "alert_reason") == "airway_risk" and run.state("sensor", "alert_level") == "warning", 8)
     calls = len(run.world.ai_calls)
     await run.until("the second look happens by itself", lambda: len(run.world.ai_calls) > calls, 30, not_before=10.0)
+    await run.stays("a repeated frozen image cannot confirm a risk",
+                    lambda: run.state("sensor", "alert_level") == "warning", 2)
+    run.world.alternate_picture = True
+    await api.call("checkbaby", "assess_now", {}, response=True)
     await run.until("the confirmed risk is critical", lambda: run.state("sensor", "alert_level") == "critical", 8)
 
     await api.call("checkbaby_lab", "ai", {"mode": "answer"})
+    run.world.alternate_picture = False
     await api.call("checkbaby", "assess_now", {}, response=True)
     await run.until("a confident all-clear ends the AI alert", lambda: run.state("sensor", "alert_level") == "none", 8)
 
@@ -442,22 +449,40 @@ async def breathing_hint_with_radar(run: Run) -> None:
     await run.switch("breathing_alert", True)
     await run.world_set(breath_rate=40.0, heart_rate=128.0)
     await run.until("radar breathing shows up", lambda: run.state("binary_sensor", "breathing_movement") == "on", 8)
-    await asyncio.sleep(13)
+    sample_ids = ("sensor.lab_breath_rate", "sensor.lab_heart_rate")
+    initial = [run.hass.states.get(entity_id).last_reported for entity_id in sample_ids]
+    await run.stays("steady live radar readings remain usable past the freshness deadline",
+                    lambda: run.state("binary_sensor", "breathing_movement") == "on"
+                    and "vital_sensor" not in run.coordinator.monitor.problems, 18)
+    run.check("the simulator reports new samples even at identical rates",
+              all((run.hass.states.get(entity_id).last_reported - first).total_seconds() >= 15
+                  for entity_id, first in zip(sample_ids, initial, strict=True)))
 
     # The child is lifted out: movement, then nothing.
     run.sim.motion(True)
     await asyncio.sleep(3)
     await run.world_set(breath_rate=0.0)
     run.sim.motion(False)
-    await run.stays("an empty bed after lifting the child out raises nothing", lambda: run.state("sensor", "alert_level") == "none", 32)
+    await run.stays("zero after gross movement cannot qualify without fresh periodic motion",
+                    lambda: run.state("sensor", "alert_level") == "none"
+                    and "vital_sensor" not in run.coordinator.monitor.problems, 32)
 
     # Back in bed, breathing, then the radar sees no breathing movement any more.
     await run.world_set(breath_rate=38.0)
+    await run.until("fresh breathing is observed again before a quiet interval",
+                    lambda: run.state("binary_sensor", "breathing_movement") == "on", 8)
     await asyncio.sleep(14)
     await run.world_set(breath_rate=0.0)
-    await run.until("no breathing movement becomes a critical alert", lambda: run.state("sensor", "alert_reason") == "no_breathing", 35, not_before=18.0)
-    run.check("it is critical and goes to both parents",
-              run.state("sensor", "alert_level") == "critical" and any("breathing" in p["message"] for p in run.pushes(PARENT_B)))
+    await run.until("no breathing movement becomes a critical alert",
+                    lambda: run.state("sensor", "alert_reason") == "no_breathing", 35)
+    observed = run.coordinator.monitor.signals.vitals["radar"]
+    run.check("the quiet interval is supported by fresh radar samples",
+              observed.last_breathing is not None and observed.updated is not None
+              and observed.updated - observed.last_breathing >= run.coordinator.settings.no_breathing_s)
+    await run.until("it is critical and goes to both parents",
+                    lambda: run.state("sensor", "alert_level") == "critical"
+                    and all(any("breathing" in p["message"] for p in run.pushes(phone))
+                            for phone in (PARENT_A, PARENT_B)), 6)
     await run.world_set(breath_rate=41.0)
     await run.until("it ends when breathing movement is back", lambda: run.state("sensor", "alert_level") == "none", 8)
 
@@ -472,7 +497,8 @@ async def breathing_hint_with_radar(run: Run) -> None:
 async def vital_engine(run: Run) -> None:
     api = run.api
     assert api
-    from homeassistant.helpers import entity_registry  # noqa: F401, PLC0415
+    from homeassistant.components import mqtt  # noqa: PLC0415
+    from homeassistant.core import callback  # noqa: PLC0415
 
     entry = run.hass.config_entries.async_get_entry(run.entry_id)
     crib = next(sub for sub in entry.subentries.values() if sub.title == "Crib")
@@ -484,17 +510,52 @@ async def vital_engine(run: Run) -> None:
     await asyncio.sleep(3)
     run.check("monitoring stays armed across the reload", run.state("switch", "monitoring") == "on")
 
-    command, env = labkit.engine_command(run.broker.port, ENGINE_ID)
-    run.engine = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    video = lambda: run.coordinator.monitor.signals.vitals.get("video")  # noqa: E731
-    await run.until("the real engine process reports breathing movement over MQTT",
-                    lambda: video() is not None and video().breathing, 60)
-    rate = video().rate
-    run.check("its rate matches the test pattern of 40 per minute", rate is not None and abs(rate - 40) <= 3, rate)
-    await run.until("no monitoring problem with the engine running", lambda: run.coordinator.monitor.problems == [], 8)
+    test_states: list[dict[str, Any]] = []
 
-    run.stop_engine()
-    await run.until("a crashed engine is reported", lambda: "engine" in run.coordinator.monitor.problems, 40)
+    @callback
+    def observe_pattern(message: Any) -> None:
+        data = json.loads(message.payload)
+        if data.get("status") == "periodic":
+            test_states.append(data)
+
+    def video_rate() -> float | None:
+        reading = run.coordinator.monitor.signals.vitals.get("video")
+        return reading.rate if reading and reading.valid else None
+
+    async def publish(suffix: str, payload: str) -> None:
+        # This API and the external engine both connect to the lab's private broker.
+        await api.call("mqtt", "publish", {"topic": f"checkbaby/engine/{ENGINE_ID}/{suffix}", "payload": payload})
+
+    unsub = await mqtt.async_subscribe(run.hass, f"checkbaby/lab/engine/{ENGINE_ID}/state", observe_pattern)
+    try:
+        command, env = labkit.engine_command(run.broker.port, ENGINE_ID)
+        run.engine = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        await run.until("the test process publishes three marked observations on the lab topic",
+                        lambda: len(test_states) >= 3, 60)
+        run.check("the test pattern has the expected rate and advancing observation timestamps",
+                  len(test_states) >= 3
+                  and all(s["synthetic"] is True and abs(s["rate"] - 40) <= 3 for s in test_states)
+                  and all(b["ts"] > a["ts"] for a, b in zip(test_states, test_states[1:])))
+        run.check("simulation cannot arm the live video path",
+                  video_rate() is None and {"engine", "engine_simulated"} <= set(run.coordinator.monitor.problems))
+        # Exercise the live wire contract separately while the lab process is still running.
+        await publish("availability", "online")
+        state = json.dumps({"status": "periodic", "rate": 33.0, "confidence": 0.9, "motion": 0.4,
+                            "ts": time.time(), "synthetic": False})
+        await publish("state", state)
+        await run.until("fresh live state is accepted alongside a test pattern",
+                        lambda: video_rate() == 33 and "engine" not in run.coordinator.monitor.problems, 8)
+        await publish("state", state)
+        await run.until("a repeated observation cannot renew breathing evidence",
+                        lambda: video_rate() is None and "engine" in run.coordinator.monitor.problems, 8)
+        await publish("availability", "offline")
+        await run.stays("the test pattern cannot replace a stopped live source", lambda: video_rate() is None, 7)
+    finally:
+        unsub()
+        run.stop_engine()
+    await run.until("a crashed test process clears simulation status, leaving live engine offline",
+                    lambda: "engine_simulated" not in run.coordinator.monitor.problems
+                    and "engine" in run.coordinator.monitor.problems, 55)
     await run.quiet_down()
 
 
@@ -543,10 +604,10 @@ async def reports_and_diagnostics(run: Run) -> None:
 
     await run.quiet_down()
     # What an unplugged siren looks like to the integration.
-    run.hass.states.async_set("switch.lab_siren", "unavailable")
+    await run.world_set(siren_online=False)
     await run.until("an unreachable local alarm is listed as a problem", lambda: "local_alarm" in run.coordinator.monitor.problems, 8)
     await run.stays("but wakes nobody while the phones work", lambda: run.pushes() == [] and run.state("sensor", "state") != "unknown", 8)
-    run.hass.states.async_set("switch.lab_siren", "off")
+    await run.world_set(siren_online=True)
     await run.until("and the problem ends when it is back", lambda: "local_alarm" not in run.coordinator.monitor.problems, 8)
     await run.quiet_down()
 

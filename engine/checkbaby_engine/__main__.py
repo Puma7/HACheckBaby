@@ -35,7 +35,9 @@ def build_source(config: Config) -> FrameSource:
             duration_s=math.inf,
             realtime=True,
         )
-    return RtspSource(config.rtsp_url, config.roi, config.fps, config.frame_width)
+    return RtspSource(
+        config.rtsp_url, config.roi, config.fps, config.frame_width, stale_after_s=config.signal.stale_after_s
+    )
 
 
 def install_signal_handlers(stop: threading.Event) -> None:
@@ -60,7 +62,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     _LOGGER.info("this is a breathing-movement hint, not a medical monitor")
     stop = threading.Event()
     install_signal_handlers(stop)
-    engine = Engine(source, BreathingAnalyzer(config.signal), Publisher(config.mqtt, config.engine_id))
+    publisher = Publisher(config.mqtt, config.engine_id, synthetic=isinstance(source, SyntheticSource))
+    engine = Engine(source, BreathingAnalyzer(config.signal), publisher)
     engine.run(stop)
     _LOGGER.info("stopped")
     return 0

@@ -322,10 +322,94 @@ def test_alert_that_drops_to_a_hint_is_taken_off_the_phones() -> None:
 def test_critical_that_drops_to_warning_stays_on_the_phones() -> None:
     manager = AlertManager()
     manager.raise_alert(AlertKind.MONITORING_FAILURE, AlertLevel.CRITICAL, {}, T0)
-    manager.drain()
+    shown, = manager.drain()
     manager.raise_alert(AlertKind.MONITORING_FAILURE, AlertLevel.WARNING, {}, T0 + 5)
     assert manager.drain() == []
     assert manager.level is AlertLevel.WARNING
+    assert shown.action_id == manager.active[AlertKind.MONITORING_FAILURE].action_id
+    manager.raise_alert(AlertKind.MONITORING_FAILURE, AlertLevel.CRITICAL, {}, T0 + 6)
+    assert manager.drain()[0].action_id != shown.action_id
+
+
+def test_restored_escalated_warning_replaces_stale_actions_once() -> None:
+    manager = AlertManager()
+    kind = AlertKind.PET_IN_BED
+    manager.raise_alert(kind, AlertLevel.WARNING, {}, T0)
+    manager.tick(T0 + 185)
+    stale = manager.active[kind].action_id
+    assert manager.active[kind].escalated and manager.local_wanted()
+    restored = AlertManager()
+    snapshot = manager.to_dict()
+    snapshot["active"][0].pop("sent_to_all")  # entries saved by the previous version
+    restored.restore(snapshot)
+    assert not restored.drain()
+    restored.tick(T0 + 190)
+    replacement, = restored.drain()
+    assert replacement.action_id != stale
+    assert restored.active[kind].action_id == replacement.action_id
+    assert replacement.audience is Audience.ALL
+    assert restored.active[kind].unanswered_since == T0
+    assert restored.active[kind].escalated and restored.local_wanted()
+    restored.tick(T0 + 500)
+    assert not restored.drain()
+
+
+def test_restored_warning_reissues_to_duty_and_escalates_on_time() -> None:
+    manager = AlertManager()
+    kind = AlertKind.CLIMATE
+    manager.raise_alert(kind, AlertLevel.WARNING, {}, T0)
+    restored = AlertManager()
+    restored.restore(manager.to_dict())
+    restored.reissue_ready = False
+    restored.tick(T0 + 150)
+    assert not restored.drain()
+    restored.reissue_ready = True
+    restored.tick(T0 + 179)
+    replacement, = restored.drain()
+    assert (replacement.stage, replacement.audience) == (Stage.REPEAT, Audience.ON_DUTY)
+    restored.tick(T0 + 180)
+    assert _stages(restored) == [Stage.ESCALATE]
+
+    overdue = AlertManager()
+    overdue.restore(manager.to_dict())
+    overdue.tick(T0 + 181)
+    assert _stages(overdue) == [Stage.ESCALATE]
+
+
+def test_restored_critical_keeps_repeat_deadline_and_downgrade_audience() -> None:
+    manager = AlertManager()
+    kind = AlertKind.MONITORING_FAILURE
+    manager.raise_alert(kind, AlertLevel.CRITICAL, {}, T0)
+    restored = AlertManager()
+    restored.restore(manager.to_dict())
+    restored.tick(T0 + 10)
+    assert _stages(restored) == [Stage.REPEAT]
+    restored.tick(T0 + 30)
+    assert _stages(restored) == [Stage.REPEAT]
+    restored.tick(T0 + 60)
+    assert _stages(restored) == [Stage.REPEAT, Stage.LOCAL]
+    restored.raise_alert(kind, AlertLevel.WARNING, {}, T0 + 61)
+    again = AlertManager()
+    again.restore(restored.to_dict())
+    again.tick(T0 + 62)
+    replacement, = again.drain()
+    assert replacement.audience is Audience.ALL
+
+
+def test_restoration_only_reissues_unanswered_live_incidents() -> None:
+    manager = AlertManager()
+    manager.raise_alert(AlertKind.CRYING, AlertLevel.WARNING, {}, T0)
+    manager.snooze(T0 + 90, T0, only=AlertKind.CRYING)
+    manager.raise_alert(AlertKind.CLIMATE, AlertLevel.WARNING, {}, T0)
+    manager.raise_alert(AlertKind.AIRWAY_RISK, AlertLevel.CRITICAL, {}, T0, shadow=True)
+    manager.raise_alert(AlertKind.TEST, AlertLevel.WARNING, {}, T0)
+    restored = AlertManager()
+    restored.restore(manager.to_dict())
+    restored.clear(AlertKind.CLIMATE, T0 + 3)
+    restored.tick(T0 + 5)
+    assert _stages(restored) == [Stage.CLEARED]
+    restored.tick(T0 + 90)
+    assert _stages(restored) == [Stage.FIRST]
 
 
 def test_live_alert_switched_to_shadow_is_taken_off_the_phones() -> None:

@@ -4,7 +4,7 @@
 
 CheckBaby is a Home Assistant integration that turns signals from Frigate, optional sensors and an optional AI assessment into a baby monitor. **It is not a medical device.** It supports your supervision and the rules for safe infant sleep; it replaces neither.
 
-**Status of this documentation.** Every page describes what the code does today. The integration is covered by automated tests and runs in a lab with a real Home Assistant and simulated devices. A first installation on a real Home Assistant has taken place; it is not yet confirmed that a push arrives on a real phone, and nothing is known yet about a real Frigate, a real AI provider or a radar sensor. Where a page relies on the documentation of Frigate, ESPHome or the companion app instead of our own measurement, it says so.
+**Status of this documentation.** Automated integration tests use a real Home Assistant with simulated devices. Field experience includes an initial installation and [observations from a stock radar kit with one adult](vital-sources.md). End-to-end operation with real phones, Frigate, an AI provider and the custom radar firmware remains unverified.
 
 ## Pages
 
@@ -29,15 +29,16 @@ All examples are untested on real hardware. Each file says so at the top and exp
 | [`dashboard.yaml`](../examples/dashboard.yaml) | Dashboard view made of standard cards, for a Home Assistant set to English. Loaded in the lab with simulated devices. |
 | [`dashboard.de.yaml`](../examples/dashboard.de.yaml) | The same view for a Home Assistant set to German (the entity IDs differ, see [Entities and actions](entities-and-actions.md#entity-ids-depend-on-the-language)) |
 | [`frigate-camera.yaml`](../examples/frigate-camera.yaml) | Frigate camera section with audio detection for crying |
-| [`mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) | Custom ESPHome DSP firmware for the Seeed MR60BHA2 radar kit (recommended over stock `seeed_mr60bha2`; see [`esphome/README.md`](../../esphome/README.md)) |
+| [`mr60bha2-checkbaby.yaml`](../../esphome/mr60bha2-checkbaby.yaml) | Experimental ESPHome processing for the Seeed MR60BHA2 kit. See [bench checks and limitations](../../esphome/README.md). |
 | [`firmware-rs/`](../../firmware-rs/README.md) | Parallel `no_std` Rust DSP crate, C FFI library, and offline UART replay CLI (`0-diff` parity with C++) |
-| [`hardware/3d-prints/`](../../hardware/3d-prints/README.md) | Parametric, support-free OpenSCAD corner & wall mounting kit for MR60BHA2 + UniFi Instant / Tapo / Reolink cameras |
+| [`hardware/3d-prints/`](../../hardware/3d-prints/README.md) | OpenSCAD bench prototypes. Never use on or above a cot. |
 | [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml) | Legacy ESPHome configuration using the stock `seeed_mr60bha2` component |
 | [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml) | Outage buzzer (dead-man buzzer): an ESP32 with a buzzer that sounds when Home Assistant stops sending its sign of life |
 | [`benchmark_ai.py`](../../scripts/benchmark_ai.py) | CLI to compare Home Assistant `ai_task` models against labeled doll / empty-crib photos with CheckBaby's exact prompt and guard rails |
 | [`quiet_house.yaml`](../../blueprints/automation/checkbaby/quiet_house.yaml) | Automation blueprint: run actions while the child sleeps and when it wakes |
 | [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml) | Automation blueprint: a light shows warning and critical alerts by colour |
-| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Automation blueprint without the integration: breathing-movement hint straight from the radar (MR60BHA2: no new breathing rate while the bed is occupied), starts in record-only mode |
+| [`outage_buzzer.yaml`](../../blueprints/automation/checkbaby/outage_buzzer.yaml) | Check that the outage buzzer is armed after reconnecting and respect a manual hold |
+| [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Standalone radar rule in record-only mode by default. A stalled rate means missing data. See [conditions and limits](vital-sources.md). |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Automation blueprint: radar without a reading, estimated breathing rate outside a range, debounced |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Automation blueprint: someone in bed / bed empty according to the radar, debounced |
 | [`gentle_soothing.yaml`](../../blueprints/automation/checkbaby/gentle_soothing.yaml) | Automation blueprint: quiet white noise and/or a dim night light while the child is restless; stops on crying, sleep, a visit or after a set time |

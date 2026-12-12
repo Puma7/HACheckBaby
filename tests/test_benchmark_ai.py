@@ -293,3 +293,88 @@ def test_standalone_cli_without_homeassistant(tmp_path: Path) -> None:
     assert score_proc.returncode == 0, score_proc.stderr
     assert "| `ai_task.good` | 2/2 (100%) | 8/8 (100%) | 0 | 0 |" in score_proc.stdout
 
+
+
+def test_first_view_is_not_a_confirmation_and_unscored_fields_are_na() -> None:
+    result = benchmark_ai.evaluate_case(
+        entity_id="ai_task.test", case={"id": "blocked"}, raw_data={**GOOD_SUPINE, "view_ok": False}
+    )
+    assert result.actual_alerts == ()
+    assert result.first_levels == ("camera_view=info",)
+    report = benchmark_ai.render_markdown(benchmark_ai.summarize([result]), [result])
+    assert "| N/A |" in report and "0/0 (100%)" not in report
+    assert "no follow-up image" in report
+
+
+def test_paired_cases_replay_the_priority_budget_and_missing_response() -> None:
+    manifest = []
+    saved = {}
+    for i, t in enumerate([0, 30, 120, 240, 360, 480, 4000]):
+        case = {**MANIFEST[0], "id": str(i), "recheck_media_content_id": "second.jpg"}
+        manifest.append(case)
+        first = {**GOOD_SUPINE, "view_ok": False}
+        entry: dict[str, Any] = {"data": first, "at_s": t}
+        if i < 6:
+            entry["recheck"] = {
+                "data": {**first, "reason": "Still blocked."},
+                "media_content_id": "second.jpg",
+                "started_s": t + 15,
+                "at_s": t + 16,
+            }
+        saved[str(i)] = entry
+    rows = benchmark_ai.run_offline(manifest, {"ai_task.test": saved})
+    assert rows[0].recheck_levels == ("camera_view=warning",)
+    assert rows[0].first_levels == ("camera_view=info",)
+    assert [row.recheck for row in rows] == [
+        "observed", "skipped by priority budget", "observed", "observed",
+        "observed", "skipped by priority budget", "missing second response",
+    ]
+    assert not rows[-1].recheck_levels
+
+
+@pytest.mark.parametrize(
+    ("second_id", "start", "end", "expected"),
+    [("second.png", 14, 15, "invalid second timing"),
+     ("second.png", 15, 181, "outside confirmation window"),
+     ("other.png", 15, 18, "second image mismatch")],
+)
+def test_invalid_pairs_never_confirm(second_id: str, start: int, end: int, expected: str) -> None:
+    case = {**MANIFEST[1], "recheck_media_content_id": "second.png"}
+    saved = {"data": GOOD_PRONE, "at_s": 0, "recheck": {
+        "data": GOOD_PRONE, "started_s": start, "at_s": end, "media_content_id": second_id,
+    }}
+    [row] = benchmark_ai.run_offline([case], {"ai_task.test": {case["id"]: saved}})
+    assert row.recheck == expected
+    assert not row.recheck_levels
+
+
+def test_live_pair_uses_two_requests_and_saved_times(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    clock = [100.0]
+    images = []
+
+    def advance(seconds: float) -> None:
+        clock[0] += seconds
+
+    def request(**kwargs: Any) -> tuple[dict[str, Any], float, None]:
+        images.append((clock[0], kwargs["media_content_id"], kwargs["instructions"]))
+        advance(1)
+        return GOOD_PRONE, 1000.0, None
+
+    monkeypatch.setattr(benchmark_ai, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=advance))
+    monkeypatch.setattr(benchmark_ai, "call_ha_ai_task", request)
+    case = {**MANIFEST[1], "recheck_media_content_id": "second.png"}
+    path = tmp_path / "manifest.json"
+    archive = tmp_path / "archive.json"
+    path.write_text(json.dumps([case]), encoding="utf-8")
+    monkeypatch.setenv("HA_TOKEN", "test")
+    assert benchmark_ai.main([
+        "--manifest", str(path), "--ha-url", "http://localhost:8123",
+        "--entity", "ai_task.test", "--save-responses", str(archive)
+    ]) == 0
+    assert len(images) == 2 and images[1][:2] == (116.0, "second.png")
+    assert "trigger 'recheck'" in images[1][2]
+    [row] = benchmark_ai.run_offline([case], json.loads(archive.read_text(encoding="utf-8")))
+    assert "airway_risk=warning" in row.first_levels
+    assert "airway_risk=critical" in row.recheck_levels

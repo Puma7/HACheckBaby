@@ -3,16 +3,9 @@
 # NOT A MEDICAL DEVICE. This firmware provides a breathing-movement hint only.
 # It cannot prevent sudden infant death and can fail without warning.
 #
-# Why this firmware instead of Seeed's stock ESPHome component:
-#   1. Parses raw 0x0A13 phase frames (total/breath/heart phase, ~144 deg/mm at 60 GHz)
-#      with selectable Infant (20-90/min, 90-200 bpm) and Adult (9-36/min, 48-120 bpm)
-#      spectral bands — switchable live in Home Assistant for desk testing.
-#   2. Publishes every 2 s without suppressing identical values (keeps HA last_reported fresh).
-#   3. Never swallows 0.0 and clears heart/breath rates to unknown when the bed is empty
-#      (fixes MR60BHA2's stuck 1.0 breath rate and frozen 78 bpm heart rate).
-#   4. Uses 0x0A04 2D (x, y) crib coordinates + Doppler gross motion, with 0x0A16 fallback
-#      when the radar lowers 2D tracking sensitivity inside <1.5 m vital mode.
-#   5. Turns off the bright onboard RGB LED on boot for nursery use.
+# Experimental host-side DSP on the XIAO. The radar module firmware is separate.
+# Verify timing, signal attribution and calibration on a bench fixture before use.
+# See docs/development/radar-validation.md for diagnostics and test limits.
 
 substitutions:
   name: checkbaby-radar-crib
@@ -32,6 +25,8 @@ esp32:
   flash_size: 4MB
   framework:
     type: esp-idf
+    advanced:
+      loop_task_stack_size: 16384
 
 logger:
   hardware_uart: USB_SERIAL_JTAG
@@ -134,6 +129,12 @@ text_sensor:
       name: "Vital Status"
     firmware_version:
       name: "Radar Firmware"
+    source:
+      name: "Vital Source"
+    position_source:
+      name: "Position Source"
+    quality:
+      name: "Vital Quality"
 
 binary_sensor:
   - platform: checkbaby_mr60bha2
@@ -142,6 +143,8 @@ binary_sensor:
       name: "In Bed"
     motion:
       name: "Motion"
+    config_rejected:
+      name: "Calibration Rejected"
 
 sensor:
   - platform: checkbaby_mr60bha2
@@ -165,6 +168,16 @@ sensor:
       name: "Phase Frame Rate"
     checksum_errors:
       name: "UART Checksum Errors"
+    invalid_frames:
+      name: "Invalid Frames"
+    uart_discard_events:
+      name: "UART Discard Events"
+    loop_stack_free:
+      name: "Minimum Loop Stack Free"
+    max_eval_us:
+      name: "Maximum DSP Evaluation"
+    max_loop_gap_ms:
+      name: "Maximum UART Service Gap"
     heartbeat:
       name: "Heartbeat"
   - platform: bh1750
@@ -180,103 +193,92 @@ button:
     name: "Safe Mode"
     entity_category: config
 
-# Live controls in Home Assistant (persisted across reboots in flash).
+
+# Live trials only. Reboot or OTA always reloads the hub calibration above.
+# Controls read back the processor's applied values. A rejected edit leaves
+# the prior calibration active and turns on Calibration Rejected.
 select:
   - platform: template
     id: radar_profile
     name: "Detection Profile"
     icon: mdi:baby-face-outline
     entity_category: config
-    optimistic: true
-    restore_value: true
     options:
       - "Infant (20-90/min)"
       - "Adult (Desk Test)"
-    initial_option: "Infant (20-90/min)"
-    on_value:
-      then:
-        - lambda: |-
-            id(radar_hub).set_profile_infant(i == 0);
+    update_interval: 2s
+    lambda: |-
+      return std::string(id(radar_hub).is_infant() ? "Infant (20-90/min)" : "Adult (Desk Test)");
+    set_action:
+      - lambda: |-
+          using RadarProfile = checkbaby_mr60bha2_dsp::Profile;
+          id(radar_hub).update_setting(&checkbaby_mr60bha2_dsp::Config::profile,
+              x == "Infant (20-90/min)" ? RadarProfile::INFANT : RadarProfile::ADULT);
 
 number:
   - platform: template
     name: "Bed Zone X Min"
     entity_category: config
-    unit_of_measurement: cm
+    unit_of_measurement: "cm"
     min_value: -150
     max_value: 100
     step: 5
-    initial_value: -45
-    optimistic: true
-    restore_value: true
-    on_value:
-      then:
-        - lambda: "id(radar_hub).set_bed_x_min_cm(x);"
+    update_interval: 2s
+    lambda: "return id(radar_hub).calibration().bed_x_min_cm;"
+    set_action:
+      - lambda: "id(radar_hub).update_setting(&checkbaby_mr60bha2_dsp::Config::bed_x_min_cm, x);"
   - platform: template
     name: "Bed Zone X Max"
     entity_category: config
-    unit_of_measurement: cm
+    unit_of_measurement: "cm"
     min_value: -100
     max_value: 150
     step: 5
-    initial_value: 45
-    optimistic: true
-    restore_value: true
-    on_value:
-      then:
-        - lambda: "id(radar_hub).set_bed_x_max_cm(x);"
+    update_interval: 2s
+    lambda: "return id(radar_hub).calibration().bed_x_max_cm;"
+    set_action:
+      - lambda: "id(radar_hub).update_setting(&checkbaby_mr60bha2_dsp::Config::bed_x_max_cm, x);"
   - platform: template
     name: "Bed Zone Y Min"
     entity_category: config
-    unit_of_measurement: cm
-    min_value: 10
+    unit_of_measurement: "cm"
+    min_value: 0
     max_value: 150
     step: 5
-    initial_value: 25
-    optimistic: true
-    restore_value: true
-    on_value:
-      then:
-        - lambda: "id(radar_hub).set_bed_y_min_cm(x);"
-        - lambda: "id(radar_hub).set_bed_distance_min_cm(x);"
+    update_interval: 2s
+    lambda: "return id(radar_hub).calibration().bed_y_min_cm;"
+    set_action:
+      - lambda: "id(radar_hub).update_setting(&checkbaby_mr60bha2_dsp::Config::bed_y_min_cm, x);"
   - platform: template
     name: "Bed Zone Y Max"
     entity_category: config
-    unit_of_measurement: cm
+    unit_of_measurement: "cm"
     min_value: 40
     max_value: 250
     step: 5
-    initial_value: 120
-    optimistic: true
-    restore_value: true
-    on_value:
-      then:
-        - lambda: "id(radar_hub).set_bed_y_max_cm(x);"
-        - lambda: "id(radar_hub).set_bed_distance_max_cm(x);"
+    update_interval: 2s
+    lambda: "return id(radar_hub).calibration().bed_y_max_cm;"
+    set_action:
+      - lambda: "id(radar_hub).update_setting(&checkbaby_mr60bha2_dsp::Config::bed_y_max_cm, x);"
   - platform: template
     name: "Bed Zone Yaw"
-    icon: mdi:angle-acute
     entity_category: config
     unit_of_measurement: "°"
-    min_value: -60
-    max_value: 60
+    min_value: -90
+    max_value: 90
     step: 5
-    initial_value: 0
-    optimistic: true
-    restore_value: true
-    on_value:
-      then:
-        - lambda: "id(radar_hub).set_bed_yaw_deg(x);"
+    update_interval: 2s
+    lambda: "return id(radar_hub).calibration().bed_yaw_deg;"
+    set_action:
+      - lambda: "id(radar_hub).update_setting(&checkbaby_mr60bha2_dsp::Config::bed_yaw_deg, x);"
   - platform: template
     name: "Leave Bed Delay"
     entity_category: config
-    unit_of_measurement: s
+    unit_of_measurement: "s"
     min_value: 10
     max_value: 120
     step: 5
-    initial_value: 60
-    optimistic: true
-    restore_value: true
-    on_value:
-      then:
-        - lambda: "id(radar_hub).set_leave_delay_s(x);"
+    update_interval: 2s
+    lambda: "return id(radar_hub).calibration().leave_delay_s;"
+    set_action:
+      - lambda: "id(radar_hub).update_setting(&checkbaby_mr60bha2_dsp::Config::leave_delay_s, x);"
