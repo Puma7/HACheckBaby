@@ -112,11 +112,11 @@ for a, b, c in faces:
     for v in (a, b, c):
         xs.append(v[0]); ys.append(v[1]); zs.append(v[2])
     # Reject degenerate (zero-area or collapsed-vertex) and duplicate triangles
-    assert a != b and b != c and c != a, f"{name}: degenerate face with repeated vertex"
+    assert a != b and b != c and c != a, f"{name}: degenerate face with repeated vertex {(a, b, c)}"
     ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
     vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
     cx, cy, cz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-    assert (cx * cx + cy * cy + cz * cz) > 1e-14, f"{name}: zero-area degenerate triangle"
+    assert (cx * cx + cy * cy + cz * cz) > 1e-14, f"{name}: zero-area degenerate triangle {(a, b, c)}"
     canon_face = tuple(sorted((a, b, c)))
     assert canon_face not in seen_faces, f"{name}: duplicate triangle face"
     seen_faces.add(canon_face)

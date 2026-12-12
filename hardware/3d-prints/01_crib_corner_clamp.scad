@@ -68,10 +68,12 @@ module outer_body() {
                         // Outer L-arm along +Y (in X = -wall_mm .. 0)
                         translate([-wall_mm, -wall_mm])
                             square([wall_mm, inner_y + wall_mm + ear_len]);
-                        // Gusset joining corner smoothly into the rod socket
+                        // Keep the 2D hull 1 mm inside the 3D socket. Coincident
+                        // faceted rims round differently during extrusion and
+                        // leave sliver faces after the union at large diameters.
                         hull() {
                             translate([socket_cx, socket_cy])
-                                circle(d = rod_od);
+                                circle(d = rod_od - 2.0);
                             translate([-wall_mm, -wall_mm])
                                 square([10.0, 10.0]);
                         }
