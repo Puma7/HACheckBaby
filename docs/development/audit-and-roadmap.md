@@ -2,6 +2,8 @@
 
 [Deutsche Fassung](audit-and-roadmap.de.md)
 
+For the December review, see the [issue register with tests and pending bench checks](issue-review.md). Earlier measurements below belong to their original builds.
+
 > **Scope & Safety Notice:** CheckBaby is an **awareness, comfort, and safe-sleep support system**, **not a medical device**. It provides a **breathing-movement hint**, not medical breathing monitoring and not SIDS protection. It can fail without warning and never replaces safe-sleep guidelines or a dedicated plain audio baby monitor as an independent fallback.
 
 **Bench tests only.** Historical test counts and timing estimates below are not evidence of device readiness. **Keep devices, adapters, batteries and the entire cable route at least 1 m from every part of the cot and out of reach.** Attach nothing to the cot. Use independent supports that cannot fall into it. If the sensing geometry conflicts with these limits, omit the sensor. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warns of strangulation from monitor cords.

@@ -2,6 +2,8 @@
 
 [English version](audit-and-roadmap.md)
 
+Die [Übersicht der Issues mit Tests und offenen Prüfstandsmessungen](issue-review.de.md) dokumentiert die Dezemberprüfung. Ältere Messwerte weiter unten beziehen sich auf die damaligen Builds.
+
 > **Einordnung & Sicherheitshinweis:** CheckBaby ist ein **Aufmerksamkeits-, Komfort- und Safe-Sleep-Unterstützungssystem**, **kein Medizinprodukt**. Es liefert einen **Atembewegungs-Hinweis**, keine medizinische Atemüberwachung und keinen Schutz vor plötzlichem Kindstod (SIDS). Es kann ohne Vorwarnung ausfallen und ersetzt niemals die Regeln für sicheren Babyschlaf sowie ein einfaches Audio-Babyphone als unabhängige Rückfallebene.
 
 **Nur Prüfstandstests.** Frühere Testzahlen und Zeitangaben unten belegen keine Einsatzreife. **Halte Geräte, Netzteile, Akkus und den gesamten Kabelweg mindestens 1 m von jedem Teil des Bettes entfernt und außer Reichweite.** Befestige nichts am Bett. Verwende nur unabhängige Halterungen, die nicht ins Bett fallen können. Wenn die Messgeometrie das nicht zulässt, lass den Sensor weg. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warnt vor Strangulation durch Babyphone-Kabel.
