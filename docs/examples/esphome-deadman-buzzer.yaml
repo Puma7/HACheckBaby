@@ -31,18 +31,14 @@
 #   - A minor problem does not stop the presses: a lost camera picture, a
 #     vital source that no alert depends on, or a local alarm that cannot be
 #     reached while a phone is set up. The buzzer stays quiet for these.
-#   - CheckBaby does NOT switch "Armed". When you turn Monitoring off, the
-#     presses stop, and an armed buzzer sounds two minutes later. Couple the
-#     two with an automation of your own, for example:
-#
-#       triggers:
-#         - trigger: state
-#           entity_id: switch.baby_monitoring
-#           to: ["on", "off"]
-#       actions:
-#         - action: "switch.turn_{{ trigger.to_state.state }}"
-#           target:
-#             entity_id: switch.checkbaby_buzzer_armed
+#   - Import blueprints/automation/checkbaby/outage_buzzer.yaml into HA.
+#     Assign the child's Monitoring switch, Armed and Manual Hold below.
+#     It checks on startup, reconnection, changes and every 30 s, and
+#     reports a mismatch. A heartbeat alone does not arm a disarmed unit.
+#   - BOOT engages Manual Hold. Clear it explicitly in HA after checking
+#     the device. Never share one heartbeat button between children.
+#   - Test an actual outage and a reconnect before use. The buzzer needs
+#     independent power to sound when the main power supply fails.
 #
 # Wiring: an ACTIVE buzzer module (one that beeps by itself when powered) with
 # its signal pin on GPIO25. A passive piezo disc stays silent with this
@@ -54,6 +50,10 @@
 #
 # Secrets: put wifi_ssid, wifi_password, api_encryption_key, ota_password and
 # fallback_ap_password into the secrets.yaml of ESPHome. Never commit them.
+
+# Armed and Manual Hold rarely change. Avoid a one-minute persistence gap.
+preferences:
+  flash_write_interval: 0s
 
 substitutions:
   heartbeat_timeout: 120s
@@ -68,9 +68,15 @@ esphome:
     then:
       - if:
           condition:
-            switch.is_on: armed
+            switch.is_on: manual_hold
           then:
-            - script.execute: countdown
+            - switch.turn_off: armed
+          else:
+            - if:
+                condition:
+                  switch.is_on: armed
+                then:
+                  - script.execute: countdown
 
 esp32:
   board: esp32dev
@@ -118,13 +124,27 @@ switch:
     restore_mode: ALWAYS_OFF
 
   - platform: template
+    name: Manual Hold
+    id: manual_hold
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - switch.turn_off: armed
+
+  - platform: template
     name: Armed
     id: armed
     icon: mdi:shield-check
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
     on_turn_on:
-      - script.execute: countdown
+      - if:
+          condition:
+            switch.is_on: manual_hold
+          then:
+            - switch.turn_off: armed
+          else:
+            - script.execute: countdown
     on_turn_off:
       - script.stop: countdown
       - switch.turn_off: buzzer
@@ -166,6 +186,7 @@ binary_sensor:
         input: true
         pullup: true
     on_press:
+      - switch.turn_on: manual_hold
       - switch.turn_off: armed
 
 script:

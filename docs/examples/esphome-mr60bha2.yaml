@@ -1,12 +1,8 @@
 # ESPHome configuration for the Seeed MR60BHA2 radar kit (XIAO ESP32-C6)
 # — STOCK `seeed_mr60bha2` component (legacy / baseline example)
 #
-# RECOMMENDED ALTERNATIVE: Use `esphome/mr60bha2-checkbaby.yaml` (see
-# `esphome/README.md` / `esphome/README.de.md`) instead! It uses CheckBaby's
-# compiled custom ESPHome component `checkbaby_mr60bha2`, which fixes known
-# MR60BHA2 firmware quirks (frozen heart rate when empty, breath rate floor at
-# 1.0/min, stuck 0x0A08 room presence) with on-device raw-phase Goertzel DSP,
-# 2D crib zone filtering, and a direct `vital_status` text sensor.
+# Experimental alternative: `esphome/mr60bha2-checkbaby.yaml` adds a custom
+# phase estimator and a direct vital status sensor. See esphome/README.md.
 #
 # UNTESTED: written from knowledge of the stock ESPHome component
 # "seeed_mr60bha2" and of the kit's wiring. Compare it with
@@ -89,9 +85,15 @@ binary_sensor:
       name: Target present
 
 sensor:
+  # In HA Developer Tools > Template, inspect
+  # {{ states.sensor.bed_radar_breathing_rate.last_reported }} (adapt the ID).
+  # Compare successive evaluations while equal packets arrive for >120 seconds.
+  # force_update preserves reports, but cannot create missing module packets.
+  # Test a stopped UART separately. A timeout is not a measured zero.
   - platform: seeed_mr60bha2
     breath_rate:
       name: Breathing rate
+      force_update: true
       filters:
         # If the module stops sending a rate, the value turns to "unknown"
         # after 30 seconds instead of showing the last rate. CheckBaby has
@@ -106,10 +108,14 @@ sensor:
         - timeout: 30s
     heart_rate:
       name: Heart rate
+      force_update: true
       filters:
         - timeout: 30s
     distance:
       name: Distance
+      force_update: true
+      filters:
+        - timeout: 30s
     num_targets:
       name: Targets
 

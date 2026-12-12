@@ -27,6 +27,8 @@ blueprint:
     or move the speaker. CheckBaby is not a medical device.
 
 
+    Speakers must report their volume within two seconds. Playback is
+    skipped when the volume cannot be confirmed at or below your setting.
     Use a speaker and a light meant for the nursery: at the end the speaker is
     stopped (whatever it plays then) and the light is switched off; their
     earlier volume or brightness is not restored. Use a sound that lasts at
@@ -153,19 +155,34 @@ actions:
       - condition: template
         value_template: "{{ speaker | length > 0 and sound | length > 0 }}"
     then:
-      - action: media_player.volume_set
-        continue_on_error: true
-        target:
-          entity_id: "{{ speaker }}"
-        data:
-          volume_level: "{{ volume / 100 }}"
-      - action: media_player.play_media
-        continue_on_error: true
-        target:
-          entity_id: "{{ speaker }}"
-        data:
-          media_content_id: "{{ sound }}"
-          media_content_type: music
+      # Fail closed per speaker. A failed volume action aborts only that
+      # nested sequence. Successful calls must also yield a safe readback.
+      - repeat:
+          for_each: "{{ speaker }}"
+          sequence:
+            - sequence:
+                - condition: template
+                  value_template: "{{ has_value(repeat.item) }}"
+                - action: media_player.volume_set
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    volume_level: "{{ volume / 100 }}"
+                - wait_template: >-
+                    {% set actual = state_attr(repeat.item, 'volume_level') %}
+                    {{ has_value(repeat.item) and is_number(actual)
+                       and 0 <= actual | float <= volume / 100 }}
+                  timeout: "00:00:02"
+                  continue_on_timeout: false
+                - condition: template
+                  value_template: "{{ states(state_sensor) in ['restless', 'awake'] }}"
+                - action: media_player.play_media
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    media_content_id: "{{ sound }}"
+                    media_content_type: music
+              continue_on_error: true
   - if:
       - condition: template
         value_template: "{{ night_light | length > 0 }}"
