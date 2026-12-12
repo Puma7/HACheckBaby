@@ -1,28 +1,23 @@
-// CheckBaby 02 — Wall-Corner Mounting Bracket (RECOMMENDED SAFEST OPTION — All Ages 0-24+ Months)
-//
-// Mounts rigidly to the nursery wall 60-80 cm above the crib corner, completely out of baby's grasp.
-// Angles the MR60BHA2 radar horizontally into the crib by `corner_yaw_deg` (default 35 deg — match
-// this angle in CheckBaby's `Bed Zone Yaw` control!) and optionally provides a second elevated
-// camera knuckle 76 mm ABOVE the radar so the camera & radar tilt freely to 45 deg with zero collision
-// and the camera never enters the 60 GHz antenna beam.
-//
-// Print orientation: wall plate sits flat on Z = 0, angled arms rise at <= 35 deg -> ZERO supports!
+// CheckBaby bench prototype only. Never mount to or over a cot or route cords on it.
+// Wall bracket. Offset between pivots does not guarantee payload clearance.
+// See README.md for limits and outstanding checks.
 
 include <lib_joints.scad>;
+echo("Bench prototype only. No cot use. Check fit on an unloaded fixture.");
 
 /* [Geometry] */
-// Horizontal yaw angle turning the sensor boresight into the crib (degrees, 0-40 deg for support-free print)
+// Horizontal yaw angle turning the sensor boresight toward a test target (degrees, 0-40 deg for print)
 corner_yaw_deg = 35.0;       // [0:5:40]
-// Mirror for the opposite crib corner (false = left corner aimed right, true = right corner aimed left)
+// Mirror for the opposite orientation (false = left corner aimed right, true = right corner aimed left)
 mirror_right = false;
 // Include a second elevated M5 knuckle above the radar for a camera (UniFi Instant / Tapo / Reolink)
-enable_camera_arm = true;
+enable_camera_arm = false;
 
 /* [Wall Plate Dimensions] */
 plate_w = 46.0;
 plate_t = 7.5;
 arm_reach_z = 34.0;          // Stand-off distance from wall to knuckle shoulder (mm)
-camera_offset_y = 76.0;      // Vertical clearance between radar & camera knuckles (>= 70 mm avoids tilt collision)
+camera_offset_y = 86.0;      // Pivot spacing, nominal plate envelopes only
 
 // Single angled arm growing from wall plate (+Z) tilted horizontally in X-Z by `yaw_deg`,
 // terminating in a 3-prong M5 knuckle whose pitch bolt axis is horizontal (in the X-Z plane).
@@ -61,7 +56,7 @@ module wall_corner_bracket() {
             rounded_box([plate_w, actual_plate_h, plate_t], r = 4.5);
             // Lower arm: MR60BHA2 radar
             angled_wall_arm(corner_yaw_deg, radar_y);
-            // Optional upper arm: Universal camera mount (elevated 76 mm above radar)
+            // Optional upper arm: Universal camera mount (elevated above radar)
             if (enable_camera_arm) {
                 angled_wall_arm(corner_yaw_deg, cam_y);
             }

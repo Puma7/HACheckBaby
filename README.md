@@ -8,9 +8,9 @@
 
 ### Local-First Baby Monitor for Home Assistant
 
-Combining **Frigate** audio & video, optional **60 GHz mmWave radar** (`Seeed MR60BHA2`) breathing-movement hints, optional **privacy-first AI checks**, and **3D-printable mounts** — installed via HACS / Home Assistant Marketplace.
+Combining **Frigate** audio & video, optional **60 GHz mmWave radar** (`Seeed MR60BHA2`) breathing-movement hints, optional **privacy-first AI checks** — installed via HACS / Home Assistant Marketplace.
 
-**English** · [Deutsch (German)](README.de.md) · [Documentation](docs/en/README.md) · [MR60BHA2 Firmware](esphome/README.md) · [3D-Printable Mounts](hardware/3d-prints/README.md) · [Lab](lab/README.md)
+**English** · [Deutsch (German)](README.de.md) · [Documentation](docs/en/README.md) · [MR60BHA2 Firmware](esphome/README.md) · [Bench prototypes](hardware/3d-prints/README.md) · [Lab](lab/README.md)
 
 [![CI](https://github.com/Puma7/HACheckBaby/actions/workflows/ci.yml/badge.svg)](https://github.com/Puma7/HACheckBaby/actions/workflows/ci.yml)
 [![Lab](https://github.com/Puma7/HACheckBaby/actions/workflows/lab.yml/badge.svg)](https://github.com/Puma7/HACheckBaby/actions/workflows/lab.yml)
@@ -96,22 +96,23 @@ flowchart LR
   - Interactive push buttons (**Seen**, **Quiet for 5 min**, **Live**), optional lock-screen snapshot toggle (`push_image`), babysitter mode, and mirror notifications in Home Assistant's own bell menu.
 - **Fail-Closed Watchdog & Dead-Man Outage Buzzer:** Every active source is monitored continuously — a missing or stalled source is reported as a monitoring problem (`unknown`), never as "asleep". Includes shutdown/interruption alerts and a periodic heartbeat for an external ESPHome outage buzzer (`docs/examples/esphome-deadman-buzzer.yaml`).
 - **Optional Privacy-First AI Assessment:** Connects to any Home Assistant `ai_task` (Google Gemini, OpenRouter, or local Ollama) with a strict JSON schema, hourly budget, timeout, and fallback chain. Reaches a warning on its own, critical only after a confirming second look, provides cross-modal context on `no_breathing` alerts (`no_breathing_ai`), **never suppresses deterministic alerts**, and sends **zero images in Privacy Mode**.
-- **Optional 60 GHz mmWave Radar Firmware (C++ & Rust):** Custom ESPHome firmware ([`esphome/`](esphome/README.md)) and parallel `#![no_std]` Rust DSP crate ([`firmware-rs/`](firmware-rs/README.md)) for the **Seeed Studio MR60BHA2 Kit (XIAO ESP32-C6)** — parses raw `0x0A13` phase frames with live-switchable Infant/Adult spectral bands, rotatable 2D crib zone (`bed_yaw_deg`) for corner mounting, gross-motion detection, and anti-stale `vital_status` reporting (`periodic` / `gross_motion` / `no_motion` / `bed_empty` / `unusable`). Breathing-movement alerts stay in **shadow mode by default** until validated.
+- **Experimental radar.** [ESPHome](esphome/README.md) processes MR60BHA2 UART output on the XIAO ESP32-C6. [Rust](firmware-rs/README.md) provides a comparison. The zone cannot attribute a signal to a particular person. Leave the breathing-movement alert off.
 - **Daily Helpers:** Sleep log, sleeping bag TOG suggestion, wake-window "Usually tired from" sensor, coughing counter, automated morning report with 7-night vital baselines, audio relay (VOX) to a speaker, guided function test, and privacy-safe diagnostics export.
 
 ---
 
-## 3D-Printable Corner & Wall Mounting Kit (`hardware/3d-prints/`)
+## Hardware and cable safety
 
-![CheckBaby 3D-Printable Corner & Wall Mounting Kit](docs/assets/hardware/3d-mount-kit-showcase.png)
+**Keep devices, adapters, batteries and the entire cable route at least 1 m from every part of the cot and out of reach.** Attach nothing to the cot. Use independent supports that cannot fall into it. If the sensing geometry conflicts with these limits, omit the sensor. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warns of strangulation from monitor cords.
 
-To make CheckBaby accessible to parents worldwide with off-the-shelf boards and hardware-store parts, [`hardware/3d-prints/`](hardware/3d-prints/README.md) provides **6 parametric, support-free OpenSCAD models** (≥ 180 × 180 mm print bed, verified watertight 2-manifold & 0–60° tilt collision-free):
+The [3D models](hardware/3d-prints/README.md) are bench prototypes only. Never use them on or above a cot.
 
-- **Option A — Wall-Corner Bracket *(Safest — Recommended for 0–24+ months)*:** Bolts rigidly to the wall above the crib corner with built-in 35° yaw matching CheckBaby's `Bed Zone Yaw`, completely out of baby's reach.
-- **Option B — No-Drill Crib-Corner Clamp + Hardware-Store Rod *(Newborns ~0–5 months only)*:** Clamps around the outside of wooden crib posts (18–55 mm) and holds a rigid **20 mm** (EU), **16 mm**, or **3/4" / 19.05 mm** (US) dowel/tube so 60 GHz radar never suffers from plastic-arm wobble.
-- **MR60BHA2 60 GHz RF-Open Cradle:** 2-piece M3-bolted clamshell with a **100% open front antenna window** for both the bare `30 × 48 mm` kit PCB and Seeed's official 3D enclosure (plain non-metallic PLA/PETG only!).
-- **Universal Camera Adapter (`58 × 58 mm`):** Fits **Ubiquiti UniFi G3 / G4 / G6 Instant** *(requires UniFi Protect Console for RTSP)*, **TP-Link Tapo C110 / C120** *(standalone local RTSP, C120 has invisible 940 nm IR)*, **Reolink E1 / E1 Pro** *(standalone local RTSP + Ethernet)*, and any `1/4"-20` tripod camera.
-- Full **USB Wall Adapter vs. Powerbank** guide (runtime math, ripple, auto-shutoff testing, and cable/battery safety) included in [`hardware/3d-prints/README.md`](hardware/3d-prints/README.md).
+| Model | Local RTSP / ONVIF |
+|---|---|
+| Reolink E1 / E320 / E321 | Requires Reolink Home Hub or NVR. |
+| Reolink E1 Pro / E330 | Standalone support. Check firmware and enable the required stream. |
+
+Check the exact revision for Ethernet and test local video and audio in Frigate. See [Reolink](https://support.reolink.com/articles/900000617826-Which-Reolink-Products-Support-CGI-RTSP-ONVIF/).
 
 ---
 
@@ -122,8 +123,8 @@ Read this before installing. CheckBaby is under active pre-v1.0 development:
 | Component | Automated CI & Lab Verification | Real-Nursery / Infant Hardware Status |
 |---|---|---|
 | **Home Assistant Integration** (`custom_components/checkbaby/`) | **615 pytest tests (100% coverage)** on HA 2026.2 (Py 3.13) & HA 2026.10+ (Py 3.14); `mypy` strict & `pyright` strict (**0 errors**); **96-check real-time HA 2026.12 Lab**; `hassfest` & `hacs` checks | First real HA installation completed; real-phone DND push delivery, real Frigate MQTT topics, and real AI providers still require user verification ([Phase 0 checklist](docs/development/phase-0-checklist.md)) |
-| **MR60BHA2 ESPHome C++ & Rust DSP** (`esphome/`, `firmware-rs/`) | C++17 ASan/UBSan unit tests; real ESPHome 2026.11 / ESP-IDF 5.5.6 RISC-V32 build (0 warnings); Rust `no_std` cross-compile + **0-diff C++/Rust conformance (31 checkpoints)** | Pending adult desk validation (`Adult (Desk Test)`) and ≥ 14-night newborn shadow-mode run; **unvalidated on infants, shadow mode by default** |
-| **3D-Printable Mounting Kit** (`hardware/3d-prints/`) | All 8 default STLs + extreme presets verified **0 OpenSCAD warnings, watertight 2-manifold**, and **22/22 3D CSG zero-collision tilt checks (`0°–60°`)** | Ready for first real test prints & crib fit feedback |
+| **MR60BHA2** | Synthetic UART tests and C++/Rust comparison | Unvalidated on infants. Real accuracy, attribution and alert latency remain open. |
+| **3D prints** | Nominal dimensions and individual mesh checks | Bench only. Assembly, cable retention and load capacity unverified. |
 | **Camera Vital Engine** (`engine/`) | Full `pytest` + strict `mypy` suite + real-process Lab test against synthetic test patterns | Tested on synthetic patterns only; never run against a real camera or child |
 
 ---
@@ -174,10 +175,10 @@ Step-by-step instructions and the first function test are in [**Installation**](
 |---|---|
 | [`esphome/`](esphome/README.md) | Custom ESPHome C++ DSP firmware & flash config for the Seeed Studio MR60BHA2 Kit ([Deutsch](esphome/README.de.md)) |
 | [`firmware-rs/`](firmware-rs/README.md) | Parallel `#![no_std]` Rust DSP crate, C FFI library & offline UART replay CLI ([Deutsch](firmware-rs/README.de.md)) |
-| [`hardware/3d-prints/`](hardware/3d-prints/README.md) | Parametric OpenSCAD corner & wall mounting kit + USB power & camera guide ([Deutsch](hardware/3d-prints/README.de.md)) |
+| [`hardware/3d-prints/`](hardware/3d-prints/README.md) | Bench prototypes |
 | [`engine/`](engine/README.md) | Standalone video micro-motion Vital Engine (Docker / Python / MQTT) ([Deutsch](engine/README.de.md)) |
 | [`docs/examples/`](docs/examples) | English & German dashboards, Frigate camera YAML, dead-man buzzer YAML |
-| [`blueprints/`](blueprints/automation/checkbaby) | Ready-to-use Home Assistant automation blueprints (quiet house, alert light, gentle soothing, standalone radar) |
+| [`blueprints/`](blueprints/automation/checkbaby) | Ready-to-use Home Assistant automation blueprints (quiet house, alert light, gentle soothing, standalone radar, outage buzzer) |
 | [`lab/`](lab/README.md) | Real Home Assistant + Mosquitto acceptance & interactive UI lab ([Deutsch](lab/README.de.md)) |
 
 ---

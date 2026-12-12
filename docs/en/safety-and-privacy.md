@@ -16,7 +16,7 @@ CheckBaby is an attention and convenience system for parents. It tells you when 
 
 What follows for you:
 
-- Keep a simple baby monitor as a fallback, at least until CheckBaby has run next to it for two weeks without a missed cry and without an unnoticed failure.
+- Keep an independent audio monitor. A quiet trial cannot establish reliable detection.
 - Never let a quiet phone stand in for looking in on your child.
 - Repeat the test alert regularly.
 - It is not a travel solution. Away from home, a simple device remains the sensible choice.

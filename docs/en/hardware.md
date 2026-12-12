@@ -17,13 +17,14 @@ All candidates are inexpensive Wi-Fi indoor cameras with a power supply. Not eve
 | Candidate | RTSP and sound | Two-way talk | Notes |
 |---|---|---|---|
 | UniFi G3 Instant | Through the UniFi Protect console, not directly from the camera; in go2rtc as `rtspx://` | Only in the Protect app | 1080p, 111° wide angle, infrared up to 6 m. The console becomes part of the alarm chain. CheckBaby does not watch the console itself; if it fails, you see it as missing sound (`audio_level`) or an unavailable camera. |
-| Reolink E1 Pro / E1 Zoom (pan-tilt) | Directly, sound as AAC | Through go2rtc, depending on the model | See the buying trap below. |
+| Reolink E1 / E320 / E321 | Via Reolink Home Hub or NVR | Model-dependent | No standalone RTSP/ONVIF. |
+| Reolink E1 Pro / E330 | Direct after enabling | Model-dependent | Verify Ethernet for the exact revision. |
 | TP-Link Tapo C200 / C210 / C120 | Directly, after enabling it in the app | Through go2rtc (`tapo://`), depending on the firmware | Inexpensive. The app pushes you towards the cloud, which you can ignore. |
 | Eufy indoor camera with pan-tilt | Unclear | Unclear | No reliable reports with Frigate found. Do not buy without your own test. |
 
 ### The buying trap: the base Reolink E1
 
-**The plain Reolink E1 (without "Pro" or "Zoom") does not offer RTSP or ONVIF directly.** It only works through a Reolink hub or NVR. The E1 Pro and E1 Zoom do offer RTSP. The names differ by one word and the boxes look alike, so check the exact model before you order.
+**The plain Reolink E1 (without "Pro" or "Zoom") does not offer RTSP or ONVIF directly.** It only works through a Reolink hub or NVR. The E1 Pro and E1 Zoom do offer RTSP. The names differ by one word and the boxes look alike, so check the exact model before you order. Verify the stream with audio and video in Frigate. Source [Reolink](https://support.reolink.com/articles/900000617826-Which-Reolink-Products-Support-CGI-RTSP-ONVIF/).
 
 ### How to choose
 
@@ -59,7 +60,9 @@ Without a local alarm, every alert depends on the push notification, and that no
 
 ## Mounting and cable safety
 
-**Cables are the real danger near a cot.** A child can pull a cable into the bed and get caught in it.
+**Keep devices, adapters, batteries and the entire cable route at least 1 m from every part of the cot and out of reach.** Attach nothing to the cot. Use independent supports that cannot fall into it. If the sensing geometry conflicts with these limits, omit the sensor. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warns of strangulation from monitor cords.
+
+The [3D models](../../hardware/3d-prints/README.md) are for bench use only. Never use the clamps, clips or brackets on or above a cot.
 
 - Keep every cable, power supply and device **at least one metre away from the bed and out of the child's reach**. Remember that the reach grows: a child that cannot stand today will stand in a few months.
 - Run cables along the wall in a cable duct, not loosely and not along the cot.
@@ -78,4 +81,6 @@ For the local alarm:
 
 For radar sensors:
 
-- All available modules are designed for adults at up to 1.5 m. Research on premature infants worked with its own evaluation of raw data from about 45 cm. Which distance and angle work for an infant with a ready-made module is not known and has to be measured. The same cable rules apply.
+- No distance or angle has been validated for infants. A range window cannot reliably separate multiple people.
+
+With working audio and the breathing-movement alert off (default), a lost optional radar can cause only an INFO entry (`vital_sensor`) with no push or local alarm. In radar-only mode or with the alert enabled, a detected outage while monitoring is active counts as a monitoring failure. Delivery depends on HA, the configured channels and power. Test a disconnection and recovery on the bench. Keep a separate audio monitor.

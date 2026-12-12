@@ -1,15 +1,9 @@
-// CheckBaby 03 — Rigid Rod-Top Dual/Single Head (pairs with 01_crib_corner_clamp.scad)
-//
-// Slides onto the top of a standard round rod (20 mm / 16 mm / 19.05 mm) at 55-80 cm above
-// the mattress, allowing continuous 360-deg horizontal yaw alignment (e.g. +35 deg or -35 deg)
-// before locking dead-solid with a captive M5 pinch bolt (zero 60 GHz vibration drift).
-//
-// Optional upper camera knuckle sits 64 mm ABOVE and slightly behind the radar knuckle so both
-// radar and camera tilt freely to 45 deg with zero collision and zero 60 GHz beam obstruction.
-//
-// Print orientation: collar bottom sits flat on Z = 0, <= 45-deg gussets -> ZERO supports!
+// CheckBaby bench prototype only. Never mount to or over a cot or route cords on it.
+// Rod head. Check the full payload, fasteners, leads and tilt sweep.
+// See README.md for limits and outstanding checks.
 
 include <lib_joints.scad>;
+echo("Bench prototype only. No cot use. Check fit on an unloaded fixture.");
 
 /* [Rod Collar] */
 // Outer diameter of your round rod/tube (mm): 20.0 EU, 16.0 EU, or 19.05 (3/4" US)
@@ -20,13 +14,13 @@ collar_wall_mm = 5.0;        // [4:0.5:7]
 
 /* [Camera Extension] */
 // Add an elevated top M5 knuckle for a camera cleanly above the radar
-enable_camera_arm = true;
+enable_camera_arm = false;
 
 /* [Hidden] */
 rod_id = rod_diameter_mm + rod_clearance_mm;
 rod_od = rod_id + 2 * collar_wall_mm;
 radar_arm_y = rod_od / 2 + 12.0;
-cam_arm_y = radar_arm_y;     // Same forward stand-off as radar -> 0-60 deg camera tilt clears tower completely!
+cam_arm_y = radar_arm_y;     // Same nominal forward offset as radar
 nut_center_x = 2.4;          // Midpoint of 3-prong knuckle [-7.8 .. +12.6] mm
 nut_span_x = 20.6;
 
@@ -35,7 +29,7 @@ module rod_top_head() {
     pinch_ear_len = 15.0;
     pinch_ear_w = 18.0;      // Leaves 3.7 mm solid bearing wall behind the recessed M5 nut
     radar_z = 22.0;
-    cam_z = radar_z + 64.0;  // 64 mm vertical separation avoids collision even at 45-deg tilt
+    cam_z = radar_z + 86.0;  // Pivot spacing, nominal plate envelopes only
 
     difference() {
         union() {
@@ -46,7 +40,7 @@ module rod_top_head() {
             translate([-pinch_ear_w / 2, -(rod_od / 2 + pinch_ear_len - 2.0), 0])
                 cube([pinch_ear_w, pinch_ear_len + 2.0, collar_height_mm - 6.0]);
 
-            // Front support-free gusset ending cleanly at Y = radar_arm_y (1.5 mm clear of mating 8 mm ears)
+            // Front gusset ending cleanly at Y = radar_arm_y (1.5 mm clear of mating 8 mm ears)
             hull() {
                 translate([nut_center_x, rod_od / 2 - 4.0, 2.0])
                     cube([nut_span_x, 6.0, 4.0], center = true);
@@ -65,7 +59,7 @@ module rod_top_head() {
                     translate([nut_center_x, -4.0, cam_z - 36.0])
                         cylinder(d = 18.0, h = 2.0);
                 }
-                // Step 2: Support-free <=39-deg forward neck into the camera knuckle shoulder (ends cleanly at cam_arm_y)
+                // Step 2: Forward neck into the camera knuckle shoulder (ends cleanly at cam_arm_y)
                 hull() {
                     translate([nut_center_x, -4.0, cam_z - 36.0])
                         cylinder(d = 18.0, h = 2.0);

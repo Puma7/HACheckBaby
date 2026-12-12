@@ -37,6 +37,7 @@ All examples are untested on real hardware. Each file says so at the top and exp
 | [`benchmark_ai.py`](../../scripts/benchmark_ai.py) | CLI to compare Home Assistant `ai_task` models against labeled doll / empty-crib photos with CheckBaby's exact prompt and guard rails |
 | [`quiet_house.yaml`](../../blueprints/automation/checkbaby/quiet_house.yaml) | Automation blueprint: run actions while the child sleeps and when it wakes |
 | [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml) | Automation blueprint: a light shows warning and critical alerts by colour |
+| [`outage_buzzer.yaml`](../../blueprints/automation/checkbaby/outage_buzzer.yaml) | Check that the outage buzzer is armed after reconnecting and respect a manual hold |
 | [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Automation blueprint without the integration: breathing-movement hint straight from the radar (MR60BHA2: no new breathing rate while the bed is occupied), starts in record-only mode |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Automation blueprint: radar without a reading, estimated breathing rate outside a range, debounced |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Automation blueprint: someone in bed / bed empty according to the radar, debounced |

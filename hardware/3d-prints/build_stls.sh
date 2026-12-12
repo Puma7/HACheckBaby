@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Export and geometry-verify all CheckBaby parametric OpenSCAD 3D-print models.
+# Export bench prototypes and check individual meshes only. Never attach these parts to a cot.
 #
 # Usage:
 #   ./hardware/3d-prints/build_stls.sh               # Export STLs into hardware/3d-prints/dist/
@@ -28,6 +28,9 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+echo "Bench prototypes only. No cot use. Mesh checks do not establish assembly or load safety."
+python3 "$SCRIPT_DIR/check_geometry.py"
 
 if ! command -v openscad >/dev/null 2>&1; then
   echo "error: openscad is not installed (install via apt/brew or https://openscad.org)" >&2
@@ -128,7 +131,7 @@ assert bad_directed == 0, f"{name}: inconsistent face winding ({bad_directed} un
 
 dx, dy, dz = max(xs)-min(xs), max(ys)-min(ys), max(zs)-min(zs)
 assert min(zs) >= -0.05, f"{name}: geometry dips below build plate Z=0 (min_z={min(zs):.2f})"
-assert dx <= 200 and dy <= 200 and dz <= 180, f"{name}: exceeds small-bed print envelope ({dx:.1f}x{dy:.1f}x{dz:.1f})"
+assert dx <= 180 and dy <= 180 and dz <= 180, f"{name}: exceeds small-bed print envelope ({dx:.1f}x{dy:.1f}x{dz:.1f})"
 print(f"  OK {name}: {len(faces)} triangles (watertight 2-manifold), bbox={dx:.1f} x {dy:.1f} x {dz:.1f} mm, min_z={min(zs):.2f} mm")
 PY
 
@@ -153,4 +156,15 @@ build_one "04_mr60bha2_cradle_seeed_case"      "04_mr60bha2_radar_cradle.scad" -
 build_one "05_universal_camera_mount"          "05_universal_camera_mount.scad"
 build_one "06_cable_clip_rod20"                "06_cable_clip.scad"
 
-echo "ALL 8 CHECKBABY 3D-PRINT MODELS BUILT AND VERIFIED SUCCESSFULLY!"
+# Large combined layouts must be exported as separate parts. Exercise both limits.
+for part in inner_jaw outer_body; do
+  build_one "01_max_$part" "01_crib_corner_clamp.scad" -D "part=\"$part\"" \
+    -D post_x_mm=55 -D post_y_mm=55 -D pad_mm=3 -D wall_mm=8 -D rod_diameter_mm=26 \
+    -D rod_clearance_mm=0.8 -D clamp_height_mm=60 -D socket_height_mm=70
+  build_one "01_min_$part" "01_crib_corner_clamp.scad" -D "part=\"$part\"" \
+    -D post_x_mm=18 -D post_y_mm=18 -D pad_mm=0 -D wall_mm=5 -D rod_diameter_mm=14 \
+    -D rod_clearance_mm=0.2 -D clamp_height_mm=36 -D socket_height_mm=40
+done
+build_one "02_wall_single" "02_wall_corner_bracket.scad" -D 'enable_camera_arm=false'
+build_one "03_rod_single" "03_rod_top_head.scad" -D 'enable_camera_arm=false'
+echo "Individual prototype meshes checked. Assembly, load, RF and cable tests remain open."

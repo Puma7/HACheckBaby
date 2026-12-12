@@ -4,7 +4,7 @@
 
 > **Einordnung & Sicherheitshinweis:** CheckBaby ist ein **Aufmerksamkeits-, Komfort- und Safe-Sleep-Unterstützungssystem**, **kein Medizinprodukt**. Es liefert einen **Atembewegungs-Hinweis**, keine medizinische Atemüberwachung und keinen Schutz vor plötzlichem Kindstod (SIDS). Es kann ohne Vorwarnung ausfallen und ersetzt niemals die Regeln für sicheren Babyschlaf sowie ein einfaches Audio-Babyphone als unabhängige Rückfallebene.
 
----
+**Nur Prüfstandstests.** Frühere Testzahlen und Zeitangaben unten belegen keine Einsatzreife. **Halte Geräte, Netzteile, Akkus und den gesamten Kabelweg mindestens 1 m von jedem Teil des Bettes entfernt und außer Reichweite.** Befestige nichts am Bett. Verwende nur unabhängige Halterungen, die nicht ins Bett fallen können. Wenn die Messgeometrie das nicht zulässt, lass den Sensor weg. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warnt vor Strangulation durch Babyphone-Kabel.
 
 ## 0. Umsetzungs- & Verifikationsstatus
 
@@ -14,8 +14,8 @@
 | **Paket 2 – Custom ESPHome-Firmware (`esphome/components/checkbaby_mr60bha2/`)** | **Umgesetzt & gehärtet** | C++17-Unit-Tests (`g++ -Wall -Wextra -Werror` + ASan/UBSan, in CI integriert), 4 ESPHome-Build-Konfigurationen + **echter ESP32-C6 ESP-IDF 5.5.6 Firmware-Build mit ESPHome 2026.11.2 (0 Fehler, 0 Warnungen)**; Protokoll-Härtung (`0x0A16` m/cm + 4-Byte-Legacy, `0x0A17`, `(0,0)`-Slot-Filter, 256-Byte-`0x0A08`-Drain), drehbare 2D-Bettzone (`bed_yaw_deg`) für Eckmontage & Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`, `UART Checksum Errors`) |
 | **Paket 2b – Paralleler Rust-DSP-Zweig (`firmware-rs/`)** | **Umgesetzt** | `no_std`-Crate `mr60bha2-dsp` (`#![deny(unsafe_code)]`, nur `libm`), `riscv32imac-unknown-none-elf` Cross-Compile (`12,6 KiB` `.text+.rodata`, `6.960 B` RAM vs. C++ `7.040 B`), **0-Diff C++/Rust-Konformitäts-Suite (31 Prüfpunkte)**, C++-`staticlib`-FFI-Linktest, `mr60bha2-cli replay` (inkl. `--bed-yaw`/`--bed-zone`) & 24-h-C++/Rust-Benchmark |
 | **Paket 3 – Benachrichtigungen, Frigate 0.17, KI-Benchmark, Beispiele & CI/Labor** | **Umgesetzt** | `push_image`-Toggle, Android-TTS-Fallback (`alarm_stream_max`), Cross-Modal-`no_breathing_ai`-Kontext, Frigate `status/audio` + `audio/state`, `scripts/benchmark_ai.py`, Dashboards/Beispiele, Labor-Fix (`ubuntu-24.04` + Mosquitto-Stderr), lokal gegen reales HA 2026.12.1 + Mosquitto verifiziert |
-| **Phase C – Echte Hardware- & 14-Tage-Dauerlauf-Validierung** | Offen | Schreibtisch-Test an Erwachsenem (`Adult (Desk Test)`), echte Handy-Pushs (iOS/Android DND & TTS), Puppen-Nachtbilder (`scripts/benchmark_ai.py`), Dead-Man-Summer, Prüfung der neuen Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`) |
-| **Phase D – Schattenbetrieb am Neugeborenen (≥ 14 Nächte)** | Offen | Auswertung von `usable_percent`, Aussetzern und `breathing_hints_shadow` vor Freigabe des Live-Alarms |
+| **Phase C** | Offen | [Prüfplan](../../hardware/README.de.md) |
+| **Phase D** | Offen | Alarme im Schattenmodus belassen. Keine Laufzeit oder Abdeckungsquote validiert den Live-Einsatz. |
 | **Phase E – v1.0 & Community-Standard** | Offen | ESP-Web-Tools Browser-Flasher, Lovelace-Babyphone-Karte, 2×2-KI-Kontaktbogen, HACS-Standardliste, rechtliche MDR-Prüfung, Upstream-Seeed-Beiträge erst nach Hardware-Validierung |
 
 ---
@@ -56,7 +56,7 @@ Ohne gefährliches Patchen des proprietären Radar-Chips (ADT6101P) läuft auf d
 - **Säuglings- & Erwachsenen-Spektralbänder** (live umschaltbar in HA):
   - `Infant (20-90/min)`: Atmung 20–90/min (0,33–1,50 Hz), Herz 90–200 bpm (1,50–3,33 Hz).
   - `Adult (Desk Test)`: Atmung 9–36/min (0,15–0,60 Hz), Herz 48–120 bpm (0,80–2,00 Hz).
-- **2D-Bettzone (`0x0A04`) + `< 1,5 m`-Vitalmodus-Fallback (`0x0A16` / `0x0A17`):** Filtert leere `(0, 0)`-Slots, ignoriert Eltern neben dem Gitterbett, normalisiert Meter/cm (`0 < v < 10 → ×100`) inkl. 4-Byte-Legacy-`0x0A16` und fällt sauber zurück, wenn das Radar im `< 1,5 m`-Vitalmodus die 2D-Tracking-Empfindlichkeit senkt.
+- Begrenzung auf eine Person. 2D-Filter und Abstandsfenster identifizieren die Signalquelle nicht.
 - **Doppler- & Phasengeschwindigkeits-Grobbewegung (`gross_motion`):** Verhindert Fehlalarme beim Umdrehen/Herausheben und ermöglicht echten **Nur-Radar-Betrieb ohne Kamera**.
 - **Expliziter Vitalstatus-Vertrag (`sensor.<name>_vital_status`):** `periodic`, `gross_motion`, `no_motion`, `bed_empty`, `unusable` — alle 2 s ohne Deduplizierung publiziert, mit `NAN`-Bereinigung von Atem-/Herzrate bei leerem Bett oder Störung sowie drei Diagnose-Entitäten (`Radar Firmware`, `Phase Frame Rate`, `UART Checksum Errors`).
 
@@ -101,7 +101,7 @@ Vor dem Push wurden alle Änderungen systematisch gegen **echtes ESPHome 2026.11
 2. **ESPHome 2026 `StringRef::rfind` Compile-Fehler:** `select` `on_value` übergibt in ESPHome 2026 `esphome::StringRef` (kein `.rfind()`) → ersetzt durch versionsübergreifendes `i == 0`.
 3. **ESP32-C6-Laufzeit ohne Hardware-FPU (RV32IMAC):** Der ursprüngliche naive DFT-Scan führte ~134.000 software-emulierte `sinf`/`cosf`-Aufrufe pro 2-s-Tick aus (~200 ms Blockade in `loop()`, Gefahr von Watchdog & UART-FIFO-Überlauf) → umgestellt auf lineare Gleichabstands-Resampling (`≤ 128` Punkte) + **Single-Pass-Goertzel-Algorithmus** + 2-Trig-Komplexrotation (~160 Trig-Aufrufe, > 800× schneller, < 4 ms) sowie zweikanalige Auswertung von `total_phase` **und** `breath_phase`.
 4. **`0x0A08` (Point Cloud) überschrieb `0x0A04` (Tracked Targets):** Laut Seeed-Doku ist `0x0A08` häufig leer und hätte sonst `target_count_` auf 0 zurückgesetzt → `0x0A08` wird ignoriert, nur `0x0A04` steuert 2D-Ziele.
-5. **Seeed `< 1,5 m`-Vitalmodus-Quirk:** Laut Seeed-Wiki sinkt die `0x0A04`-Empfindlichkeit im `< 1,5 m`-Vitalmodus → bei `0x0A04` mit `0` Zielen prüft die Firmware nun das frische `0x0A16`-Abstandsfenster, bevor das Bett als leer gilt (während `0x0A04` mit Zielen außerhalb der 2D-Zone Eltern weiterhin sauber ausblendet).
+6. Begrenzung auf eine Person. 2D-Filter und Abstandsfenster identifizieren die Signalquelle nicht.
 6. **Protokoll-Robustheit gegen echte `seeed_mr60bha2.cpp`:** `0x0F09` als 2-Byte-LE `uint16_t` ausgewertet; kurzes `0x0A16` (`range_flag == 0` mit < 8 Bytes) sauber unterstützt; `FINAL_VALIDATE_SCHEMA` für UART `115200 8N1` ergänzt.
 7. **49,7-Tage-`millis()`-Überlauf:** `uint32_t millis()` läuft nach 49,7 Tagen Dauerbetrieb über → ersetzt durch überlaufsichere 64-Bit-Uhr `MonotonicMillis`.
 8. **ESPHome-2026-Warnungen bereinigt:** `captive_portal:` ergänzt (Fallback-AP tatsächlich nutzbar), `channel_colors: GRB` (mit Hinweis für ESPHome < 2026.9), `flash_size: 4MB`, `i2c: frequency: 50kHz`, `Restart`/`Safe Mode`-Buttons, `on_boot` Priority `250`.
@@ -152,14 +152,11 @@ Die Prüfung der offiziellen Hi-Link-Produktseite (`hlktech.net/index.php?id=129
 - **Falsifizierung der „Baby Rolling“-Behauptung:** Auf Hi-Links eigener Produktseite (`hlktech.net/index.php?id=1293`) und in der offiziellen Funktionsbeschreibung listet der `HLK-LD6002H` ausschließlich drei Zustände/Ausgaben: *(1) unbesetzt, (2) Person erkannt, (3) Atem- und Herzfrequenz*. Die Begriffe „Baby Rolling“ / „Baby Sleep Rolling Monitor“ stammen aus Drittanbieter-Shoptexten (z. B. Newegg-Reseller), die Hi-Links allgemeine Einleitung zu Schlafunfällen (*Bauchlage / aus dem Bett rollen*) als Modul-Feature umgedeutet haben.
 - **Physikalische Realität:** Ein einzelnes 60-GHz-Weitwinkel-Radar (±60° FOV, ~3,75 cm Entfernungsauflösung bei 4 GHz Bandbreite) kann **Rücken- vs. Bauchlage (Gesicht nach unten)** bei einem eingewickelten Säugling nicht zuverlässig allein aus RF-Echos unterscheiden. Was Radar sauber erkennt, ist ein **Grobbewegungs-Impuls beim Drehen** — und genau das erkennt CheckBabys `mr60bha2_dsp` bereits über `GROSS_MOTION` (Doppler, Phasengeschwindigkeit, 2D-Sprung > 12 cm). Echte **Bauchlage- / Gesicht-verdeckt-Erkennung** bleibt die Aufgabe der **Kamera + Safe-Sleep-KI** (unter strikter Wahrung des Privatmodus).
 
-### Eckmontage am Kinderbett / Beistellbett (`bed_yaw_deg`)
+### Grenzen der Bettzone
 
-Statt einer schwierigen Decken- oder Mittelmontage erlaubt die drehbare 2D-Bettzone (`bed_yaw_deg` in C++, Rust, FFI, ESPHome-YAML und `mr60bha2-cli replay`) die Montage an einer **standardisierten Bettecke** (`60×120 cm`, `70×140 cm`, `50×90 cm` Beistellbett):
+Begrenzung auf eine Person. 2D-Filter und Abstandsfenster identifizieren die Signalquelle nicht. **Halte Geräte, Netzteile, Akkus und den gesamten Kabelweg mindestens 1 m von jedem Teil des Bettes entfernt und außer Reichweite.** Befestige nichts am Bett. Verwende nur unabhängige Halterungen, die nicht ins Bett fallen können. Wenn die Messgeometrie das nicht zulässt, lass den Sensor weg. [CPSC / JPMA](https://www.cpsc.gov/s3fs-public/5066.pdf) warnt vor Strangulation durch Babyphone-Kabel.
 
-- **Koordinaten-Drehung:** Sensorkoordinaten `(x, y)` werden über `(cx, cy) = (x cos θ + y sin θ, -x sin θ + y cos θ)` in bettparallele Koordinaten gedreht (`θ = +35°` linke Ecke nach rechts gedreht, `-35°` rechte Ecke nach links gedreht).
-- **3D-Schrägabstands-Invarianz der Trennlinie:** Da der MR60BHA2 in 2D (`0x0A04`/`0x0A17`) entlang seiner geneigten Strahlebene den 3D-Schrägabstand skaliert (`k = r_slant / r_horiz > 1`), bleiben `X Max` / `Y Max` mit ~10–15 cm Reserve sauber abgedeckt, während die kritische Trennkante **`cx = 0`** (Bettgitter zwischen Baby und Elternbett im Beistellbett) bei jeder Montagehöhe exakt erhalten bleibt.
-- **Physik- & Sicherheitsregeln:** Weiterhin **50–80 cm** über der Matratze und **35–45° nach unten** neigen (nicht flach auf Matratzenhöhe auflegen); Halterung starr außer Reichweite des Kindes (Wand/Himmelstange) und USB-Kabel strikt hinter Möbeln (≥ 1 m Abstand) verlegen.
-- **Open-Source-3D-Druck-Bausatz ([`hardware/3d-prints/`](../../hardware/3d-prints/README.de.md)):** 6 parametrische, stützfreie OpenSCAD-Vorlagen (Wand-Eckhalterung als sicherster Standard, 2-teilige Bettpfosten-Eckklemme + 20-/16-/19,05-mm-Rundstab, Rod-Top-Dual-Kopf, HF-offenes 2-teiliges MR60BHA2-Gehäuse für `bare_pcb` & `seeed_case`, Universal-Kamera-Adapter für UniFi G3/G4/G6 Instant, Tapo C110/C120, Reolink E1 Pro & `1/4"-20`, externe Kabelclips) inkl. automatischer OpenSCAD-Manifold-Prüfung (`build_stls.sh --check`) sowie Netzteil-vs.-Powerbank- und Kamera-Leitfaden.
+[Prüfstandsmuster](../../hardware/3d-prints/README.de.md)
 
 ### Paralleler Rust-DSP-Zweig (`firmware-rs/`) & 24-Stunden-Benchmark
 
@@ -179,10 +176,7 @@ Statt einer schwierigen Decken- oder Mittelmontage erlaubt die drehbare 2D-Bettz
 ## 5. Roadmap (Phasen C – E)
 
 ### Phase C – Echte Hardware- & 14-Tage-Vorab-Prüfung (vor der Geburt)
-1. **MR60BHA2 Schreibtisch- & Bett-Test (`esphome/mr60bha2-checkbaby.yaml`):**
-   - Flashen via USB-C auf das XIAO-ESP32-C6-Kit, Profil `Adult (Desk Test)` wählen.
-   - Diagnose-Entitäten ablesen: `Radar Firmware` (`0xFFFF`), `Phase Frame Rate` (Hz), `UART Checksum Errors` (soll `0`).
-   - Verifizieren: ruhige Atmung (`periodic`), 25 s Luft anhalten (`no_motion` + `0.0`), schnelle Bewegung (`gross_motion`), Aufstehen (`bed_empty` + `unknown` für Atem-/Herzrate), 2D-Bettzone (Person neben dem Bett ignoriert).
+1. Nutze ein unabhängig gesteuertes Testziel, synchronisierte Zeitstempel und eine separate Referenz. Prüfe Stillstand, Schwingungen, ein zweites Ziel, Ausfälle, Wiederverbindung und verspätete Meldungen. Verwende weder Kinder noch Atemversuche zur Abnahme. [Prüfplan](../../hardware/README.de.md).
 2. **Alarmkette & Kamera-Prüfung (`docs/development/phase-0-checkliste.md`):**
    - Echte Babywein-Aufnahme über Frigate (`crying` + `yell`).
    - Kritische Pushs auf beiden Eltern-Handys im Stumm-/DND-Modus testen (iOS Critical Alert & Android `alarm_stream`).
@@ -190,10 +184,9 @@ Statt einer schwierigen Decken- oder Mittelmontage erlaubt die drehbare 2D-Bettz
    - Puppen-Nachtbilder (Rücken, Bauch, verdecktes Gesicht, Kuscheltier, leeres Bett) gegen das gewählte KI-Modell prüfen.
 3. **14 Tage Dauerlauf** (leeres Bett / Puppe): Aussetzer, Neustart-Verhalten, WLAN- und UART-Stabilität prüfen.
 
-### Phase D – Schattenbetrieb am echten Neugeborenen (≥ 14 Nächte)
-- **Atembewegungs-Alarm** die ersten 14 Nächte im Schattenmodus (**aus**) neben einem klassischen Audio-Babyphone laufen lassen.
-- Morgendlichen Nachtbericht (`usable_percent`, Aussetzer, `breathing_hints_shadow`, `sensor.breathing_rate`-Attribute) auswerten.
-- Freigabe erst bei reproduzierbar stabiler Erfassung (> 95 % Schlafabdeckung, nahe 0 Fehlalarme). Sollte der interne Range-Bin-Lock des ADT6101P bei 0,5–2 mm Neugeborenen-Hub physikalisch an Grenzen stoßen, bleibt der Roh-I/Q-Pfad (`0x0A32`/`0x0A34`) oder ein zweiter unabhängiger Matratzen-Präsenzsensor (FSR/Piezo) als nächste Stufe offen.
+### Phase D – offene Validierung
+
+Alarme im Schattenmodus belassen. Keine Laufzeit oder Abdeckungsquote validiert den Live-Einsatz.
 
 ### Phase E – v1.0 & Offener Standard für Eltern weltweit
 - **ESP Web Tools One-Click-Flasher** (GitHub Pages): MR60BHA2 per USB-C anschließen, im Browser in 2 Minuten flashen.
@@ -214,4 +207,3 @@ Nach erfolgreicher Phase-C-Validierung auf echter Hardware prüfen und ggf. beit
    - **Dokumentation der Radar-Firmware-Unterschiede (`v1.6.3` vs. `v1.6.4/5` vs. `v1.6.10/12`):** Reale `0x0A13`-Hz-Raten und `0x0A16`-Einheiten (m vs. cm) anhand eigener Mitschnitte dokumentieren.
 2. **`limengdu/MR60BHA2_ESPHome_external_components` & Upstream ESPHome `seeed_mr60bha2`:**
    - **Abgleich mit PR #29:** Prüfen, ob unsere Fixes — Entfernen der stillen Deduplizierung, sauberes Veröffentlichen/Zurücksetzen auf `NAN` bei leerem Bett (kein eingefrorener Puls), Filtern leerer `(0, 0)`-Slots in `0x0A04`, Meter-/cm-Normalisierung in `0x0A16` und optionaler `0x0A13`-Phasen-Export — als gezielte, minimal-invasive Upstream-PRs sinnvoll sind.
-

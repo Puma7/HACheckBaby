@@ -37,6 +37,7 @@ Alle Beispiele sind an echter Hardware ungetestet. Jede Datei sagt das am Anfang
 | [`benchmark_ai.py`](../../scripts/benchmark_ai.py) | CLI zum Vergleichen von `ai_task`-Modellen gegen markierte Puppen-/Leerbett-Fotos mit CheckBabys exaktem Prompt und Leitplanken |
 | [`quiet_house.yaml`](../../blueprints/automation/checkbaby/quiet_house.yaml) | Automations-Vorlage: Aktionen ausführen, solange das Kind schläft und wenn es aufwacht |
 | [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml) | Automations-Vorlage: Eine Lampe zeigt Warnungen und kritische Alarme farbig an |
+| [`outage_buzzer.yaml`](../../blueprints/automation/checkbaby/outage_buzzer.yaml) | Prüft den Ausfall-Summer nach Verbindungsabbrüchen und respektiert die manuelle Sperre |
 | [`radar_no_breathing.yaml`](../../blueprints/automation/checkbaby/radar_no_breathing.yaml) | Automations-Vorlage ohne die Integration: Atembewegungs-Hinweis direkt vom Radar (MR60BHA2: keine neue Atemrate bei belegtem Bett), startet im Aufzeichnungsmodus |
 | [`radar_reading_check.yaml`](../../blueprints/automation/checkbaby/radar_reading_check.yaml) | Automations-Vorlage: Radar ohne Messwert, geschätzte Atemrate außerhalb eines Bereichs, mit Entprellung |
 | [`radar_bed_presence.yaml`](../../blueprints/automation/checkbaby/radar_bed_presence.yaml) | Automations-Vorlage: jemand im Bett / Bett leer laut Radar, mit Entprellung |
