@@ -106,9 +106,10 @@ jobs:
       - run: python -m unittest discover -s research -p 'test_*.py'
       - run: python research/benchmark.py --quick
       - run: python research/embedded/run.py
-      - name: Replay synthetic campaign against reference group keys
+      - name: Check synthetic campaign against reference tables
         run: python research/campaign/reproduce.py --out "$RUNNER_TEMP/radar-campaign"
       - name: Keep per-run synthetic tables and comparison manifest
+        if: success() || failure()
         uses: actions/upload-artifact@v4
         with:
           name: radar-campaign-${{ github.run_id }}-${{ github.run_attempt }}

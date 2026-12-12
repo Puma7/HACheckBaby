@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import platform
 import subprocess
@@ -26,6 +27,27 @@ SUITES = {
     "local_cycles/run": ("summary.csv", 3),
     "local_cycles/offset": ("offset.csv", 3),
 }
+ERROR_METRICS = {"mae", "p95", "mae_A_common", "delta_mae", "shared_mae", "shared_ref_mae"}
+# These columns are measured in cycles/min. Never relax counts or group membership.
+ERROR_TOLERANCE = 0.001
+
+
+def compare_values(names, expected, actual):
+    """Keep enough detail to distinguish compiler rounding from changed decisions."""
+    deltas = {}
+    failures = []
+    for key, row in actual.items():
+        for col, before, after in zip(names, expected[key], row, strict=True):
+            if before == after:
+                continue
+            if col in ERROR_METRICS and before and after:
+                diff = abs(float(before) - float(after))
+                if math.isfinite(diff):
+                    deltas[col] = max(deltas.get(col, 0), round(diff, 10))
+                    if diff <= ERROR_TOLERANCE + 1e-12:
+                        continue
+            failures.append((key, col, before, after))
+    return deltas, failures
 
 
 def digest(path):
@@ -64,6 +86,10 @@ def replay(out, quick, exact):
         "runs": {},
     }
     differences = []
+    failures = []
+    reference = json.loads((HERE / "reference.json").read_text(encoding="utf-8"))
+    if reference["quick"] or reference["runs"].keys() != SUITES.keys():
+        raise ValueError("Reference manifest does not describe the full suite")
     for suite, (filename, nkeys) in SUITES.items():
         name = suite.split("/")[0]
         dest = out / name / filename
@@ -73,8 +99,11 @@ def replay(out, quick, exact):
         if quick:
             cmd.append("--quick")
         print(f"Running {suite}", flush=True)
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, env={**os.environ, "CXX": compiler})
         labels, original = read(baseline, nkeys)
+        recorded = reference["runs"][suite]
+        if recorded["rows"] != len(original) or recorded["sha256"] != digest(baseline):
+            raise ValueError(f"Reference table differs from reference.json for {suite}")
         generated, current = read(dest, nkeys)
         if generated != labels or (not quick and current.keys() != original.keys()):
             raise ValueError(f"Different columns or experiment groups in {suite}")
@@ -86,10 +115,19 @@ def replay(out, quick, exact):
             print(f"{suite} has {changed}/{len(current)} changed rows.")
             if item["sha256"] != item["reference_sha256"]:
                 differences.append(suite)
+                deltas, unexpected = compare_values(labels[nkeys:], original, current)
+                item["max_abs_differences"] = deltas
+                item["unexpected_cells"] = len(unexpected)
+                print(f"{suite} maximum absolute differences {deltas}")
+                if unexpected:
+                    print(f"{suite} unexpected changes (first five) {unexpected[:5]}")
+                    failures.append(suite)
         meta["runs"][suite] = item
     with (out / "manifest.json").open("x", encoding="utf-8") as file:
         json.dump(meta, file, ensure_ascii=False, indent=2)
         file.write("\n")
+    if failures:
+        raise SystemExit(f"Results outside reference tolerances for {failures}")
     if differences and exact:
         raise SystemExit(f"Reference differs for {differences}")
     print(
