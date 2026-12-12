@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### MR60BHA2 controller 0.1.0-alpha.2 · bench only
+
+- Both processors invalidate motion evidence after a target swap across a brief range fallback. The two planar position streams must agree in the existing sensor coordinate system. Verify that convention on the actual module, especially for the alternate position frame.
+- A primary peak also strongly supported by the dedicated secondary track can now be withheld. A secondary estimate from that track requires recent support. These changes apply with the lab off. They can increase abstentions and cannot establish the source of a measurement. The independent harmonic leakage case in [#82](https://github.com/Puma7/HACheckBaby/issues/82) remains open.
+- Rust DSP and CLI 0.1.2 include the same checks. Rebuild FFI consumers and query the updated storage requirement. Keep movement alerts disabled pending independent bench validation.
+
 ### MR60BHA2 controller 0.1.0-alpha.1 · bench only
 
 - Compare five movement estimates without reflashing. The ESPHome device page exposes Lab Algorithms, individual switches, three live parameters and paired diagnostic records. Reboot disables experiments. See the [experiment guide](docs/development/radar-lab.md) and [controller OTA instructions](docs/development/ota-and-runtime.md).

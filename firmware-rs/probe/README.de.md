@@ -22,7 +22,11 @@ RUSTUP_TOOLCHAIN=nightly python firmware-rs/probe/probe.py --stack-sizes
 
 In PowerShell vor dem Python-Aufruf `$env:RUSTUP_TOOLCHAIN = "nightly"` setzen. Mit `llvm-objdump -d` auf der ausgegebenen ELF-Datei lassen sich die konstanten Rückgabewerte der Funktionen `*_size` und `*_align` prüfen. Beide Builds schreiben in denselben Pfad. Vor einem Wechsel Versionen und Ergebnisse festhalten.
 
-## Einzelmessung mit DSP 0.1.1
+## Messung mit den neuen Positions- und Kanalprüfungen
+
+Der Quellstand für 0.1.2 ergab 34.226 Byte Code plus 768 Byte schreibgeschützte Daten (zusammen 34.994). Der Prozessorzustand wuchs auf 7.048 Byte bei Ausrichtung 8. Die FFI-Initialisierung belegte einen Stackframe von 192 Byte. Die drei verschachtelten Frames der Auswertung ergaben 192 + 4.256 + 1.664 = 6.112 Byte. Dies sind isolierte RV32IMAC-Bauwerte unter den folgenden Bedingungen. Größe und Ausrichtung immer aus der tatsächlich eingebundenen Bibliothek abfragen.
+
+## Frühere Messung mit DSP 0.1.1
 
 Das fertige Zielpaket war lokal nicht verfügbar. Für die Messung kamen Rust 1.100.1 mit separat aus den passenden Rust-Quellen gebautem `core` und `compiler_builtins`, Stack-Metadaten, `libm` 0.2.16, RV32IMAC, Größenoptimierung `s`, Fat LTO, eine Codegen-Einheit und Abbruch bei Panic zum Einsatz. Compiler und Linker-Einstellungen können die Zahlen verändern.
 

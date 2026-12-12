@@ -529,7 +529,16 @@ class Mr60bha2Processor {
     const bool raw_valid = tracked || fresh_dist || fresh_alt || (cfg_.use_2d_zone && fresh_2d);
     const bool raw_in_bed = tracked ? targets_in_bed_ > 0 : fresh_dist ? dist_in_bed :
                             fresh_alt && alt_pos_in_bed_;
-    const bool conflict = (tracked && fresh_dist && (raw_in_bed != dist_in_bed ||
+    // Both decoders use sensor-frame (x,y) in cm before the common yaw
+    // transform. A matching radius alone cannot reconcile opposite sides.
+    // This is a veto, not proof of target identity or ALT frame semantics.
+    const bool xy_disagree = tracked && target_count_ == 1 && fresh_alt &&
+        raw_in_bed && alt_pos_in_bed_ &&
+        separate_positions_(tracked_x_cm_, tracked_y_cm_, alt_pos_x_cm_, alt_pos_y_cm_);
+    const bool conflict = xy_disagree ||
+        (fresh_dist && fresh_alt && dist_in_bed && alt_pos_in_bed_ &&
+         std::fabs(last_distance_cm_ - alt_pos_dist_cm_) > 12.0f) ||
+        (tracked && fresh_dist && (raw_in_bed != dist_in_bed ||
         (raw_in_bed && std::fabs(best_2d_distance_cm_ - last_distance_cm_) > 12.0f))) ||
         (fresh_alt && (tracked || fresh_dist) && (raw_in_bed != alt_pos_in_bed_ ||
         (raw_in_bed && std::fabs(out.distance_cm - alt_pos_dist_cm_) > 12.0f)));
@@ -540,6 +549,22 @@ class Mr60bha2Processor {
     Output out{};
     const Position pos = position_(now_s, out);
     return pos.valid && pos.occupied && !pos.conflict && !pos.ambiguous && !invalid_position_;
+  }
+
+  static bool separate_positions_(float x1, float y1, float x2, float y2) {
+    const float dx = x1 - x2, dy = y1 - y2;
+    return dx*dx + dy*dy > 144.0f;  // 12 cm, the existing track jump threshold
+  }
+
+  // A range-only fallback can keep occupancy valid through a gap in 2D
+  // reports. Test the next point against the last accepted one, even across
+  // a change of position source. A jump requires new phase and raw evidence.
+  void remember_position_(float x_cm, float y_cm) {
+    if (have_accepted_xy_ && separate_positions_(x_cm, y_cm, accepted_x_cm_, accepted_y_cm_))
+      clear_breathing_evidence_();
+    accepted_x_cm_ = x_cm;
+    accepted_y_cm_ = y_cm;
+    have_accepted_xy_ = true;
   }
 
   void invalidate_tracking_() {
@@ -864,8 +889,8 @@ class Mr60bha2Processor {
           const bool inside = in_2d_bed_zone_(x_cm, y_cm);
           if (inside) {
             // A discontinuous track cannot inherit another target's evidence.
-            const float dx = x_cm - tracked_x_cm_, dy = y_cm - tracked_y_cm_;
-            if (had_single && dx*dx + dy*dy > 144.0f) clear_breathing_evidence_();
+            if (had_single && separate_positions_(x_cm, y_cm, tracked_x_cm_, tracked_y_cm_))
+              clear_breathing_evidence_();
             tracked_x_cm_ = x_cm;
             tracked_y_cm_ = y_cm;
             ++targets_in_bed_;
@@ -912,7 +937,13 @@ class Mr60bha2Processor {
     const bool vital_frame = frame_type == FRAME_PHASE || frame_type == FRAME_BREATH_RATE ||
                              frame_type == FRAME_HEART_RATE;
     if ((position_frame || vital_frame) && (has_2d_ || has_distance_ || has_alt_pos_ || invalid_position_) &&
-        !occupied_now_(now_s)) clear_breathing_evidence_();
+        !occupied_now_(now_s)) {
+      clear_breathing_evidence_();
+    } else if (frame_type == FRAME_TARGET_INFO && cfg_.use_2d_zone && target_count_ == 1 && targets_in_bed_ == 1) {
+      remember_position_(tracked_x_cm_, tracked_y_cm_);
+    } else if (frame_type == FRAME_ALT_POSITION && alt_pos_in_bed_) {
+      remember_position_(alt_pos_x_cm_, alt_pos_y_cm_);
+    }
   }
 
   void mark_gross_motion_(double now_s) {
@@ -961,6 +992,7 @@ class Mr60bha2Processor {
   }
 
   void clear_breathing_evidence_() {
+    have_accepted_xy_ = false;
     accepted_phase_end_s_ = NAN;
     phase_count_ = 0;
     phase_head_ = 0;
@@ -1411,6 +1443,16 @@ class Mr60bha2Processor {
       return;
     }
 
+    // A component also supported by the dedicated secondary track can
+    // masquerade as primary motion even below the configured secondary band.
+    // Require both full-window and recent support before vetoing the rate.
+    const bool dedicated_heart = array_variance_(h_arr, n) > 1e-5f;
+    if (dedicated_heart && supported_on_input_(t_arr, h_arr, n, b_peak,
+                                               recent_n, cfg_.min_heart_amp_rad)) {
+      saw_valid_phase_breath_ = false;
+      return;
+    }
+
     saw_valid_phase_breath_ = true;
     out.quality = "periodic";
     out.status = VitalStatus::PERIODIC;
@@ -1422,7 +1464,6 @@ class Mr60bha2Processor {
 
     // Heart rate: prefer dedicated heart_phase if active, else notch breathing fundamental + 2nd harmonic.
     SpectrumPeak h_peak{};
-    const bool dedicated_heart = array_variance_(h_arr, n) > 1e-5f;
     if (dedicated_heart) {
       auto &h_grid = channel_grid_;
       resample_uniform_(t_arr, h_arr, n, h_grid, m);
@@ -1442,7 +1483,9 @@ class Mr60bha2Processor {
       const float multiple = std::round(h_peak.notch_hz / b_peak.notch_hz);
       if (multiple >= 2 && std::fabs(h_peak.notch_hz - multiple * b_peak.notch_hz) <= 1.0f / span) return;
     }
-    if (supported_on_input_(t_arr, dedicated_heart ? h_arr : x_arr, n, h_peak))
+    // Old cycles in a dedicated channel can dominate long after it went flat.
+    if (supported_on_input_(t_arr, dedicated_heart ? h_arr : x_arr, n, h_peak,
+                            recent_n, dedicated_heart ? cfg_.min_heart_amp_rad : 0.0f))
       out.heart_rate = h_peak.freq_hz * 60.0f;
   }
 
@@ -1497,6 +1540,9 @@ class Mr60bha2Processor {
   bool consecutive_raw_ = false;
   float tracked_x_cm_ = 0;
   float tracked_y_cm_ = 0;
+  bool have_accepted_xy_ = false;
+  float accepted_x_cm_ = 0;
+  float accepted_y_cm_ = 0;
   bool timing_fault_ = false;
 
   // RX state

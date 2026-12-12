@@ -22,7 +22,11 @@ RUSTUP_TOOLCHAIN=nightly python firmware-rs/probe/probe.py --stack-sizes
 
 In PowerShell set `$env:RUSTUP_TOOLCHAIN = "nightly"` before running the Python command. Inspect constant return values in the `*_size` and `*_align` functions with `llvm-objdump -d` on the reported ELF. Builds share an output path. Record toolchain versions and results before switching builds.
 
-## One measurement, DSP 0.1.1
+## Measurement with the new position and channel checks
+
+The 0.1.2 source measured 34,226 bytes of code plus 768 bytes of read-only data (34,994 total). Processor storage grew to 7,048 bytes with alignment 8. The FFI initialization frame was 192 bytes. The three nested evaluation frames measured 192 + 4,256 + 1,664 = 6,112 bytes. These are isolated RV32IMAC build measurements under the conditions below. Always use the size and alignment exports of the linked library.
+
+## Earlier measurement, DSP 0.1.1
 
 The local target package was unavailable. The measurement used Rust 1.100.1 with `core` and `compiler_builtins` built separately from matching Rust sources, stack metadata enabled, `libm` 0.2.16, RV32IMAC, size optimization `s`, fat LTO, one codegen unit and abort on panic. Different toolchains and link configurations can change the numbers.
 

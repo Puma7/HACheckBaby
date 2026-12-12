@@ -836,15 +836,25 @@ void test_phase_rejection_and_recovery() {
         feed_frame(proc, phase_frame(0.6f * std::sin(kTwoPi * 1.3f * static_cast<float>(t)), 0, 0), stamp);
       }
       const auto o = proc.evaluate(12);
+      CHECK(o.in_bed_valid && o.in_bed && o.phase_dsp_active);
       if (hz >= 10 && burst == 0) {
         CHECK(o.status == VitalStatus::PERIODIC && std::fabs(o.breath_rate - 78) < 1);
       } else {
         CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.breath_rate));
       }
       CHECK(std::isnan(o.heart_rate));
+      // The exact same tone must recover after a clean acquisition window.
+      for (int i = 121; i <= 240; ++i) {
+        const double t = i / 10.0;
+        if (i % 10 == 0) feed_frame(proc, distance_frame(1,70), t);
+        feed_frame(proc, phase_frame(0.6f * std::sin(kTwoPi * 1.3f * static_cast<float>(t)), 0, 0), t);
+      }
+      const auto clean = proc.evaluate(24);
+      CHECK(clean.status == VitalStatus::PERIODIC && std::fabs(clean.breath_rate - 78) < 1);
+      CHECK(std::isnan(clean.heart_rate));
     }
   }
-  for (int rate : {85, 90, 92, 94, 96, 144}) {
+  for (int rate : {60, 76, 80, 82, 84, 85, 90, 92, 94, 96, 144}) {
     Mr60bha2Processor proc;
     for (int i = 0; i <= 300; ++i) {
       const double t = i / 10.0;
@@ -853,25 +863,44 @@ void test_phase_rejection_and_recovery() {
       feed_frame(proc, distance_frame(1, 70), t);
       feed_frame(proc, phase_frame(b+h, b, h), t);
       if (i == 120) CHECK(proc.evaluate(t).status == VitalStatus::PERIODIC);
+      else if (i % 20 == 0 && i < 300) proc.evaluate(t);
     }
     const auto o = proc.evaluate(30);
+    CHECK(o.in_bed_valid && o.in_bed && o.phase_dsp_active);
     CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.heart_rate));
   }
-  for (bool colored : {false,true}) {
-    uint32_t seed = 17;
+}
+
+void test_noise_with_fresh_position_and_tone_control() {
+  const auto present = distance_frame(1, 70);
+  const auto run = [&](uint32_t &seed, bool colored, bool with_tone) {
+    Mr60bha2Processor proc;
+    float last = 0;
+    for (int i = 0; i <= 120; ++i) {
+      const double t = i / 10.0;
+      // A single range at each end of 12 s would expire at 10 s and
+      // erase all phase evidence before the spectral test could run.
+      if (i % 10 == 0) feed_frame(proc, present, t);
+      seed = 1664525u * seed + 1013904223u;
+      const float noise = static_cast<float>(0.4 * (seed / 2147483648.0 - 1));
+      last = colored ? 0.65f * last + 0.35f * noise : noise;
+      const float x = with_tone ? 0.6f * std::sin(kTwoPi * 0.7f * static_cast<float>(t)) + 0.15f * last : last;
+      feed_frame(proc, phase_frame(x,0,0), t);
+    }
+    const auto out = proc.evaluate(12);
+    CHECK(proc.phase_sample_count() == 121 && out.phase_frames_ok == 121);
+    CHECK(out.in_bed_valid && out.in_bed && out.phase_dsp_active && out.phase_rate_hz == 10);
+    return out;
+  };
+  for (bool colored : {false, true}) {
+    uint32_t control_seed = 17;
+    const auto tone = run(control_seed, colored, true);
+    CHECK(tone.status == VitalStatus::PERIODIC && std::fabs(tone.breath_rate - 42) < 1);
+    uint32_t seed = 17;  // Preserve the complete sequence of 1,000 trials per noise type.
     for (int trial = 0; trial < 1000; ++trial) {
-      Mr60bha2Processor proc;
-      float last = 0;
-      feed_frame(proc, distance_frame(1, 70), 0);
-      for (int i=0; i<=120; ++i) {
-        seed = 1664525u * seed + 1013904223u;
-        const float noise = static_cast<float>(0.4 * (seed / 2147483648.0 - 1));
-        last = colored ? 0.65f * last + 0.35f * noise : noise;
-        feed_frame(proc,phase_frame(last,0,0),i/10.0);
-      }
-      feed_frame(proc, distance_frame(1, 70), 12);
-      const auto o = proc.evaluate(12);
-      CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.heart_rate));
+      const auto out = run(seed, colored, false);
+      CHECK(out.status == VitalStatus::UNUSABLE && std::strcmp(out.quality, "low_confidence") == 0);
+      CHECK(std::isnan(out.breath_rate) && std::isnan(out.heart_rate));
     }
   }
 }
@@ -942,9 +971,9 @@ void test_recent_amplitude_fit() {
     for (int i = 0; i <= 120; ++i) {
       const double t = i/10.0;
       const float b = static_cast<float>(1.2 + 0.09 * std::sin(kTwoPi * hz * t + 0.7));
+      if (i % 10 == 0) feed_frame(proc, distance_frame(1,70), t);
       feed_frame(proc, phase_frame(0, b, 0), t);
     }
-    feed_frame(proc, distance_frame(1,70), 12);
     const auto out = proc.evaluate(12);
     CHECK(out.status == VitalStatus::PERIODIC && out.from_breath_channel);
     CHECK(std::fabs(out.breath_fine_hz - hz) < 0.01);
@@ -956,9 +985,9 @@ void test_diagnostic_snapshot_validity() {
   for (int i = 0; i <= 120; ++i) {
     const double t = i/10.0;
     const float b = static_cast<float>(0.6 * std::sin(kTwoPi * 0.5 * t));
+    if (i % 10 == 0) feed_frame(ready, distance_frame(1,70), t);
     feed_frame(ready, phase_frame(b,0,0), t);
   }
-  feed_frame(ready, distance_frame(1,70), 12);
   const auto out = ready.evaluate(12);
   const double end = out.phase_end_s;
   CHECK(ready.phase_current(end,12));
@@ -1135,6 +1164,105 @@ void test_harmonic_ambiguity_and_phase_view() {
   }
 }
 
+std::vector<uint8_t> alternate_xy_frame(float x_m, float y_m) {
+  std::vector<uint8_t> payload;
+  append_f32_le(payload, x_m);
+  append_f32_le(payload, y_m);
+  return make_frame(FRAME_ALT_POSITION, payload);
+}
+
+void test_position_agreement_requires_coordinates() {
+  // Both sources place a target inside the zone at the same radius. Their
+  // locations are 80 cm apart. Neither arrival order can resolve that.
+  const auto left = targets_frame({{-0.40f, 0.60f, 0, 1}});
+  const auto right = alternate_xy_frame(0.40f, 0.60f);
+  for (bool reverse : {false,true}) {
+    for (bool range : {false,true}) {
+      Mr60bha2Processor proc;
+      for (int t = 0; t <= 64; t += 2) {
+        feed_frame(proc, reverse ? right : left, t);
+        if (range) feed_frame(proc, distance_frame(1,72.11f), t);
+        feed_frame(proc, reverse ? left : right, t);
+        feed_frame(proc, breath_frame(37), t);
+        const auto out = proc.evaluate(t);
+        CHECK(!out.in_bed_valid && out.status == VitalStatus::UNUSABLE);
+        CHECK(std::strcmp(out.quality, "position_conflict") == 0);
+        CHECK(std::isnan(out.breath_rate) && std::isnan(out.distance_cm));
+      }
+      feed_frame(proc, alternate_xy_frame(-0.40f, 0.60f), 65);
+      feed_frame(proc, breath_frame(0), 65);
+      CHECK(proc.evaluate(65).status == VitalStatus::UNUSABLE);
+      feed_frame(proc, breath_frame(37), 66);
+      CHECK(proc.evaluate(66).status == VitalStatus::PERIODIC);
+    }
+  }
+
+  // Rotation preserves Euclidean separation. Two individually small axis
+  // offsets can exceed 12 cm together, even though the radii agree.
+  for (float delta : {0.08f, 0.09f}) {
+    Mr60bha2Processor proc;
+    proc.set_bed_yaw_deg(25);
+    feed_frame(proc, targets_frame({{-0.20f,0.60f,0,1}}), 0);
+    feed_frame(proc, alternate_xy_frame(-0.20f + delta, 0.60f + delta), 0);
+    feed_frame(proc, breath_frame(37), 0);
+    const auto out = proc.evaluate(0);
+    CHECK(out.status == (delta == 0.08f ? VitalStatus::PERIODIC : VitalStatus::UNUSABLE));
+    CHECK(out.in_bed_valid == (delta == 0.08f));
+  }
+
+  // Two secondary sources may disagree despite both being within 12 cm
+  // of the primary track. Compare the secondary pair independently.
+  Mr60bha2Processor proc;
+  feed_frame(proc, targets_frame({{0,0.70f,0,1}}), 0);
+  feed_frame(proc, distance_frame(1,80), 0);
+  feed_frame(proc, alternate_xy_frame(0,0.60f), 0);
+  feed_frame(proc, breath_frame(37), 0);
+  CHECK(std::strcmp(proc.evaluate(0).quality, "position_conflict") == 0);
+}
+
+void test_position_jump_across_range_fallback() {
+  const auto left = targets_frame({{-0.40f, 0.60f, 0, 1}});
+  const auto right = targets_frame({{0.40f, 0.60f, 0, 1}});
+  const auto occupied = distance_frame(1,72.11f);
+  for (int mode : {0, 1, 2, 3, 4}) {
+    Mr60bha2Processor proc;
+    feed_frame(proc, occupied, 0);
+    feed_frame(proc, mode == 3 ? alternate_xy_frame(-0.40f,0.60f) : left, 0);
+    feed_frame(proc, breath_frame(37), 0);
+    CHECK(proc.evaluate(0).status == VitalStatus::PERIODIC);
+    if (mode != 3) feed_frame(proc, targets_frame({}), 0.1);
+    if (mode == 0) feed_frame(proc, left, 0.2);  // same track
+    if (mode == 1) feed_frame(proc, right, 0.2);
+    if (mode == 2 || mode == 3) feed_frame(proc, alternate_xy_frame(0.40f,0.60f), 0.2);
+    if (mode == 4) feed_frame(proc, alternate_xy_frame(-0.36f,0.60f), 0.2);
+    feed_frame(proc, breath_frame(0), 0.2);
+    const auto out = proc.evaluate(0.2);
+    CHECK(out.in_bed_valid && out.in_bed);
+    const bool nearby = mode == 0 || mode == 4;
+    CHECK(out.status == (nearby ? VitalStatus::NO_MOTION : VitalStatus::UNUSABLE));
+    if (!nearby) CHECK(std::isnan(out.breath_rate));
+  }
+
+  Mr60bha2Processor phase;
+  for (int i = 0; i <= 120; ++i) {
+    const double t = i / 10.0;
+    if (i % 10 == 0) {
+      feed_frame(phase, left, t);
+      feed_frame(phase, occupied, t);
+    }
+    feed_frame(phase, phase_frame(0.6f * std::sin(kTwoPi * 0.7f * static_cast<float>(t)),0,0), t);
+  }
+  CHECK(phase.evaluate(12).status == VitalStatus::PERIODIC);
+  feed_frame(phase, targets_frame({}), 12.01);
+  feed_frame(phase, right, 12.02);
+  CHECK(phase.phase_sample_count() == 0 && !phase.phase_current(12,12.02));
+  for (int i = 121; i <= 180; ++i) {
+    const double t = i / 10.0;
+    feed_frame(phase, phase_frame(0,0,0), t);
+    if (i % 20 == 0) CHECK(phase.evaluate(t).status == VitalStatus::UNUSABLE);
+  }
+}
+
 void test_position_integrity_and_config_epochs() {
   Mr60bha2Processor proc;
   feed_frame(proc, distance_frame(1,70), 0);
@@ -1172,6 +1300,7 @@ void test_position_integrity_and_config_epochs() {
 
 int main() {
   test_phase_rejection_and_recovery();
+  test_noise_with_fresh_position_and_tone_control();
   test_weak_signal_is_not_quiet();
   test_recent_amplitude_fit();
   test_diagnostic_snapshot_validity();
@@ -1181,6 +1310,8 @@ int main() {
   test_harmonic_ambiguity_and_phase_view();
   test_evidence_epochs();
   test_position_integrity_and_config_epochs();
+  test_position_agreement_requires_coordinates();
+  test_position_jump_across_range_fallback();
   test_protocol_and_checksum_resync();
   test_infant_phase_breathing_and_heart_rate();
   test_adult_desk_mode_and_breath_hold();

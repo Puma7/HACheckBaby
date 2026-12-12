@@ -2,7 +2,7 @@
 
 [English version](README.md)
 
-Für Version 0.1.1 gibt es eine [RISC-V-Ressourcenmessung](probe/README.de.md). Das [umschaltbare Labor](../docs/development/radar-lab.de.md) läuft auf dem C++-Controller. Das Messprogramm enthält keine Unterstützung für den Boardstart. Niemals flashen.
+Für Version 0.1.2 gibt es eine [RISC-V-Ressourcenmessung](probe/README.de.md). Das [umschaltbare Labor](../docs/development/radar-lab.de.md) läuft auf dem C++-Controller. Das Messprogramm enthält keine Unterstützung für den Boardstart. Niemals flashen.
 
 > **Kein Medizinprodukt.** Dieser Code liefert einen **Atembewegungs-Hinweis**, keine medizinische Atemüberwachung und keinen Schutz vor plötzlichem Kindstod (SIDS). Er ist nicht klinisch an Säuglingen validiert und kann ohne Vorwarnung ausfallen. Halte dich stets an die Regeln für sicheren Babyschlaf und betreibe zusätzlich ein einfaches Babyphone als Rückfallebene.
 
@@ -45,6 +45,15 @@ Um objektiv zu messen, ob Rust für diese Last schneller als C++ ist, liefen bei
 Die Werte gelten für den früheren Build. Daraus folgen keine Aussage zur aktuellen Laufzeit, zum Stack oder zur CPU-Last des ESP32-C6. [Messplan](../docs/development/radar-validation.de.md).
 
 ## Tests, Cross-Compile & Konformitäts-Diff ausführen
+
+Schritt 4 prüft auch die [Mehrdeutigkeit des Zweitkanals aus R1](../research/campaign/harmonics/README.de.md) mit identischen synthetischen UART-Paketen in beiden Prozessoren. Bei 10 und 20 Hz werden die Ordnungen 2–4 geprüft. Ein eigener Oszillator mit 2,34 Hz muss bei 12 s erkannt werden und nach seinem Stopp bei der Auswertung bei 25 s fehlen. Konstante Eingabe oder der Zweitton allein dürfen keine Frequenzen liefern. Bei einer Harmonischen im Mischsignal oder einem isolierten Kanal ohne Zweitton muss die zweite Frequenz fehlen.
+
+Zwei Fälle im separaten Kanal werden getrennt gezählt. Bei einem echten Oszillator auf der Harmonischen von 2,16 Hz bleibt die Herkunft mehrdeutig. Wird eine Kopie von 60 % der 0,10-rad-Harmonischen ohne zweiten Oszillator gemeldet, zählt sie als Fehlausgabe. Beide Implementierungen dürfen diese Werte zurückhalten. CI prüft die Übereinstimmung auf 0,001 Zyklen/min und Frequenztreffer auf 20 mHz zuzüglich 0,01 mHz für die Rasterrundung. Das Bestehen belegt nur die Übereinstimmung der Software. Es bestätigt weder die physiologische Herkunft noch die Genauigkeit am Menschen.
+
+Der [Regressionstest zu #20](https://github.com/Puma7/HACheckBaby/issues/20) ergänzt 24 synthetische Durchläufe. Er verwendet das Säuglingsprofil, einen festen Abstand von 70 cm und 10 oder 20 Hz Abtastrate. Die Auswertung erfolgt bis Sekunde 30 alle 2 s. Die drei Phasenfelder enthalten `(b+h, b, h)`. Der Grundton `b` hat 0,60 rad Spitzenamplitude bei 42 Zyklen/min, der Zweitton `h` hat 0,15 rad Spitzenamplitude. Beide Prozessoren müssen den Grundton bei Sekunde 12 erkennen. Bei Sekunde 14 stoppt einer der Oszillatoren, während die UART-Pakete weiter eintreffen.
+
+- Stoppt `b`, läuft `h` mit 60, 76, 80, 82, 84, 85, 90, 92, 94, 96 oder 144 Zyklen/min weiter. Von Sekunde 18 bis 30 muss jede Auswertung `unusable` ohne beide Frequenzwerte ergeben.
+- Stoppt `h`, müssen dessen 138 Zyklen/min bei Sekunde 12 vorhanden sein und von Sekunde 18 bis 30 fehlen. Der Grundton muss periodisch bei etwa 42 Zyklen/min bleiben.
 
 ```bash
 # 1. Unit-Tests & striktes Clippy (Standard + FFI-Feature)

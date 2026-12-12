@@ -11,7 +11,7 @@ Check the markings on both boards before choosing an image. The enclosure alone 
 | Layer | How it changes | What to record |
 | --- | --- | --- |
 | Seeed MR60BHA2 radar | Separate, closed firmware. Seeed documents a wired USB procedure using its own tool. | Hardware revision and actual module firmware version, or unknown |
-| XIAO ESP32-C6 | ESPHome reads radar messages over UART and runs the CheckBaby calculations. USB installation and subsequent wireless updates target this controller. | Project `checkbaby.mr60bha2`, version `0.1.0-alpha.1`, source commit, ESPHome build version |
+| XIAO ESP32-C6 | ESPHome reads radar messages over UART and runs the CheckBaby calculations. USB installation and subsequent wireless updates target this controller. | Project `checkbaby.mr60bha2`, version `0.1.0-alpha.2`, source commit, ESPHome build version |
 | Home Assistant | The ESPHome integration exposes controls and diagnostics. ESPHome Device Builder or the ESPHome CLI builds and uploads images. | Integration versions and effective settings for each run |
 
 Keep the radar firmware fixed during comparisons. Seeed's [Home Assistant guide](https://wiki.seeedstudio.com/ha_with_mr60bha2/) and [kit FAQ](https://wiki.seeedstudio.com/getting_started_with_mr60bha2_mmwave_kit/) describe the two update paths. A separate radar update can require reinstalling the XIAO application.

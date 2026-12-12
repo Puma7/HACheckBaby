@@ -329,6 +329,7 @@ pub struct Mr60bha2Processor {
     consecutive_raw: bool,
     tracked_x_cm: f32,
     tracked_y_cm: f32,
+    accepted_xy_cm: Option<(f32, f32)>,
     timing_fault: bool,
 
     // RX state
@@ -437,6 +438,7 @@ impl Mr60bha2Processor {
             consecutive_raw: false,
             tracked_x_cm: 0.0,
             tracked_y_cm: 0.0,
+            accepted_xy_cm: None,
             timing_fault: false,
             rx_buf: [0u8; MAX_FRAME_LEN],
             rx_len: 0,
@@ -750,6 +752,15 @@ impl Mr60bha2Processor {
         out
     }
 
+    // Both decoders use the same sensor frame. Bed yaw rotates both points
+    // alike and does not change their separation. Agreement cannot prove
+    // identity or validate the assumed ALT coordinate convention.
+    fn separated(a: (f32, f32), b: (f32, f32)) -> bool {
+        let dx = a.0 - b.0;
+        let dy = a.1 - b.1;
+        dx * dx + dy * dy > 12.0 * 12.0
+    }
+
     fn position(&self, now_s: f64, out: &mut Output) -> Position {
         let timeout = f64::from(self.cfg.uart_timeout_s);
         let fresh_2d = self.has_2d && (now_s - self.last_2d_s) <= timeout;
@@ -800,19 +811,40 @@ impl Mr60bha2Processor {
         } else {
             fresh_alt && self.alt_pos_in_bed
         };
-        let conflict = (tracked
+        // Check each available pair. A matching radius can hide points on
+        // opposite sides of the bed, or two ranges that disagree with each
+        // other even though each lies within 12 cm of the tracked radius.
+        let track_range_conflict = tracked
             && fresh_dist
             && (raw_in_bed != dist_in_bed
                 || (raw_in_bed
-                    && libm::fabsf(self.best_2d_distance_cm - self.last_distance_cm) > 12.0)))
-            || (fresh_alt
-                && (tracked || fresh_dist)
-                && (raw_in_bed != self.alt_pos_in_bed
-                    || (raw_in_bed && libm::fabsf(out.distance_cm - self.alt_pos_dist_cm) > 12.0)));
+                    && libm::fabsf(self.best_2d_distance_cm - self.last_distance_cm) > 12.0));
+        let alt_range_conflict = fresh_alt
+            && fresh_dist
+            && (dist_in_bed != self.alt_pos_in_bed
+                || (dist_in_bed
+                    && libm::fabsf(self.last_distance_cm - self.alt_pos_dist_cm) > 12.0));
+        let xy_disagree = tracked
+            && self.target_count == 1
+            && fresh_alt
+            && raw_in_bed
+            && self.alt_pos_in_bed
+            && Self::separated(
+                (self.tracked_x_cm, self.tracked_y_cm),
+                (self.alt_pos_x_cm, self.alt_pos_y_cm),
+            );
+        let track_alt_conflict = tracked
+            && fresh_alt
+            && (raw_in_bed != self.alt_pos_in_bed
+                || (raw_in_bed
+                    && libm::fabsf(self.best_2d_distance_cm - self.alt_pos_dist_cm) > 12.0));
         Position {
             valid: raw_valid,
             occupied: raw_in_bed,
-            conflict,
+            conflict: track_range_conflict
+                || alt_range_conflict
+                || track_alt_conflict
+                || xy_disagree,
             ambiguous: fresh_2d && self.target_count > 1,
             room,
         }
@@ -824,6 +856,30 @@ impl Mr60bha2Processor {
         }
         let pos = self.position(now_s, &mut Output::default());
         !pos.valid || !pos.occupied || pos.conflict || pos.ambiguous || self.invalid_position != 0
+    }
+
+    // During a brief loss of a still track, range-only occupancy can stay
+    // valid. Keep the last accepted point across those frames. Neither range
+    // nor an empty slot establishes a new identity for existing evidence.
+    fn record_accepted_position(&mut self, kind: u16) {
+        let point = match kind {
+            FRAME_TARGET_INFO
+                if self.cfg.use_2d_zone && self.target_count == 1 && self.targets_in_bed == 1 =>
+            {
+                (self.tracked_x_cm, self.tracked_y_cm)
+            }
+            FRAME_ALT_POSITION if self.alt_pos_valid_target && self.alt_pos_in_bed => {
+                (self.alt_pos_x_cm, self.alt_pos_y_cm)
+            }
+            _ => return,
+        };
+        if self
+            .accepted_xy_cm
+            .is_some_and(|prev| Self::separated(prev, point))
+        {
+            self.clear_breathing_evidence();
+        }
+        self.accepted_xy_cm = Some(point);
     }
 
     fn invalidate_tracking(&mut self) {
@@ -1201,9 +1257,9 @@ impl Mr60bha2Processor {
                     }
                     let inside = self.in_2d_bed_zone(x_cm, y_cm);
                     if inside {
-                        let dx = x_cm - self.tracked_x_cm;
-                        let dy = y_cm - self.tracked_y_cm;
-                        if had_single && dx * dx + dy * dy > 144.0 {
+                        if had_single
+                            && Self::separated((x_cm, y_cm), (self.tracked_x_cm, self.tracked_y_cm))
+                        {
                             self.clear_breathing_evidence();
                         }
                         self.tracked_x_cm = x_cm;
@@ -1251,9 +1307,16 @@ impl Mr60bha2Processor {
         // A brief loss and reacquisition can both occur between evaluations.
         // Discard vitals collected during conflicts even if the conflicting
         // position will expire before the next scheduled evaluation.
-        let vital_frame = matches!(frame_type, FRAME_PHASE | FRAME_BREATH_RATE | FRAME_HEART_RATE);
-        if (position_frame || vital_frame) && self.position_interrupted(now_s) {
-            self.clear_breathing_evidence();
+        let vital_frame = matches!(
+            frame_type,
+            FRAME_PHASE | FRAME_BREATH_RATE | FRAME_HEART_RATE
+        );
+        if position_frame || vital_frame {
+            if self.position_interrupted(now_s) {
+                self.clear_breathing_evidence();
+            } else if position_frame {
+                self.record_accepted_position(frame_type);
+            }
         }
     }
 
@@ -1307,6 +1370,7 @@ impl Mr60bha2Processor {
     }
 
     fn clear_breathing_evidence(&mut self) {
+        self.accepted_xy_cm = None;
         self.phase_count = 0;
         self.phase_head = 0;
         self.has_phase = false;
@@ -1785,11 +1849,6 @@ impl Mr60bha2Processor {
             return;
         }
 
-        self.saw_valid_phase_breath = true;
-        out.quality = "periodic";
-        out.status = VitalStatus::Periodic;
-        out.breath_rate = b_peak.freq_hz * 60.0;
-
         // The breathing channel is no longer needed. Reuse its buffer with
         // exactly the same filtered ring indices, including across wraparound.
         let h_slice = &mut channel[..n];
@@ -1797,6 +1856,25 @@ impl Mr60bha2Processor {
             *value = sample.heart_phase;
         }
         let dedicated_heart = Self::array_variance(h_slice) > 1e-5;
+        // A shared peak can originate entirely in the secondary channel,
+        // including below that channel's reporting band.
+        if dedicated_heart
+            && Self::supported_on_input(
+                t_slice,
+                h_slice,
+                &b_peak,
+                recent_n,
+                self.cfg.min_heart_amp_rad,
+            )
+        {
+            self.saw_valid_phase_breath = false;
+            return;
+        }
+        self.saw_valid_phase_breath = true;
+        out.quality = "periodic";
+        out.status = VitalStatus::Periodic;
+        out.breath_rate = b_peak.freq_hz * 60.0;
+
         let h_peak = if dedicated_heart {
             let mut h_grid = [0.0f32; DSP_GRID_CAP];
             Self::resample_uniform(t_slice, h_slice, &mut h_grid[..m]);
@@ -1842,7 +1920,8 @@ impl Mr60bha2Processor {
             }
         }
         let h_input = if dedicated_heart { h_slice } else { x_slice };
-        if Self::supported_on_input(t_slice, h_input, &h_peak, 0, 0.0) {
+        let min_recent = if dedicated_heart { self.cfg.min_heart_amp_rad } else { 0.0 };
+        if Self::supported_on_input(t_slice, h_input, &h_peak, recent_n, min_recent) {
             out.heart_rate = h_peak.freq_hz * 60.0;
         }
     }
