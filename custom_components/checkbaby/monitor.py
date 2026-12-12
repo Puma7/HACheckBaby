@@ -270,9 +270,15 @@ class Monitor:
             if now - self._restored_at >= RESTORE_HOLD_S:
                 self._restored_rules.clear()
         for item in desired:
-            is_new = item.kind not in self.alerts.active
-            self.alerts.raise_alert(item.kind, item.level, item.detail, now, shadow=item.shadow)
-            if is_new:
+            current = self.alerts.active.get(item.kind)
+            detail = item.detail
+            if item.kind is AlertKind.NO_BREATHING and current and not current.shadow and not current.acked:
+                # With two silent sources, losing one must not erase its
+                # contribution while the other still reports silence.
+                sources = set(current.detail.get("sources", [])) | set(detail["sources"])
+                detail = {**detail, "sources": sorted(sources)}
+            self.alerts.raise_alert(item.kind, item.level, detail, now, shadow=item.shadow)
+            if current is None:
                 self._log("alert", now, kind=item.kind.value, level=int(item.level), shadow=item.shadow, detail=item.detail)
                 if item.kind is AlertKind.NO_BREATHING:
                     self._ai_request = "no_breathing"
@@ -425,7 +431,7 @@ class Monitor:
             return
         desired = evaluate_assessment(assessment, previous, profile)
         wanted = {item.kind for item in desired}
-        unsure = assessment.confidence < MIN_CONFIDENCE or not assessment.view_ok
+        unsure = assessment.confidence < MIN_CONFIDENCE or not assessment.view_ok or assessment.presence == "not_visible"
         for item in desired:
             existing = self.alerts.active.get(item.kind)
             if existing is not None and unsure and item.level < existing.level >= AlertLevel.WARNING:
@@ -439,7 +445,11 @@ class Monitor:
             if existing is None:
                 continue
             # An unsure look is not enough to take back a warning.
-            if existing.level >= AlertLevel.WARNING and unsure:
+            inconclusive = (
+                kind in (AlertKind.PRONE_POSITION, AlertKind.STANDING) and assessment.position == "unknown"
+                or kind is AlertKind.AIRWAY_RISK and assessment.face_visible is None
+            )
+            if existing.level >= AlertLevel.WARNING and (unsure or inconclusive):
                 continue
             self.alerts.clear(kind, now)
             self._log("alert_cleared", now, kind=kind.value)
@@ -452,6 +462,7 @@ class Monitor:
         if self.ai_available is not False:
             self._log("ai_failed", now, error=error)
         self.ai_available = False
+        self.assessment = None
 
     # -- user actions ------------------------------------------------------
 
@@ -633,6 +644,19 @@ class Monitor:
         if not raw:
             return
         self.alerts.restore(raw.get("alerts"))
+        saved = raw.get("last_alive", raw.get("last_observation"))
+        if isinstance(saved, (int, float)) and math.isfinite(saved) and saved > self._last_observation:
+            # A backwards clock step across a restart must not postpone
+            # escalation or require a recovery reading from the future.
+            shift = saved - self._last_observation
+            self.alerts.snooze_until = self.settings.snooze_until = 0.0
+            for incident in self.alerts.active.values():
+                incident.raised_at -= shift
+                incident.level_since -= shift
+                incident.last_push -= shift
+                if incident.unanswered_since is not None:
+                    incident.unanswered_since -= shift
+                incident.held_until = incident.deferred_until = 0.0
         # A test alert does not outlive a restart: a running function test does not either,
         # and a test alert left over would ring without a test behind it.
         self.alerts.active.pop(AlertKind.TEST, None)

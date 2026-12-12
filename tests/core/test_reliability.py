@@ -54,6 +54,34 @@ def test_failure_neither_creates_nor_resolves_an_incident(disconnect: int) -> No
     assert K.NO_BREATHING not in m.alerts.active
 
 
+def test_silent_sources_are_not_forgotten_on_partial_failure() -> None:
+    m = Monitor(Settings(armed=True, breathing_alert=True), 0)
+    for t in range(0, 26, 2):
+        m.signals.set_vital("video", valid=t < 22, breathing=t == 0, moving=False, rate=None, now=t)
+        feed(m, t, t in (0, 24))
+        if t >= 20:
+            assert m.alerts.active[K.NO_BREATHING].detail["sources"] == ["radar", "video"]
+    m.signals.set_vital("video", valid=True, breathing=True, moving=False, rate=36.0, now=26)
+    feed(m, 26, True)
+    assert K.NO_BREATHING not in m.alerts.active
+
+
+def test_rollback_on_restore_preserves_elapsed_time() -> None:
+    m = Monitor(Settings(armed=True, breathing_alert=True), 10000)
+    m.alerts.raise_alert(K.NO_BREATHING, L.CRITICAL, {"sources": ["radar"]}, 9990)
+    m.snooze(900, 9991)
+    restored = Monitor(m.settings, 500)
+    restored.restore(m.to_dict())
+    assert restored.settings.snooze_until == 0
+    active = restored.alerts.active[K.NO_BREATHING]
+    assert active.raised_at == active.level_since == active.last_push == active.unanswered_since == 490
+    feed(restored, 500, None)
+    feed(restored, 560, None)
+    assert restored.alerts.local_wanted()
+    feed(restored, 562, True)
+    assert K.NO_BREATHING not in restored.alerts.active
+
+
 def test_cooldown_does_not_move_or_prevent_escalation() -> None:
     a = AlertManager()
     a.raise_alert(K.LEFT_BED, L.WARNING, {}, 0)
@@ -102,6 +130,14 @@ def test_blind_view_cannot_clear_and_weak_vote_cannot_confirm() -> None:
     m.apply_assessment(hidden, 25, PROFILE, "manual")
     assert m.alerts.active[K.AIRWAY_RISK].level == L.WARNING
     assert m.alerts.active[K.PRONE_POSITION].level == L.WARNING
+    for idx, presence in enumerate(("not_visible", "in_bed")):
+        m.apply_assessment(replace(hidden, at=26+idx, view_ok=True, face_visible=None, presence=presence), 26+idx, PROFILE, "manual")
+        assert m.alerts.active[K.AIRWAY_RISK].level == L.WARNING
+        assert m.alerts.active[K.PRONE_POSITION].level == L.WARNING
+    m.ai_failed(28, "timeout")
+    assert m.assessment is None
+    m.apply_assessment(replace(second, at=29), 29, PROFILE, "manual")
+    assert m.alerts.active[K.AIRWAY_RISK].level == L.WARNING
     m.discard_ai_request(25)
     assert m.events[-1]["type"] == "ai_skipped"
     m.invalidate_assessment()
@@ -149,8 +185,9 @@ def test_settings_are_validated_as_pairs_and_finite_values() -> None:
         "temp_min": 22, "temp_max": 18, "humidity_min": 50, "humidity_max": 45,
     })
     assert cfg == Settings()
+    assert Settings.from_dict({"no_breathing_s": 1e30, "escalate_s": 0, "noise_margin_db": 42}) == Settings()
     cfg.validate()
-    cfg.temp_max = 10
+    cfg.temp_min, cfg.temp_max = 21, 20
     with pytest.raises(ValueError):
         cfg.validate()
     assert tog_recommendation(math.inf) is None

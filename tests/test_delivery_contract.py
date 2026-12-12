@@ -31,6 +31,12 @@ def test_engine_id_is_one_mqtt_topic_segment():
         assert errors == {CONF_ENGINE_ID: "bad_engine_id"}
 
 
+def test_stored_limits_match_the_number_entities():
+    from custom_components.checkbaby.number import NUMBERS
+    from custom_components.checkbaby.settings import LIMITS
+    assert LIMITS == {d.key: (d.native_min_value, d.native_max_value) for d in NUMBERS}
+
+
 def owner(hass, name):
     co = SimpleNamespace(
         config_entry=SimpleNamespace(entry_id=name, options={
@@ -227,7 +233,8 @@ async def test_clock_corrections_and_config_limits(hass, pushes):
     with patch("custom_components.checkbaby.coordinator.dt_util.utcnow") as wall:
         wall.return_value.timestamp.return_value = before - 100
         assert before <= c._now() < before + 2
-    for name, value in (("temp_max", float("inf")), ("humidity_min", 90.0), ("active_place", "missing")):
+    for name, value in (("temp_max", float("inf")), ("humidity_min", 90.0), ("active_place", "missing"),
+                        ("no_breathing_s", 120), ("escalate_s", False), ("temp_min", "warm")):
         with pytest.raises(HomeAssistantError):
             await c.async_set_setting(name, value)
     assert c.settings.humidity_min == 35

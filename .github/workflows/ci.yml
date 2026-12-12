@@ -17,6 +17,16 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      - name: Install this Home Assistant version's ESPHome adapter requirements
+        run: |
+          python - <<'PY'
+          import json, pathlib, subprocess, sys
+          import homeassistant
+          manifest = pathlib.Path(homeassistant.__file__).parent / "components/esphome/manifest.json"
+          requirements = json.loads(manifest.read_text())["requirements"]
+          subprocess.check_call([sys.executable, "-m", "pip", "install", *requirements])
+          import aioesphomeapi
+          PY
       - run: pytest
       # Both checkers parse Home Assistant's own sources, so they must assume
       # the Python version this job runs.

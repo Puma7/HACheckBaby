@@ -87,7 +87,7 @@ from .radar import (
 )
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
-from .settings import Settings
+from .settings import LIMITS, Settings
 from .signals import VITAL_STALE_S, Flag, engine_observation
 from .texts import assessment_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
@@ -1242,7 +1242,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """Change one setting and apply it at once."""
         if isinstance(value, float) and not math.isfinite(value):
             raise HomeAssistantError("A finite value is required")
-        if name in ("temp_min", "temp_max", "humidity_min", "humidity_max"):
+        if name in LIMITS:
             try:
                 replace(self.settings, **{name: value}).validate()
             except ValueError as err:

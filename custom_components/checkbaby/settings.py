@@ -11,6 +11,15 @@ from .types import ON_DUTY_ALL, Mode, Sensitivity, VitalFusion
 
 SENSITIVITY_FACTOR = {Sensitivity.LOW: 2.0, Sensitivity.MEDIUM: 1.0, Sensitivity.HIGH: 0.5}
 
+# Keep restore and direct calls inside the same limits as the HA number entities.
+LIMITS: dict[str, tuple[float, float]] = {
+    "cry_warning_s": (5, 120), "cry_critical_s": (60, 900),
+    "noise_margin_db": (3, 40), "no_breathing_s": (20, 60),
+    "ai_interval_min": (2, 60), "temp_min": (10, 22), "temp_max": (18, 30),
+    "humidity_min": (20, 50), "humidity_max": (45, 80),
+    "escalate_s": (60, 600), "morning_report_hour": (0, 12), "function_test_days": (0, 90),
+}
+
 
 @dataclass
 class Settings:
@@ -60,6 +69,10 @@ class Settings:
 
     def validate(self) -> None:
         """Reject contradictory thresholds before they silently disable a rule."""
+        for key, (low, high) in LIMITS.items():
+            value = getattr(self, key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+                raise ValueError(f"{key} must be between {low} and {high}")
         if self.temp_min > self.temp_max or self.humidity_min > self.humidity_max:
             raise ValueError("The lower limit must not exceed the upper limit")
 
@@ -89,7 +102,8 @@ class Settings:
                     if isinstance(value, bool):
                         continue
                     coerced = float(value)
-                    if not math.isfinite(coerced) or coerced < 0 or (item.name == "no_breathing_s" and coerced < 20):
+                    low, high = LIMITS.get(item.name, (0.0, math.inf))
+                    if not math.isfinite(coerced) or not low <= coerced <= high:
                         continue
                 elif item.name == "active_place":
                     coerced = None if value is None else str(value)
