@@ -1032,6 +1032,59 @@ void test_position_interruption_between_evaluations() {
   CHECK(raw.evaluate(1.2).status == VitalStatus::UNUSABLE);
 }
 
+void test_position_expiry_between_evaluations() {
+  const auto present = distance_frame(1,70);
+  const auto tone = [](double t) {
+    return phase_frame(static_cast<float>(0.6 * std::sin(kTwoPi * 0.7 * t)), 0, 0);
+  };
+  // Continuous phase packets keep the UART alive, but cannot renew occupancy.
+  // Include a break shorter than one sample, and an uninterrupted control
+  // where another independent position stream remains valid.
+  for (int mode : {0, 1, 2}) {
+    Mr60bha2Processor proc;
+    for (int i = 0; i <= 242; ++i) {
+      const double t = i/10.0;
+      if (i <= 142) feed_frame(proc, present, t);
+      if (i == 200 && mode == 2) feed_frame(proc, targets_frame({{0,0.70f,0,1}}), t);
+      feed_frame(proc, tone(t), t);
+      if (i == 140 || i == 240) CHECK(proc.evaluate(t).status == VitalStatus::PERIODIC);
+    }
+    if (mode == 0) {
+      for (int i = 243; i < 247; ++i) feed_frame(proc, tone(i/10.0), i/10.0);
+      CHECK(!proc.phase_current(24,24.6));
+    }
+    feed_frame(proc, present, mode == 0 ? 24.7 : 24.21);
+    if (mode == 2) {
+      CHECK(proc.phase_sample_count() > 100 && proc.phase_current(24,24.21));
+      continue;
+    }
+    CHECK(proc.phase_sample_count() == 0);
+    for (int i = mode == 0 ? 247 : 243; i <= 380; ++i) {
+      const double t = i/10.0;
+      feed_frame(proc, present, t);
+      feed_frame(proc, phase_frame(0,0,0), t);
+      if (i % 20 == 0) {
+        const auto out = proc.evaluate(t);
+        CHECK(out.in_bed && out.status == VitalStatus::UNUSABLE && std::isnan(out.breath_rate));
+      }
+    }
+  }
+
+  // As an older outside track expires, the previously conflicting range
+  // becomes the only remaining source without a new position packet.
+  for (bool raw : {false,true}) {
+    Mr60bha2Processor proc;
+    feed_frame(proc, targets_frame({{1.1f,0.8f,0,1}}), 0);
+    feed_frame(proc, present, 1);
+    for (int i = 10; i <= 100; ++i) {
+      const double t = i/10.0;
+      feed_frame(proc, raw ? breath_frame(38) : tone(t), t);
+    }
+    const auto out = proc.evaluate(10.1);
+    CHECK(out.in_bed && out.status == VitalStatus::UNUSABLE && std::isnan(out.breath_rate));
+  }
+}
+
 void test_decimated_peaks_require_projected_input_energy() {
   // Each out-of-band tone is below the original Nyquist frequency. The
   // 128-sample grid folds it into the motion or heart search band.
@@ -1123,6 +1176,7 @@ int main() {
   test_recent_amplitude_fit();
   test_diagnostic_snapshot_validity();
   test_position_interruption_between_evaluations();
+  test_position_expiry_between_evaluations();
   test_decimated_peaks_require_projected_input_energy();
   test_harmonic_ambiguity_and_phase_view();
   test_evidence_epochs();

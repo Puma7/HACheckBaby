@@ -818,6 +818,14 @@ impl Mr60bha2Processor {
         }
     }
 
+    fn position_interrupted(&self, now_s: f64) -> bool {
+        if !(self.has_2d || self.has_distance || self.has_alt_pos || self.invalid_position != 0) {
+            return false;
+        }
+        let pos = self.position(now_s, &mut Output::default());
+        !pos.valid || !pos.occupied || pos.conflict || pos.ambiguous || self.invalid_position != 0
+    }
+
     fn invalidate_tracking(&mut self) {
         self.has_any_frame = false;
         self.has_2d = false;
@@ -971,6 +979,11 @@ impl Mr60bha2Processor {
             FRAME_TARGET_INFO | FRAME_DISTANCE | FRAME_ALT_POSITION
         );
         if position_frame {
+            // Check expiry before the replacement can hide a gap. Other
+            // packet types can keep the UART alive through a position timeout.
+            if self.position_interrupted(now_s) {
+                self.clear_breathing_evidence();
+            }
             let bit = match frame_type {
                 FRAME_TARGET_INFO => 1,
                 FRAME_DISTANCE => 2,
@@ -1235,18 +1248,12 @@ impl Mr60bha2Processor {
             }
             _ => {}
         }
-        // A brief loss and reacquisition can both occur before the next
-        // evaluation. Drop evidence as soon as position ceases to support it.
-        if position_frame {
-            let pos = self.position(now_s, &mut Output::default());
-            if !pos.valid
-                || !pos.occupied
-                || pos.conflict
-                || pos.ambiguous
-                || self.invalid_position != 0
-            {
-                self.clear_breathing_evidence();
-            }
+        // A brief loss and reacquisition can both occur between evaluations.
+        // Discard vitals collected during conflicts even if the conflicting
+        // position will expire before the next scheduled evaluation.
+        let vital_frame = matches!(frame_type, FRAME_PHASE | FRAME_BREATH_RATE | FRAME_HEART_RATE);
+        if (position_frame || vital_frame) && self.position_interrupted(now_s) {
+            self.clear_breathing_evidence();
         }
     }
 
