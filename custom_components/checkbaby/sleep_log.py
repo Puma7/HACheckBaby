@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+import math
+from typing import Any, TypeVar
 
 from .types import ChildState
 
@@ -38,6 +39,25 @@ def _overlap(start: float, end: float, since: float, until: float) -> float:
     return max(0.0, min(end, until) - max(start, since))
 
 
+_Span = TypeVar("_Span", SleepSession, Interval)
+
+
+def _past(intervals: list[_Span], observed: float | None, resumed_at: float) -> list[_Span]:
+    """Keep prior dates intact and count overlapping legacy intervals only once."""
+    past: list[_Span] = []
+    cursor = -math.inf
+    for span in sorted(intervals, key=lambda item: item.start):
+        end = span.end if span.end is not None else observed
+        if end is None or not math.isfinite(span.start) or not math.isfinite(end):
+            continue
+        span.start = max(span.start, cursor)
+        span.end = min(end, resumed_at)
+        if span.start < span.end:
+            past.append(span)
+            cursor = span.end
+    return past
+
+
 class SleepLog:
     """Records when the child slept, woke and cried."""
 
@@ -50,13 +70,12 @@ class SleepLog:
         self.coughs: list[float] = []
         self._interrupted = False
 
-    def interrupt(self, last: Any) -> None:
-        """Close stored open intervals without inventing time while offline."""
+    def interrupt(self, last: Any, *, resumed_at: float = math.inf) -> None:
+        """Close at the last observation and reserve the resumed timeline for fresh data."""
         self._interrupted = True
-        intervals: list[SleepSession | Interval] = [*self.sessions, *self.crying]
-        for interval in intervals:
-            if interval.end is None:
-                interval.end = max(interval.start, last) if isinstance(last, (float, int)) else interval.start
+        observed = last if isinstance(last, (float, int)) and math.isfinite(last) else None
+        self.sessions = _past(self.sessions, observed, resumed_at)
+        self.crying = _past(self.crying, observed, resumed_at)
 
     @property
     def current(self) -> SleepSession | None:

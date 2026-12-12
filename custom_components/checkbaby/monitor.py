@@ -439,10 +439,21 @@ class Monitor:
             not changed_frame or assessment.confidence < MIN_CONFIDENCE
             or not assessment.view_ok or assessment.presence == "not_visible"
         )
+
+        def inconclusive(kind: AlertKind) -> bool:
+            # A hint and an absent finding need the same evidence to lower a live alert.
+            return (
+                unsure
+                or kind in (AlertKind.PRONE_POSITION, AlertKind.STANDING) and assessment.position == "unknown"
+                or kind is AlertKind.AIRWAY_RISK and assessment.face_visible is None
+            )
+
         for item in desired:
             existing = self.alerts.active.get(item.kind)
-            if existing is not None and unsure and item.level < existing.level >= AlertLevel.WARNING:
-                # An unsure look does not lower a warning either.
+            if (
+                existing is not None and existing.level >= AlertLevel.WARNING
+                and item.level < existing.level and inconclusive(item.kind)
+            ):
                 continue
             self.alerts.raise_alert(item.kind, item.level, item.detail, now)
             if existing is None:
@@ -451,12 +462,7 @@ class Monitor:
             existing = self.alerts.active.get(kind)
             if existing is None:
                 continue
-            # An unsure look is not enough to take back a warning.
-            inconclusive = (
-                kind in (AlertKind.PRONE_POSITION, AlertKind.STANDING) and assessment.position == "unknown"
-                or kind is AlertKind.AIRWAY_RISK and assessment.face_visible is None
-            )
-            if existing.level >= AlertLevel.WARNING and (unsure or inconclusive):
+            if existing.level >= AlertLevel.WARNING and inconclusive(kind):
                 continue
             self.alerts.clear(kind, now)
             self._log("alert_cleared", now, kind=kind.value)
@@ -669,10 +675,13 @@ class Monitor:
         self.alerts.active.pop(AlertKind.TEST, None)
         self._restored_rules = {kind for kind in self.alerts.active if kind in RULE_KINDS}
         self._restored_at = None
+        observed = raw.get("last_observation", raw.get("last_alive"))
         self.sleep_log.restore(raw.get("sleep_log"))
-        self.sleep_log.interrupt(raw.get("last_observation", raw.get("last_alive")))
-        self.vital_log.restore(raw.get("vital_log"))
+        self.sleep_log.interrupt(observed, resumed_at=self._last_observation)
+        self.vital_log.restore(raw.get("vital_log"), resumed_at=self._last_observation)
         self.night_history.restore(raw.get("night_history"))
+        if isinstance(observed, (int, float)) and observed > self._last_observation:
+            self.night_history.discard_open_samples()
         self.function_test.restore(raw.get("function_test"))
         baseline = raw.get("baseline_db")
         if isinstance(baseline, (int, float)) and math.isfinite(baseline):
