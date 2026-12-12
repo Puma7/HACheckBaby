@@ -54,7 +54,7 @@ liegt auch in `lab/reports/latest.json`. Jeder Lauf beginnt in einem leeren, tem
 | Frigate-Ausfall | Frigate offline, Kamera ohne Ton, jeweils Meldung und Erholung |
 | Broker-Neustart | MQTT-Störung wird gemeldet, nach dem Neustart läuft alles von selbst weiter |
 | KI-Bewertung | Echter `ai_task`-Aufruf mit Kamerabild, Warnung, zweiter Blick, kritisch, Entwarnung, Fehler, Privatmodus |
-| Atembewegung | Herausheben löst nichts aus, Stillstand nach gesehener Atmung wird kritisch, Radar ohne Wert ist eine Störung |
+| Atembewegung | Auch bei gleichbleibenden Werten kommt jede Sekunde eine neue Messung. Das Bett bleibt als belegt gemeldet. Nullwerte nach einer größeren Bewegung lösen keinen Alarm aus. Erst nach erneut erkannter Atembewegung können anhaltende Nullwerte einen kritischen Alarm auslösen. Ein fehlender Messwert wird als Sensorstörung gemeldet. |
 | Vital-Engine | Ein eigener Prozess sendet markierte Testwerte auf einem getrennten Topic. Am privaten Broker prüfen wir das Live-Format, doppelte Messungen und die Trennung von Test- und Live-Daten bei Ausfällen. |
 | Rauch und Internet | Rauch trotz ausgeschalteter Überwachung, lokaler Alarm sofort ohne Internet |
 | Berichte | Schnell-Check, KI-Check und Testalarm zeigen ihr Ergebnis in den Benachrichtigungen von Home Assistant; Zustellbericht; nicht erreichbarer lokaler Alarm; Nachtbericht, Herzschlag, Diagnose ohne Namen des Kindes |

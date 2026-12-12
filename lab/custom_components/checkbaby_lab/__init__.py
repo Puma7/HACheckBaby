@@ -38,6 +38,7 @@ class Lab:
     pushes: list[dict[str, Any]] = field(default_factory=list)
     ai_answer: Any = field(default_factory=lambda: dict(GOOD_ANSWER))
     ai_calls: list[dict[str, Any]] = field(default_factory=list)
+    alternate_picture: bool = False
     siren_calls: list[tuple[float, bool]] = field(default_factory=list)
     heartbeats: int = 0
     media: list[dict[str, Any]] = field(default_factory=list)

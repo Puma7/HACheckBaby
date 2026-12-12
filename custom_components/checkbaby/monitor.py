@@ -412,7 +412,9 @@ class Monitor:
         self._ai_request = None
         self._recheck_at = None
 
-    def apply_assessment(self, assessment: Assessment, now: float, profile: AgeProfile, reason: str) -> None:
+    def apply_assessment(
+        self, assessment: Assessment, now: float, profile: AgeProfile, reason: str, *, changed_frame: bool = True
+    ) -> None:
         """Take in a validated AI answer. It can only touch the AI alert kinds."""
         previous = self.assessment
         self.assessment = assessment
@@ -429,9 +431,14 @@ class Monitor:
         active = self.settings.armed and not self.settings.privacy
         if not active or self.state is ChildState.ATTENDED:
             return
-        desired = evaluate_assessment(assessment, previous, profile)
+        # A repeated blocked view may still warn of a camera problem.
+        comparison = previous if changed_frame or not assessment.view_ok else None
+        desired = evaluate_assessment(assessment, comparison, profile)
         wanted = {item.kind for item in desired}
-        unsure = assessment.confidence < MIN_CONFIDENCE or not assessment.view_ok or assessment.presence == "not_visible"
+        unsure = (
+            not changed_frame or assessment.confidence < MIN_CONFIDENCE
+            or not assessment.view_ok or assessment.presence == "not_visible"
+        )
         for item in desired:
             existing = self.alerts.active.get(item.kind)
             if existing is not None and unsure and item.level < existing.level >= AlertLevel.WARNING:

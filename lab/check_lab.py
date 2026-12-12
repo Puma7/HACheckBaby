@@ -418,9 +418,14 @@ async def ai_assessment(run: Run) -> None:
                     lambda: run.state("sensor", "alert_reason") == "airway_risk" and run.state("sensor", "alert_level") == "warning", 8)
     calls = len(run.world.ai_calls)
     await run.until("the second look happens by itself", lambda: len(run.world.ai_calls) > calls, 30, not_before=10.0)
+    await run.stays("a repeated frozen image cannot confirm a risk",
+                    lambda: run.state("sensor", "alert_level") == "warning", 2)
+    run.world.alternate_picture = True
+    await api.call("checkbaby", "assess_now", {}, response=True)
     await run.until("the confirmed risk is critical", lambda: run.state("sensor", "alert_level") == "critical", 8)
 
     await api.call("checkbaby_lab", "ai", {"mode": "answer"})
+    run.world.alternate_picture = False
     await api.call("checkbaby", "assess_now", {}, response=True)
     await run.until("a confident all-clear ends the AI alert", lambda: run.state("sensor", "alert_level") == "none", 8)
 

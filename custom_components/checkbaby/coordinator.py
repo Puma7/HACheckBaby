@@ -6,11 +6,13 @@ import asyncio
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from dataclasses import replace
+import hashlib
 import time
 import logging
 import math
 from typing import Any
 
+from homeassistant.components import camera
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     EVENT_HOMEASSISTANT_STOP,
@@ -177,6 +179,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._last_saved = 0.0
         self._saved_key: tuple[Any, ...] | None = None
         self._assessing = False
+        self._last_frame: bytes | None = None
         self.ai_error = ""
         self._last_heartbeat = 0.0
         self._last_refresh = 0.0
@@ -1155,7 +1158,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 and self.active_place is place and self._ai_ready()
             )
 
-        if not current() or place is None or self._assessing:
+        if not current() or place is None or not place.camera_entity or self._assessing:
             return None
         now = self._now()
         if not manual:
@@ -1182,6 +1185,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         instructions = INSTRUCTIONS.format(language=lang) + f" Context: {', '.join(context)}.{extra}"
         error = "no AI task configured"
         try:
+            # The AI service resolves its own attachment and exposes no frame ID.
+            # A separate local sample can veto confirmation on a frozen camera.
+            # Different bytes alone cannot prove freshness of the delivered JPEG.
+            fingerprint = None
+            try:
+                async with asyncio.timeout(3):
+                    image = await camera.async_get_image(self.hass, place.camera_entity, timeout=3)
+                    fingerprint = hashlib.sha256(image.content).digest() if image.content else None
+            except Exception:  # noqa: BLE001 - the provider may still return a first warning
+                _LOGGER.debug("No comparison image available for the AI check")
             for entity_id in self._options(CONF_AI_ENTITIES, []):
                 if not current():
                     return None
@@ -1216,7 +1229,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 data = response.get("data") if isinstance(response, dict) else None
                 assessment = parse_assessment(data, self._now())
                 if assessment is not None:
-                    self.monitor.apply_assessment(assessment, self._now(), profile, reason)
+                    changed = fingerprint is not None and self._last_frame is not None and fingerprint != self._last_frame
+                    self._last_frame = fingerprint
+                    self.monitor.apply_assessment(assessment, self._now(), profile, reason, changed_frame=changed)
                     no_breathing = self.monitor.alerts.active.get(AlertKind.NO_BREATHING)
                     if reason == "no_breathing" and no_breathing is not None and not no_breathing.shadow:
                         await self.notifier.async_send_text(
@@ -1230,6 +1245,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if not current():
                 return None
             self.ai_error = error
+            self._last_frame = None
             self.monitor.ai_failed(self._now(), error)
             return None
         finally:
@@ -1251,6 +1267,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             raise HomeAssistantError("Choose an existing place and acknowledge outstanding alerts first")
         if name in ("active_place", "privacy", "armed", "ai_enabled"):
             self._context += 1
+            self._last_frame = None
             self.monitor.invalidate_assessment()
         setattr(self.settings, name, value)
         if name == "active_place":

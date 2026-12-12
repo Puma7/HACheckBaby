@@ -109,6 +109,8 @@ Wenn ein deterministischer Alarm **„Keine Atembewegung“** automatisch eine p
 
 „Sicher“ erfordert eine brauchbare Sicht und eine Konfidenz von mindestens 0,5. CheckBaby verwirft Antworten mit fehlender, nicht numerischer, nicht endlicher oder außerhalb von 0 bis 1 liegender Konfidenz. Für einen kritischen KI-Alarm müssen zwei aufeinanderfolgende Bewertungen desselben Schlafplatzes dieselbe Gefahr melden. Beide müssen diese Qualitätskriterien erfüllen. Die zweite muss zeitlich später und höchstens 180 Sekunden nach der ersten eintreffen.
 
+Vor der KI-Anfrage ruft CheckBaby ein zusätzliches Standbild zum lokalen Vergleich ab. Zwischen den Prüfungen bleibt nur dessen Prüfsumme im Arbeitsspeicher. Fehlt eines der Vergleichsbilder oder sind beide bytegleich, kann weiter eine erste Warnung entstehen. Das Ergebnis darf dann weder einen kritischen Befund bestätigen noch eine bestehende Warnung herabstufen. Der KI-Dienst lädt seinen Anhang separat. Auch eine eingeblendete Uhr oder die Bildkompression können die Prüfsumme bei eingefrorener Szene verändern. Die Prüfung kann Duplikate zurückweisen. Sie belegt weder das Aufnahmealter noch die Unabhängigkeit der Bilder beim Anbieter.
+
 | Was die KI meldet | Ergebnis |
 |---|---|
 | Kind im Bett, Atemwegs-Risiko „likely“ (oder Gesicht verdeckt bei Urteil `warning`/`critical`), sicher | **Warnung** (mit lokalem Alarm nach 60 s). **Kritisch**, sobald der zweite Blick es bestätigt. |

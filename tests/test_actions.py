@@ -313,9 +313,19 @@ async def test_ai_assessment_end_to_end(
     assert attributes.attributes["reason"] == "Sleeping on the back."
 
 
+@pytest.mark.parametrize("changed", [True, False])
 async def test_ai_warning_is_rechecked_and_only_then_critical(
-    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes,
+    changed: bool, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from homeassistant.components import camera
+
+    frames = iter((b"first", b"second" if changed else b"first"))
+
+    async def picture(*args: Any, **kwargs: Any) -> camera.Image:
+        return camera.Image(content_type="image/jpeg", content=next(frames))
+
+    monkeypatch.setattr(camera, "async_get_image", picture)
     entry = make_entry(options=AI_OPTIONS)
     ai = FakeAI(hass)
     ai.answers["ai_task.cloud"] = {**GOOD_ANSWER, "airway_risk": "likely", "assessment": "critical"}
@@ -330,6 +340,9 @@ async def test_ai_warning_is_rechecked_and_only_then_critical(
 
     await _sound(hass, freezer, 18)  # the second look happens by itself
     assert len(ai.calls) == 2
+    if not changed:
+        assert state_of(hass, entry, "sensor", "alert_level") == "warning"
+        return
     assert state_of(hass, entry, "sensor", "alert_level") == "critical"
     assert _real(pushes[PARENT_B])[-1]["title"].startswith("ALARM")
 

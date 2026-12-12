@@ -193,7 +193,7 @@ async def test_one_stalled_phone_does_not_block_the_other(hass, pushes):
         await task
 
 
-@pytest.mark.parametrize("outcome", ["answer", "fail", "last_fail"])
+@pytest.mark.parametrize("outcome", ["answer", "fail", "last_fail", "during_preview"])
 async def test_privacy_invalidates_inflight_assessment(hass, outcome, pushes):
     providers = ["ai_task.a"] if outcome == "last_fail" else ["ai_task.a", "ai_task.b"]
     entry = make_entry(place=PLACE, options={
@@ -212,8 +212,18 @@ async def test_privacy_invalidates_inflight_assessment(hass, outcome, pushes):
         return {"data": GOOD_ANSWER}
 
     hass.services.async_register("ai_task", "generate_data", ask, supports_response=SupportsResponse.ONLY)
-    assert await c.async_assess("manual", manual=True) is None
-    assert calls == ["ai_task.a"]
+    if outcome == "during_preview":
+        async def change_privacy(*args, **kwargs):
+            await c.async_set_setting("privacy", True)
+            await c.async_set_setting("privacy", False)
+            return SimpleNamespace(content=b"preview")
+
+        with patch("custom_components.checkbaby.coordinator.camera.async_get_image", change_privacy):
+            assert await c.async_assess("manual", manual=True) is None
+        assert not calls
+    else:
+        assert await c.async_assess("manual", manual=True) is None
+        assert calls == ["ai_task.a"]
     assert c.quick_check()["assessment"] is None
     assert c.monitor.assessment is None
     await c.async_set_setting("privacy", True)

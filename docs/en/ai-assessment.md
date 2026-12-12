@@ -109,6 +109,8 @@ When a deterministic **"No breathing movement"** alert triggers an automatic pri
 
 “Confident” requires a usable view and confidence of at least 0.5. Missing, nonnumeric, nonfinite or out-of-range confidence values invalidate the answer. The valid range is 0 through 1 inclusive. A critical AI alert requires two consecutive assessments of the same sleep place that both meet these quality criteria and identify the same risk. The second must arrive strictly later and within 180 seconds of the first.
 
+Before calling a provider, CheckBaby requests one additional still from the camera for local comparison. It keeps only a digest in memory between checks. If either comparison image is unavailable or both are byte-identical, a first warning can still be raised, but the result cannot confirm a critical risk or lower an existing warning. The AI service retrieves its own attachment separately. A changing timestamp overlay or compression noise can change the bytes of a frozen scene. This check can reject duplicates but cannot certify the age or independence of the provider's images.
+
 | What the AI reports | Result |
 |---|---|
 | Child in bed, airway risk "likely" (or face hidden with `warning`/`critical` verdict), confident | **Warning** (drives local alarm after 60 s). **Critical** once confirmed by the second look. |
