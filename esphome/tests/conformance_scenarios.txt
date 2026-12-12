@@ -217,17 +217,25 @@ EVAL 12.0
 
 # No evaluation sees the empty target list. Neither periodic nor quiet
 # evidence may survive loss and reacquisition between evaluations.
+# Evaluate 1 ms after the final generated timestamp so fused and unfused
+# start + i*dt arithmetic cannot accidentally put evaluation in the past.
 SCENARIO phase_position_interrupted
 PHASE_SINE 0.0 143 0.1 0.60 0.70 0.0 0.0 0.0 0.70
 EVAL 14.201
 TARGETS 14.21 0
 PHASE_SINE 14.3 18 0.1 0.60 0.70 0.0 0.0 0.0 0.70
-EVAL 16.0
+EVAL 16.001
 PHASE_SINE 16.1 100 0.1 0.60 0.70 0.0 0.0 0.0 0.70
-EVAL 26.0
+EVAL 26.001
 TARGETS 26.01 0
 PHASE_SINE 26.1 45 0.1 0.0 0.0 0.0 0.0 0.0 0.70
-EVAL 30.5
+EVAL 30.501
+
+# A genuinely earlier evaluation must still be rejected.
+SCENARIO backwards_evaluation
+DIST 2.0 1 70.0
+BREATH 2.0 37.0
+EVAL 1.99
 
 SCENARIO raw_position_interrupted
 DIST 0.0 1 70.0
@@ -238,6 +246,28 @@ DIST 0.2 1 70.0
 EVAL 0.2
 BREATH 0.3 36.0
 EVAL 0.3
+
+# Raw packets keep the UART alive, but the prior position has expired
+# when its replacement arrives. No evaluation sees the expired position.
+SCENARIO position_expired
+DIST 0.0 1 70.0
+BREATH 0.0 37.0
+EVAL 0.0
+BREATH 9.0 38.0
+DIST 10.1 1 70.0
+EVAL 10.1
+BREATH 10.2 36.0
+EVAL 10.2
+
+# Range remains valid after an outside target expires. Expiry alone cannot
+# make a rate acquired during the conflict attributable to the occupant.
+SCENARIO conflict_expires
+TARGETS 0.0 1 0.70 0.50 0 1
+DIST 9.0 1 70.0
+BREATH 9.5 38.0
+EVAL 10.1
+BREATH 10.2 36.0
+EVAL 10.2
 
 SCENARIO conflict
 TARGETS 1.0 1 0.70 0.50 0 1

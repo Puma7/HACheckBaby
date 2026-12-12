@@ -182,6 +182,30 @@ mod tests {
     }
 
     #[test]
+    fn position_expiry_between_evaluations_breaks_phase_history() {
+        let mut p = Mr60bha2Processor::default();
+        for i in 0..=320 {
+            let t = f64::from(i) / 10.0;
+            if !(143..247).contains(&i) {
+                feed_frame(&mut p, &distance_frame(1, 70.0), t);
+            }
+            let phase = if i < 247 {
+                0.6 * libm::sinf(TWO_PI * 0.70 * t as f32)
+            } else {
+                0.0
+            };
+            feed_frame(&mut p, &phase_frame(phase, 0.0, 0.0), t);
+            if i == 142 {
+                assert_eq!(p.evaluate(t).status, VitalStatus::Periodic);
+            } else if i >= 260 && i % 20 == 0 {
+                let out = p.evaluate(t);
+                assert_eq!(out.status, VitalStatus::Unusable);
+                assert!(out.breath_rate.is_nan() && out.heart_rate.is_nan());
+            }
+        }
+    }
+
+    #[test]
     fn pending_empty_bed_and_post_motion_never_emit_false_no_motion() {
         let cfg = Config {
             leave_delay_s: 60.0,

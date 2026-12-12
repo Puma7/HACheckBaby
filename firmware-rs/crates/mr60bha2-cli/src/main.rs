@@ -723,6 +723,31 @@ mod tests {
                 "breath=36.0 heart=nan",
             ),
             (
+                "position_expired t=10.10",
+                "unusable",
+                "breath=nan heart=nan",
+            ),
+            (
+                "position_expired t=10.20",
+                "periodic",
+                "breath=36.0 heart=nan",
+            ),
+            (
+                "backwards_evaluation t=1.99",
+                "unusable",
+                "breath=nan heart=nan",
+            ),
+            (
+                "conflict_expires t=10.10",
+                "unusable",
+                "breath=nan heart=nan",
+            ),
+            (
+                "conflict_expires t=10.20",
+                "periodic",
+                "breath=36.0 heart=nan",
+            ),
+            (
                 "in_band_pair t=12.00",
                 "periodic",
                 "breath=42.0 heart=144.0",

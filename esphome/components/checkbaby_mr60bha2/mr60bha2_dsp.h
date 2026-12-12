@@ -682,7 +682,14 @@ class Mr60bha2Processor {
     sync_config_();
     if (has_any_frame_ && (now_s < last_frame_s_ || now_s - last_frame_s_ > cfg_.uart_timeout_s))
       invalidate_tracking_();
-    if (frame_type == FRAME_TARGET_INFO || frame_type == FRAME_DISTANCE || frame_type == FRAME_ALT_POSITION) {
+    const bool position_frame = frame_type == FRAME_TARGET_INFO || frame_type == FRAME_DISTANCE ||
+                                frame_type == FRAME_ALT_POSITION;
+    if (position_frame) {
+      // Check the previous stream before refreshing its timestamp. UART phase
+      // traffic can keep arriving while the last known position expires, even
+      // if no scheduled evaluation fell inside the interruption.
+      if ((has_2d_ || has_distance_ || has_alt_pos_ || invalid_position_) && !occupied_now_(now_s))
+        clear_breathing_evidence_();
       // Only a valid packet from the same stream clears its fault.
       const uint8_t bit = frame_type == FRAME_TARGET_INFO ? 1 : frame_type == FRAME_DISTANCE ? 2 : 4;
       if (!position_valid_(frame_type, data, len)) {
@@ -899,7 +906,12 @@ class Mr60bha2Processor {
     // An occupancy interruption can begin and end between evaluations, even
     // in one UART drain. Drop both phase and raw evidence at the interruption
     // regardless of the previous decision or whether a comparison is running.
-    if ((frame_type == FRAME_TARGET_INFO || frame_type == FRAME_DISTANCE || frame_type == FRAME_ALT_POSITION) &&
+    // A conflicting stream can also expire without any new position frame.
+    // Never accumulate evidence during known absence or ambiguity for later
+    // reuse. Keep the UART transport counters independent of this decision.
+    const bool vital_frame = frame_type == FRAME_PHASE || frame_type == FRAME_BREATH_RATE ||
+                             frame_type == FRAME_HEART_RATE;
+    if ((position_frame || vital_frame) && (has_2d_ || has_distance_ || has_alt_pos_ || invalid_position_) &&
         !occupied_now_(now_s)) clear_breathing_evidence_();
   }
 
