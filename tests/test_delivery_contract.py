@@ -8,13 +8,15 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from homeassistant.core import SupportsResponse
+from homeassistant.core import CoreState, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
+from custom_components.checkbaby.alerts import AlertManager
 from custom_components.checkbaby.config_flow import validate_place
 from custom_components.checkbaby.const import (
     CONF_AI_CONSENT, CONF_AI_ENTITIES, CONF_CAMERA_ENTITY, CONF_CRY_ENTITY, CONF_ENGINE_ID,
-    CONF_HEARTBEAT_BUTTONS, CONF_LOCAL_ALARM, CONF_NOTIFY_SERVICES, CONF_PLACE_NAME,
+    CONF_HEARTBEAT_BUTTONS, CONF_LOCAL_ALARM, CONF_NOTIFY_SERVICES, CONF_PLACE_NAME, DOMAIN,
 )
 from custom_components.checkbaby.coordinator import CheckBabyCoordinator
 from custom_components.checkbaby.notifier import Notifier
@@ -209,6 +211,61 @@ async def test_delayed_phone_actions_are_not_global(hass, freezer, pushes):
         assert not c.monitor.alerts.active[K.SMOKE].acked
         c.monitor.alerts.acknowledge(c._now())
         c._handle_action(SimpleNamespace(data={"action": first}))
+
+
+async def test_seen_on_a_critical_push_still_works_at_warning_level(hass, pushes, local_alarm):
+    hass.states.async_set(PLACE[CONF_CRY_ENTITY], "off")
+    entry = make_entry(place=PLACE)
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    c = entry.runtime_data.coordinator
+    c.monitor.alerts.raise_alert(K.AIRWAY_RISK, L.CRITICAL, {}, c._now())
+    c.async_refresh_now()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    seen = pushes[PARENT_A][-1].data["data"]["actions"][0]["action"]
+    c.monitor.alerts.raise_alert(K.AIRWAY_RISK, L.WARNING, {}, c._now())
+    c._handle_action(SimpleNamespace(data={"action": seen}))
+    assert c.monitor.alerts.active[K.AIRWAY_RISK].acked
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+@pytest.mark.parametrize("starting", [False, True])
+async def test_restored_warning_gets_working_buttons_once_ha_is_ready(
+    hass, freezer, pushes, local_alarm, hass_storage, starting
+):
+    hass.states.async_set(PLACE[CONF_CRY_ENTITY], "off")
+    entry = make_entry(place=PLACE)
+    key = f"{DOMAIN}.{entry.entry_id}"
+    now = dt_util.utcnow().timestamp()
+    alerts = AlertManager()
+    alerts.raise_alert(K.AIRWAY_RISK, L.WARNING, {}, now - 181)
+    alerts.tick(now)
+    old_id = alerts.active[K.AIRWAY_RISK].action_id
+    hass_storage[key] = {
+        "version": 1, "minor_version": 1, "key": key,
+        "data": {"settings": {"armed": True}, "alerts": alerts.to_dict()},
+    }
+    if starting:
+        hass.set_state(CoreState.starting)
+    await setup(hass, entry)
+    c: CheckBabyCoordinator = entry.runtime_data.coordinator
+    await hass.async_block_till_done(wait_background_tasks=True)
+    if starting:
+        assert not pushes[PARENT_A] and not pushes[PARENT_B]
+        hass.set_state(CoreState.running)
+    await advance(hass, freezer, 4)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    incident = c.monitor.alerts.active[K.AIRWAY_RISK]
+    assert incident.action_id != old_id and c.notifier.local_on
+    assert len(pushes[PARENT_A]) == len(pushes[PARENT_B]) == 1
+    seen = pushes[PARENT_A][0].data["data"]["actions"][0]["action"]
+    assert seen.endswith(incident.action_id)
+    stale = seen.replace(incident.action_id, old_id)
+    c._handle_action(SimpleNamespace(data={"action": stale}))
+    assert not incident.acked
+    c._handle_action(SimpleNamespace(data={"action": seen}))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert incident.acked and not c.notifier.local_on
 
 
 async def test_one_stalled_phone_does_not_block_the_other(hass, pushes):

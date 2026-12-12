@@ -52,6 +52,8 @@ class Alert:
     unanswered_since: float | None = None
     # Never restore a phone action from another runtime or alert generation.
     action_id: str = field(default_factory=lambda: uuid4().hex)
+    sent_to_all: bool = False
+    pending_reissue: bool = False
     held_until: float = 0.0
     deferred_until: float = 0.0
 
@@ -80,6 +82,8 @@ class AlertManager:
         self.everyone = False
         # Internet down: the local channel fires at once instead of after a delay.
         self.local_immediately = False
+        # HA may still be loading the phone services on the first few ticks.
+        self.reissue_ready = True
         self._cleared_at: dict[AlertKind, float] = {}
         self._out: list[Notification] = []
 
@@ -174,8 +178,11 @@ class AlertManager:
             if level >= AlertLevel.WARNING:
                 self._push(alert, Stage.UPGRADE, now)
         elif level < alert.level:
-            alert.action_id = uuid4().hex
+            # A critical push stays on the phones at warning level. Its Seen
+            # button belongs to this incident until we clear or replace it.
             if level < AlertLevel.WARNING:
+                alert.action_id = uuid4().hex
+                alert.pending_reissue = False
                 alert.local_fired = False
                 alert.escalated = False
                 alert.unanswered_since = None
@@ -229,6 +236,7 @@ class AlertManager:
             if alert.shadow or alert.acked or alert.level is not AlertLevel.WARNING:
                 continue
             alert.held_until = until
+            alert.pending_reissue = False
             alert.unanswered_since = None
             alert.local_fired = False
             if alert.notified:
@@ -258,6 +266,11 @@ class AlertManager:
             elif not alert.escalated and age >= self.times.warning_escalate_s:
                 alert.escalated = True
                 self._push(alert, Stage.ESCALATE, now)
+            # Reconcile the cause first. An ordinary push already due above
+            # supplies the new buttons. Otherwise replace them once, without
+            # moving the repeat, escalation or local alarm deadlines.
+            if alert.pending_reissue and self.reissue_ready:
+                self._queue_push(alert, Stage.REPEAT)
             wants_local = alert.level is AlertLevel.CRITICAL or alert.kind in LOCAL_WARNING_KINDS
             waited = now - (alert.unanswered_since if alert.unanswered_since is not None else now)
             local_due = self.local_immediately or waited >= self.times.local_after_s
@@ -271,12 +284,22 @@ class AlertManager:
             return
         if stage in (Stage.FIRST, Stage.UPGRADE):
             alert.action_id = uuid4().hex
-        to_all = alert.level is AlertLevel.CRITICAL or self.everyone or stage is Stage.ESCALATE
-        audience = Audience.ALL if to_all else Audience.ON_DUTY
         alert.notified = True
         alert.last_push = now
         if alert.unanswered_since is None:
             alert.unanswered_since = now
+        self._queue_push(alert, stage)
+
+    def _queue_push(self, alert: Alert, stage: Stage) -> None:
+        if self.reissue_ready:
+            alert.pending_reissue = False
+        # Include both phones when replacing a previously escalated warning
+        # or a critical push that has since dropped to warning.
+        alert.sent_to_all = (
+            alert.level is AlertLevel.CRITICAL or self.everyone or stage is Stage.ESCALATE
+            or (stage is Stage.REPEAT and (alert.sent_to_all or alert.escalated))
+        )
+        audience = Audience.ALL if alert.sent_to_all else Audience.ON_DUTY
         self._out.append(Notification(alert.kind, alert.level, stage, audience, alert.detail, alert.action_id))
 
     # -- persistence -----------------------------------------------------
@@ -294,6 +317,7 @@ class AlertManager:
                     "level_since": alert.level_since,
                     "acked": alert.acked,
                     "notified": alert.notified,
+                    "sent_to_all": alert.sent_to_all,
                     "last_push": alert.last_push,
                     "escalated": alert.escalated,
                     "local_fired": alert.local_fired,
@@ -324,6 +348,7 @@ class AlertManager:
                     level_since=float(item["level_since"]),
                     acked=bool(item.get("acked", False)),
                     notified=bool(item.get("notified", False)),
+                    sent_to_all=bool(item.get("sent_to_all", False)),
                     last_push=float(item.get("last_push", 0.0)),
                     escalated=bool(item.get("escalated", False)),
                     local_fired=bool(item.get("local_fired", False)),
@@ -334,4 +359,5 @@ class AlertManager:
                 )
             except (KeyError, TypeError, ValueError):
                 continue
+            alert.pending_reissue = alert.notified and not alert.acked and alert.kind is not AlertKind.TEST
             self.active[alert.kind] = alert

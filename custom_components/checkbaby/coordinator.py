@@ -926,6 +926,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.monitor.local_only = not any(
             self.hass.services.has_service("notify", name) for name in self.notifier.all_services()
         )
+        self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
         self.monitor.tick(now, self.profile)
 
         for note in self.monitor.drain_notifications():
