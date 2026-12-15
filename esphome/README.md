@@ -10,7 +10,7 @@ ESPHome on the XIAO ESP32-C6 processes the MR60BHA2 UART stream. Flashing the XI
 
 Checks include phase timing, spectral ambiguity and position conflicts. Uncertain attribution or poor signal quality can produce `unusable`. The `periodic` status denotes periodic movement. The `no_motion` status has no diagnostic meaning. See the [source guide](../docs/en/vital-sources.md) for raw values and outages.
 
-## Controller 0.1.0-alpha.3
+## Controller 0.1.0-alpha.4
 
 **[Prepare the USB bench candidate](BENCH.md)**. Select **Lab Algorithms → R4** to see A, E, R2 and R4 together. **R2** skips the more expensive R4 search. **All** retains A–E.
 

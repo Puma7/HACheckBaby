@@ -2,7 +2,9 @@
 
 [English](radar-lab.md) · [Installation und OTA](ota-and-runtime.de.md) · [Abnahmeprotokoll](radar-validation.de.md) · [Simulation der Firmware](../../research/embedded/README.de.md) · [14 Offline-Verfahren](../../research/README.de.md)
 
-**Controller 0.1.0-alpha.3 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
+**Controller 0.1.0-alpha.4 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
+
+[Fristentest mit Alpha 3 und 4](../../research/campaign/deadlines/README.de.md). Am Prüfstand mit R2 beginnen. R4 erst nach dem Vergleich der Laufzeiten zuschalten. Der neue Host-Messwert für den adaptiven Arbeitsspeicher beträgt 6.968 Byte.
 
 ## Entscheidung für den Prüfstand
 
@@ -14,7 +16,7 @@ R2 prüft die jüngste Auslenkung und kombiniert Nulldurchgänge mit der Phasens
 
 ## Modellabgleich
 
-`python research/campaign/bench_parity.py` vergleicht den C++-Adapter über simuliertes UART mit der Python-Kette auf 32 neuen Startwerten (31000–31031), 10 und 25 Hz und 18 Szenarien einschließlich Sprüngen, Stillstand, Störquellen und Kombinationen. Von 8.064 Terminen in 1.152 Verläufen lieferten 5.659 gepaarte Datensätze und 2.405 blieben in beiden Modi auf `waiting`. R2 lieferte 5.393 Werte, R4 5.348. Keine unterschiedliche Entscheidung über Ausgabe oder Enthaltung. Maximale Abweichung unter 0,000502 Zyklen/min bei 0,002 Toleranz. Der Abgleich verwendet dieselbe zugelassene Zeitspanne und den auf drei Stellen ausgegebenen E-Wert. Zusätzliche Schleifendurchläufe bei stehender Uhr erlauben keine Aussage zur Rechenzeit auf dem C6. Auch die 6.864 Byte fester Arbeitsspeicher sind ein Host-Messwert. Die Zuordnung zu einer Quelle bleibt ungeklärt.
+`python research/campaign/bench_parity.py` vergleicht den C++-Adapter über simuliertes UART mit der Python-Kette auf 32 neuen Startwerten (31000–31031), 10 und 25 Hz und 18 Szenarien einschließlich Sprüngen, Stillstand, Störquellen und Kombinationen. Von 8.064 Terminen in 1.152 Verläufen lieferten 5.659 gepaarte Datensätze und 2.405 blieben in beiden Modi auf `waiting`. R2 lieferte 5.393 Werte, R4 5.348. Keine unterschiedliche Entscheidung über Ausgabe oder Enthaltung. Maximale Abweichung unter 0,000502 Zyklen/min bei 0,002 Toleranz. Der Abgleich verwendet dieselbe zugelassene Zeitspanne und den auf drei Stellen ausgegebenen E-Wert. Zusätzliche Schleifendurchläufe bei stehender Uhr erlauben keine Aussage zur Rechenzeit auf dem C6. Alpha 3 belegte für den adaptiven Arbeitsspeicher auf dem Rechner 6.864 Byte. Die Zuordnung zu einer Quelle bleibt ungeklärt.
 
 ## Ohne erneutes Flashen umschalten
 

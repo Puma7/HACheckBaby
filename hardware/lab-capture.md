@@ -33,7 +33,7 @@ UTF-8 with commas, decimal points and integer milliseconds. Quote the full v1 or
 | [ticks.csv](fixtures/r5-synthetic/ticks.csv) · `at_ms,id,controller_ms,published_ms,state` | Scheduled bench tick, actual heartbeat ID and controller time of the heartbeat. Then the original controller publication time and payload. Keep original time on stale snapshots. Leave publication time blank with `waiting`, `off` or empty state. Omit the row if the heartbeat is missing. |
 | [arrivals.csv](fixtures/r5-synthetic/arrivals.csv) · `received_ms,state` | Bench-clock reception and unmodified text of the same HA entity in arrival order. Never fill gaps. |
 
-On alpha 3, log the **Lab Tick** events `t1,id,controller_ms` separately. For R2 and R4 presets v2 appends R2, R4, controller_ms and published_ms. The scorer cross-checks both times against the CSV and scores active methods. published_ms marks record creation before transmission. Independent timing and synchronization anchors remain necessary.
+From alpha 3 onwards, log the **Lab Tick** events `t1,id,controller_ms` separately. For R2 and R4 presets v2 appends R2, R4, controller_ms and published_ms. The scorer cross-checks both times against the CSV and scores active methods. published_ms marks record creation before transmission. Independent timing and synchronization anchors remain necessary.
 
 An ordinary HA history alone lacks the required controller timestamps. Independently log heartbeats and publication times at the bench. The scorer does not start a capture or write to the device. The v1 text provides neither raw phase nor a reliable identifier of the selected phase channel. For R2, R4 and R5 additionally retain the exact inputs with channel and timestamps. Only A through E are scored from v1 alone.
 

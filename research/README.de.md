@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+[R2 und R4 unter Zeitdruck vergleichen](campaign/deadlines/README.de.md)
+
 [Abschluss der Modellprüfung und Freigabegrenzen für den Prüfstand](../docs/development/radar-lab.de.md)
 
 [R5 untersucht Stopp, Wiederanlauf und die Zuordnung bei zwei Bewegungsquellen](campaign/r5/README.de.md).

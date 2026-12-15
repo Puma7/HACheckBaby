@@ -10,7 +10,7 @@ ESPHome auf dem XIAO ESP32-C6 wertet den UART-Datenstrom des MR60BHA2 aus. Das F
 
 Die Auswertung prüft unter anderem die zeitliche Verteilung der Phasendaten, spektrale Eindeutigkeit und Positionskonflikte. Bei unklarer Zuordnung oder ungeeigneter Signalqualität kann der Status `unusable` sein. `periodic` bezeichnet periodische Bewegung. `no_motion` ist kein medizinischer Befund. Das Verhalten bei Rohwerten und Ausfällen beschreibt der [Leitfaden](../docs/de/vital-sources.md).
 
-## Controller 0.1.0-alpha.3
+## Controller 0.1.0-alpha.4
 
 **[USB-Prüffassung vorbereiten](BENCH.de.md)**. Für den neuen Vergleich wähle **Lab Algorithms → R4**. A, E, R2 und R4 erscheinen gemeinsam. **R2** lässt die aufwendigere R4-Suche aus. **All** behält A–E bei.
 

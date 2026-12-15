@@ -2,7 +2,9 @@
 
 [Deutsch](radar-lab.de.md) · [Installation and OTA](ota-and-runtime.md) · [Bench checks](radar-validation.md) · [Compiled estimator replay](../../research/embedded/README.md) · [14 offline methods](../../research/README.md)
 
-**Controller 0.1.0-alpha.3 for bench use.** Use a mechanical motion simulator with an independent reference, away from children. Disconnect the device from active alarms. Several methods can agree on the wrong source. Neither a reading nor a missing value establishes a child's safety.
+**Controller 0.1.0-alpha.4 for bench use.** Use a mechanical motion simulator with an independent reference, away from children. Disconnect the device from active alarms. Several methods can agree on the wrong source. Neither a reading nor a missing value establishes a child's safety.
+
+[Alpha 3 and 4 deadline study](../../research/campaign/deadlines/README.md). Start with R2 on the fixture and add R4 after checking timing. Adaptive scratch storage now measures 6,968 bytes on the host.
 
 ## Bench decision
 
@@ -14,7 +16,7 @@ R2 checks recent excursions and combines zero crossings with phase slope. It can
 
 ## Model agreement
 
-`python research/campaign/bench_parity.py` compares the simulated UART C++ adapter with the Python chain across 32 new seeds (31000–31031), 10 and 25 Hz and 18 scenes including steps, stops, interference and mixtures. Out of 8,064 checkpoints in 1,152 streams, 5,659 produced paired records and 2,405 remained `waiting` in both modes. R2 reported 5,393 times, R4 5,348. All report/abstain decisions matched. Maximum difference below 0.000502 cycles/min at tolerance 0.002. The comparison uses the same accepted support and E rounded to three decimals. Extra passes with a frozen clock cannot establish C6 timing. Fixed scratch storage of 6,864 bytes is a host measurement. Source attribution remains unresolved.
+`python research/campaign/bench_parity.py` compares the simulated UART C++ adapter with the Python chain across 32 new seeds (31000–31031), 10 and 25 Hz and 18 scenes including steps, stops, interference and mixtures. Out of 8,064 checkpoints in 1,152 streams, 5,659 produced paired records and 2,405 remained `waiting` in both modes. R2 reported 5,393 times, R4 5,348. All report/abstain decisions matched. Maximum difference below 0.000502 cycles/min at tolerance 0.002. The comparison uses the same accepted support and E rounded to three decimals. Extra passes with a frozen clock cannot establish C6 timing. Alpha 3 used 6,864 bytes of fixed adaptive storage on the host. Source attribution remains unresolved.
 
 ## Change methods without reflashing
 

@@ -2,6 +2,8 @@
 
 [Deutsch](README.de.md)
 
+[R2 and R4 under finite service schedules](campaign/deadlines/README.md)
+
 [Model comparison and bench limits](../docs/development/radar-lab.md)
 
 [R5 tests stops, restarts and attribution with two movement sources](campaign/r5/README.md).

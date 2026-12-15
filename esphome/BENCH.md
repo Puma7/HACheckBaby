@@ -1,4 +1,4 @@
-# CheckBaby 0.1.0-alpha.3 · USB bench candidate
+# CheckBaby 0.1.0-alpha.4 · USB bench candidate
 
 For the Seeed MR60BHA2 kit with **XIAO ESP32-C6, 4 MB**. Isolated mechanical fixture only. Verify both board markings. Only the XIAO is updated. Disconnect alarms. No use with children. This is not a medical device.
 
@@ -19,7 +19,9 @@ uv run --no-project --python 3.13 --with esphome==2026.11.3 bench.py --build
 
 ## First run
 
-1. Pair the ESPHome device in Home Assistant with the private API key. Verify **Controller Firmware** reads `0.1.0-alpha.3`. Log **Radar Firmware** separately. **Lab Algorithms** boots **Off**. Check heartbeat every 2 seconds, fresh UART data, source, quality, error counters and stack headroom. Disconnect and reconnect. Stale values must never count as new measurements.
+**Check R2 with references A and E first.** Add R4 only after a stable initial test. At 25 Hz on the slowest simulated schedule, R4 still missed 3 of 546 deadlines. The simulation cannot establish C6 compute time. Stop on any increase in **Lab Missed Deadlines** and record the parameters and latest snapshot ID.
+
+1. Pair the ESPHome device in Home Assistant with the private API key. Verify **Controller Firmware** reads `0.1.0-alpha.4`. Log **Radar Firmware** separately. **Lab Algorithms** boots **Off**. Check heartbeat every 2 seconds, fresh UART data, source, quality, error counters and stack headroom. Disconnect and reconnect. Stale values must never count as new measurements.
 2. Run an independently measured mechanical target at 42 cycles/min. Use the **Infant (20-90/min)** frequency band. Adaptive runs require accepted total phase. A different channel, missing occupancy, gross movement or unusable input can keep the state at `waiting`. Keep thresholds unchanged.
 3. Repeat with **Off**, **All** (A–E), **R2** (A, E, R2) and **R4** (A, E, R2, R4). Start with a 12 s window, 0.02 Hz radius and 0.50 minimum fit. Allow at least one full stable window before scoring. Changing an A–E switch exits the adaptive preset. Keep all lab entities out of CheckBaby inputs.
 4. Log **Lab Tick**, **Lab Record**, heartbeat and HA arrivals against an independent clock. Cover steady motion, a step to 50/min, weak motion, stop at the current position, restart and an empty fixture. Repeat the stop with an additional source at 45/min. A report can be caused entirely by that source. Count missing reports separately. Log firmware, clock and configuration per session.

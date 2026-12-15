@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### MR60BHA2 controller 0.1.0-alpha.4 · isolated bench
+
+- Defer the R3 fallback and discard uncompetitive R4 fits early. Keep the 1.5 ms cooperative budget and the two-second default publication interval.
+- [Held-out synthetic schedules](research/campaign/deadlines/README.md) still showed three missed deadlines. Start with R2 on the mechanical fixture. Verify stack, latency and source attribution independently.
+
 ### MR60BHA2 controller 0.1.0-alpha.3 · isolated bench
 
 - Add optional R2 and R4 comparisons for accepted total phase in band I. Preserve A–E and v1. Lab defaults to Off. No changes to the normal DSP, CheckBaby inputs or alarm policy.

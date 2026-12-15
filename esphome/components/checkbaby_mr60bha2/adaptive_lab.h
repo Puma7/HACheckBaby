@@ -234,16 +234,22 @@ class AdaptiveLab {
     r2 = value;
     if (!compete_ || !std::isfinite(value)) return;
     r4 = value;
-    if (n_ >= 56 && t_[0] <= -7) start_fit_(false);
+    if (n_ >= 56 && t_[0] <= -7) start_fit_(true);
   }
 
-  // R3 searches a continuous frequency step. R4 then competes against
-  // instantaneous and ramped phase slips, including the mixed alternative.
+  // R4 requires a finite R2 but never uses the R3 value in its search.
+  // Compute R3 only if R4 actually requests a fallback. R3 can retain R2,
+  // but cannot withdraw it. An explicit R4 veto must never fall back.
   bool harmonic_;
+  int stride_;
   int tail_, trial_, recent_, worst_, item_, delta_, best_delta_;
   float g_[6][7], beta_[6], energy_, fit_loss_, rate_, candidate_;
   float base_loss_, best_, best_end_, limit_, sum_, end_sum_, age_, offset_;
   float tail_y_[256], prefix_[257];
+  float unchanged_[25], fixed_;
+  float age_for_(int i) const {
+    return harmonic_ ? (2 + i) / 10.f : (15 + 10 * i) / 100.f;
+  }
   void start_fit_(bool harmonic) {
     stage_ = FIT;
     harmonic_ = harmonic;
@@ -259,10 +265,7 @@ class AdaptiveLab {
     while (trial_ <= (harmonic_ ? 40 : 24)) {
       candidate_ = prior_ + trial_++ * (harmonic_ ? 0.25f : 0.5f);
       if (candidate_ >= 19.8f && candidate_ <= 90) {
-        for (auto &row : g_)
-          for (auto &v : row) v = 0;
-        index_ = first_;
-        energy_ = 0;
+        reset_fit_(std::max(1, (tail_ - first_) / 20));
         return;
       }
     }
@@ -275,10 +278,17 @@ class AdaptiveLab {
     worst_ = n_ - 1;
   }
   void finish_model_() {
-    if (!harmonic_)
-      start_fit_(true);
+    if (harmonic_ && std::isfinite(r4))
+      start_fit_(false);
     else
       stage_ = FINISHED;
+  }
+  void reset_fit_(int stride) {
+    stride_ = stride;
+    for (auto &row : g_)
+      for (auto &v : row) v = 0;
+    index_ = first_;
+    energy_ = 0;
   }
   template <int D>
   void score_fit_() {
@@ -287,20 +297,33 @@ class AdaptiveLab {
       for (int j = 0; j < D; ++j) m[i][j] = g_[std::min(i, j)][std::max(i, j)];
       m[i][D] = g_[i][6];
     }
-    if (!solve_(m)) return;
+    if (!solve_(m)) {
+      if (stride_ > 1) return reset_fit_(1);
+      return next_rate_();
+    }
     float loss = energy_;
     for (int i = 0; i < D; ++i) loss -= m[i][D] * g_[i][6];
+    // A subset's minimal sum of squares is a lower bound for the full
+    // sum. Keep the FULL denominator. Refit survivors in original order.
+    // Allow slack for float cancellation and retain inconclusive cases.
+    if (stride_ > 1) {
+      const float bound = harmonic_ ? 0.032f : 0.030f;
+      const float ceiling = std::min(fit_loss_, bound * bound) * (tail_ - first_);
+      if (std::isfinite(loss) && loss > ceiling + 0.0001f * (1 + energy_)) return next_rate_();
+      return reset_fit_(1);
+    }
     loss /= (tail_ - first_);
     if (loss < fit_loss_) {
       fit_loss_ = loss;
       rate_ = candidate_;
       for (int j = 0; j < 6; ++j) beta_[j] = j < D ? m[j][D] : 0;
     }
+    next_rate_();
   }
   void fit_() {
-    const int stop = std::min(tail_, index_ + 8);
+    const int stop = std::min(tail_, index_ + 8 * stride_);
     const int dim = harmonic_ ? 6 : 4;
-    for (; index_ < stop; ++index_) {
+    for (; index_ < stop; index_ += stride_) {
       const float t = t_[index_], a = K * candidate_ * t, s = std::sin(a), c = std::cos(a), y = x_[index_];
       const float row[] = {1, t, s, c, 2 * s * c, c * c - s * s};
       for (int i = 0; i < dim; ++i) {
@@ -314,7 +337,6 @@ class AdaptiveLab {
       score_fit_<6>();
     else
       score_fit_<4>();
-    next_rate_();
   }
   float error_(int i, float shift) const {
     const float a = K * rate_ * t_[i] + shift, s = std::sin(a), c = std::cos(a);
@@ -354,7 +376,17 @@ class AdaptiveLab {
         return finish_model_();
       }
     }
-    base_loss_ = best_ = prefix_[n_];
+    // Every hypothesis at a given age has the same unchanged prefix.
+    // Reuse it as a lower bound while visiting the changed suffix.
+    for (int j = 0; j < (harmonic_ ? 19 : 25); ++j) {
+      const auto end = std::upper_bound(t_ + tail_, t_ + n_, -age_for_(j));
+      unchanged_[j] = prefix_[end - t_];
+    }
+    base_loss_ = prefix_[n_];
+    // Above this limit even a fit just passing the final residual test
+    // already beats the required mixed-model ratio. Leave a rounding margin.
+    const float cap = harmonic_ ? 0.034f * 0.034f / 0.60f : 0.035f * 0.035f;
+    best_ = std::min(base_loss_, (cap + 1e-6f) * (n_ - tail_));
     best_delta_ = 0;
     best_end_ = 0;
     stage_ = STEP;
@@ -370,8 +402,10 @@ class AdaptiveLab {
       if (index_ < 0) {
         if (item_ == count) return next_grid_();
         const int group = item_ / ages;
-        age_ = harmonic_ ? (2 + item_ % ages) / 10.f : (15 + 10 * (item_ % ages)) / 100.f;
-        ++item_;
+        const int age_index = item_++ % ages;
+        fixed_ = unchanged_[age_index];
+        if (fixed_ > best_) continue;
+        age_ = age_for_(age_index);
         delta_ = stage_ == STEP ? group - 14 : stage_ == MIXED ? 2 * (group / 17) - 14 : 0;
         offset_ = stage_ == STEP ? 0 : stage_ == MIXED ? ((group % 17) - 8) / 10.f : (group - 32) / 20.f;
         sum_ = end_sum_ = 0;
@@ -384,7 +418,7 @@ class AdaptiveLab {
         const float sq = error_(index_, shift);
         sum_ += sq;
         if (t_[index_] >= -0.2f) end_sum_ += sq;
-        if (sum_ > best_) {
+        if (sum_ + fixed_ > best_) {
           index_ = -1;
           continue;
         }
@@ -411,6 +445,14 @@ class AdaptiveLab {
     }
     item_ = 0;
     if (stage_ == STEP) {
+      // A slip can only remove the step. If it is already absent and
+      // the mixed model is excluded, no remaining grid can change the rate.
+      if ((best_delta_ == 0 || best_ > 0.75f * base_loss_) && best_ <= 0.026f * 0.026f * size) {
+        if (!plausible_(rate_)) return finish_model_();
+        r4 = rate_;
+        stage_ = FINISHED;
+        return;
+      }
       stage_ = SLIP;
       return;
     }
@@ -431,8 +473,12 @@ class AdaptiveLab {
       best_ = limit_;
       best_delta_ = trial_;
     }
-    if (best_ <= 0.034f * 0.034f * size && plausible_(rate_ + best_delta_)) r4 = rate_ + best_delta_;
-    finish_model_();
+    if (best_ <= 0.034f * 0.034f * size && plausible_(rate_ + best_delta_)) {
+      r4 = rate_ + best_delta_;
+      stage_ = FINISHED;
+    } else {
+      finish_model_();
+    }
   }
 };
 static_assert(sizeof(AdaptiveLab) <= 8192, "Bound static adaptive workspace");
