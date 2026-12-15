@@ -247,6 +247,10 @@ class AdaptiveLab {
   float base_loss_, best_, best_end_, limit_, sum_, end_sum_, age_, offset_;
   float tail_y_[256], prefix_[257];
   float unchanged_[25], fixed_;
+  // Within an offset group, older change points extend the common suffix.
+  // Cache only the newest fully shifted samples, in their original sum order.
+  float shared_sum_;
+  int shared_index_, first_age_;
   float age_for_(int i) const {
     return harmonic_ ? (2 + i) / 10.f : (15 + 10 * i) / 100.f;
   }
@@ -258,12 +262,16 @@ class AdaptiveLab {
     while (t_[first_] < (harmonic ? -8.f : -7.f)) ++first_;
     tail_ = first_;
     while (t_[tail_] < (harmonic ? -2.f : -2.6f)) ++tail_;
-    trial_ = harmonic ? -40 : -24;
+    trial_ = 0;
     next_rate_();
   }
   void next_rate_() {
-    while (trial_ <= (harmonic_ ? 40 : 24)) {
-      candidate_ = prior_ + trial_++ * (harmonic_ ? 0.25f : 0.5f);
+    // Visit the prior and nearby frequencies first to tighten the bound
+    // early. Preserve the ascending grid's lower-rate tie break.
+    while (trial_ <= (harmonic_ ? 80 : 48)) {
+      const int j = trial_++;
+      const int offset = (j & 1) ? -(j + 1) / 2 : j / 2;
+      candidate_ = prior_ + offset * (harmonic_ ? 0.25f : 0.5f);
       if (candidate_ >= 19.8f && candidate_ <= 90) {
         reset_fit_(std::max(1, (tail_ - first_) / 20));
         return;
@@ -313,7 +321,7 @@ class AdaptiveLab {
       return reset_fit_(1);
     }
     loss /= (tail_ - first_);
-    if (loss < fit_loss_) {
+    if (loss < fit_loss_ || (std::isfinite(loss) && loss == fit_loss_ && candidate_ < rate_)) {
       fit_loss_ = loss;
       rate_ = candidate_;
       for (int j = 0; j < 6; ++j) beta_[j] = j < D ? m[j][D] : 0;
@@ -390,6 +398,7 @@ class AdaptiveLab {
     best_delta_ = 0;
     best_end_ = 0;
     stage_ = STEP;
+    first_age_ = 0;
     item_ = 0;
     index_ = -1;
   }
@@ -402,14 +411,46 @@ class AdaptiveLab {
       if (index_ < 0) {
         if (item_ == count) return next_grid_();
         const int group = item_ / ages;
-        const int age_index = item_++ % ages;
+        const int age_index = item_ % ages;
+        if (age_index == 0) {
+          shared_sum_ = 0;
+          shared_index_ = n_ - 1;
+          // Pure steps and pure slips have already competed. Neither
+          // can beat the stricter threshold of the mixed grid.
+          if (stage_ == MIXED && (group / 17 == 7 || group % 17 == 8)) {
+            item_ += ages;
+            continue;
+          }
+        }
+        // All remaining ages share this suffix. A fully consumed tail
+        // or a suffix already over budget rules out the entire group.
+        if (shared_index_ < tail_ || shared_sum_ > best_) {
+          item_ += ages - age_index;
+          continue;
+        }
+        // Prefix losses decrease with age and the best loss never rises
+        // within one model, so previously rejected ages stay rejected.
+        if (age_index < first_age_) {
+          item_ += first_age_ - age_index;
+          continue;
+        }
+        ++item_;
         fixed_ = unchanged_[age_index];
-        if (fixed_ > best_) continue;
+        if (fixed_ > best_) {
+          first_age_ = age_index + 1;
+          if (first_age_ == ages) return next_grid_();
+          continue;
+        }
         age_ = age_for_(age_index);
         delta_ = stage_ == STEP ? group - 14 : stage_ == MIXED ? 2 * (group / 17) - 14 : 0;
         offset_ = stage_ == STEP ? 0 : stage_ == MIXED ? ((group % 17) - 8) / 10.f : (group - 32) / 20.f;
-        sum_ = end_sum_ = 0;
-        index_ = n_ - 1;
+        sum_ = shared_sum_;
+        end_sum_ = 0;
+        index_ = shared_index_;
+        if (sum_ + fixed_ > best_) {
+          index_ = -1;
+          continue;
+        }
       }
       const float elapsed = t_[index_] + age_;
       if (elapsed > 0) {
@@ -417,6 +458,10 @@ class AdaptiveLab {
             K * delta_ * elapsed + offset_ * (stage_ == RAMP ? std::min(1.f, elapsed / 0.3f) : 1.f);
         const float sq = error_(index_, shift);
         sum_ += sq;
+        if (stage_ == SLIP || (stage_ == RAMP && elapsed >= 0.3f)) {
+          shared_sum_ = sum_;
+          shared_index_ = index_ - 1;
+        }
         if (t_[index_] >= -0.2f) end_sum_ += sq;
         if (sum_ + fixed_ > best_) {
           index_ = -1;

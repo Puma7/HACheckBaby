@@ -1,0 +1,4 @@
+seed,scene,snapshot_ms,published_ms,target,rival,rate,capture,later_target,publication,recovered,r2_rate,r2_lag_ms,r2_capture,r2_target,r2_publication
+43004,hold,16000,17570,,,47.511,C,,C,1,47.511,160,C,,C
+43006,weak_step,16000,17610,47,,38.69,W,47,W,1,38.69,160,W,47,W
+43012,weak_step,16000,17600,48,,40.06,W,48,W,1,40.06,160,W,48,W

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### MR60BHA2 controller 0.1.0-alpha.5 · isolated bench
+
+- Search around the prior first and reuse common R4 residuals. Keep the existing loop budget, publication interval and live signal processing.
+- [Deadline and source checks](research/campaign/deadlines/README.md) found zero misses at eight steps per pass. Reduced budgets still caused misses. Timely results can follow a stopped source. Measure R2 before adding R4 on the fixture.
+
 ### MR60BHA2 controller 0.1.0-alpha.4 · isolated bench
 
 - Defer the R3 fallback and discard uncompetitive R4 fits early. Keep the 1.5 ms cooperative budget and the two-second default publication interval.

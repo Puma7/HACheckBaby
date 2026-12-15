@@ -10,9 +10,9 @@ ESPHome auf dem XIAO ESP32-C6 wertet den UART-Datenstrom des MR60BHA2 aus. Das F
 
 Die Auswertung prüft unter anderem die zeitliche Verteilung der Phasendaten, spektrale Eindeutigkeit und Positionskonflikte. Bei unklarer Zuordnung oder ungeeigneter Signalqualität kann der Status `unusable` sein. `periodic` bezeichnet periodische Bewegung. `no_motion` ist kein medizinischer Befund. Das Verhalten bei Rohwerten und Ausfällen beschreibt der [Leitfaden](../docs/de/vital-sources.md).
 
-## Controller 0.1.0-alpha.4
+## Controller 0.1.0-alpha.5
 
-**[USB-Prüffassung vorbereiten](BENCH.de.md)**. Für den neuen Vergleich wähle **Lab Algorithms → R4**. A, E, R2 und R4 erscheinen gemeinsam. **R2** lässt die aufwendigere R4-Suche aus. **All** behält A–E bei.
+**[USB-Prüffassung vorbereiten](BENCH.de.md)**. Beginne mit **R2**. Nach einem stabilen Lauf wähle **Lab Algorithms → R4**. A, E, R2 und R4 erscheinen gemeinsam. **R2** lässt die aufwendigere R4-Suche aus. **All** behält A–E bei.
 
 Bei widersprüchlichen Positionen oder einer auch im zweiten Kanal stark vertretenen Primärschwingung kann der Controller Werte zurückhalten. Nach einem Zielwechsel verwirft er alte Bewegungsnachweise. Die zusätzliche Prüfung gilt auch bei ausgeschaltetem Labor. Sie kann echte, überlagerte Signale verwerfen. Ein gleichzeitiges Vielfaches der Grundfrequenz im zweiten Kanal bleibt mehrdeutig.
 

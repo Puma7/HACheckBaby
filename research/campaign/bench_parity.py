@@ -14,12 +14,19 @@ R3 = R4["R3"]
 
 
 def cases(seed, fs):
-    for name, _, x in R5["cases"](seed, fs):
+    for name, _, x in labelled_cases(seed, fs):
         yield name, x
+
+
+def labelled_cases(seed, fs):
+    """Reference trajectories for scoring only, never sent to the adapter."""
+    yield from R5["cases"](seed, fs)
     rng = np.random.default_rng(seed)
     t = np.arange(1000 // fs, 26501, 1000 // fs) / 1000
-    elapsed = np.maximum(0, t - rng.uniform(14.3, 15.7))
-    angle = np.pi / 30 * rng.uniform(36, 54) * t + rng.uniform(-np.pi, np.pi)
+    event = rng.uniform(14.3, 15.7)
+    elapsed = np.maximum(0, t - event)
+    rate = rng.uniform(36, 54)
+    angle = np.pi / 30 * rate * t + rng.uniform(-np.pi, np.pi)
     noise = rng.normal(0, 0.012, len(t))
     for name, offset in (
         ("slip", 0.9 * (elapsed > 0)),
@@ -27,8 +34,12 @@ def cases(seed, fs):
         ("mixed", 0.5 * (elapsed > 0) - 8 * np.pi / 30 * elapsed),
     ):
         a = angle + offset
+        # Displacement is a disturbance, not a change of drive frequency.
+        after = rate - 8 if name == "mixed" else rate
+        ref = [(0, event * 1000, rate, None), (event * 1000, 26501, after, None)]
         yield (
             name,
+            ref,
             (0.32 * np.sin(a) + 0.04 * np.cos(2 * a) + 0.01 * t + noise).astype(
                 np.float32
             ),

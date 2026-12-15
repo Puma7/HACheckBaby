@@ -16,16 +16,18 @@ BENCH = runpy.run_path(str(HERE.parent / "bench_parity.py"))
 DECODE = BENCH["R5"]["decode"]
 # The complete alpha.3 tree is identical in local and remote history.
 BASE = "49a7210245d6247cf3a70aaffbb020d9e59d2af1"
+ALPHA4 = "1b866da4841cc7d74dfe7fbcd3c468ba5d61bd1d"
 CASES = ("steady", "step", "weak_step", "hold", "off_near", "loud", "slip", "mixed")
 SCHEDULES = [(m, g) for m in ("R2", "R4") for g in (1, 5, 10)]
 
 
-def replay(trials, baseline):
+def replay(trials, baseline=False, *, alpha4=False, steps=8):
     compiler = os.environ.get("CXX", "clang++" if os.name == "nt" else "g++")
     src = ROOT / "esphome/components/checkbaby_mr60bha2"
     with tempfile.TemporaryDirectory(prefix="radar-build-") as work:
         tmp = Path(work)
-        if baseline:
+        if baseline or alpha4:
+            revision = ALPHA4 if alpha4 else BASE
             for file in (
                 "adaptive_lab.h",
                 "research.h",
@@ -35,9 +37,22 @@ def replay(trials, baseline):
             ):
                 path = (src / file).relative_to(ROOT).as_posix()
                 (tmp / file).write_bytes(
-                    subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT)
+                    subprocess.check_output(
+                        ["git", "show", f"{revision}:{path}"], cwd=ROOT
+                    )
                 )
             src = tmp
+        adapter = src / "checkbaby_mr60bha2.cpp"
+        if steps != 8:
+            # Stress only a disposable copy. Keep the actual time and UART guards.
+            code = adapter.read_bytes()
+            anchor = b"i < 8 && !this->available()"
+            if code.count(anchor) != 1:
+                raise ValueError("Unexpected adapter step limit")
+            adapter = tmp / "limited.cpp"
+            adapter.write_bytes(
+                code.replace(anchor, anchor.replace(b"8", str(steps).encode()))
+            )
         exe = tmp / ("runner.exe" if os.name == "nt" else "runner")
         flags = ["-std=c++17", "-Wall", "-Wextra", "-Werror", "-O2"]
         if os.name == "nt" and "clang" in Path(compiler).name:
@@ -51,7 +66,7 @@ def replay(trials, baseline):
                 "-I",
                 src,
                 HERE / "runner.cpp",
-                src / "checkbaby_mr60bha2.cpp",
+                adapter,
                 "-o",
                 exe,
             ],
@@ -158,16 +173,30 @@ def summary(rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    version = parser.add_mutually_exclusive_group()
+    version.add_argument(
+        "--alpha4", action="store_true", help="Compile the alpha.4 adapter from Git"
+    )
+    version.add_argument(
         "--baseline", action="store_true", help="Compile the alpha.3 tree from Git"
     )
     subset = parser.add_mutually_exclusive_group()
     subset.add_argument("--quick", action="store_true")
     subset.add_argument("--holdout", action="store_true")
+    subset.add_argument(
+        "--replication", action="store_true", help="32 fresh seeds across all 18 scenes"
+    )
     parser.add_argument(
         "--compare",
         type=Path,
         help="Check against baseline --detail from the same seeds",
+    )
+    parser.add_argument(
+        "--steps",
+        type=int,
+        choices=(6, 7, 8),
+        default=8,
+        help="Host stress test only. Cap steps per loop in a temporary build.",
     )
     parser.add_argument("--out", type=Path)
     parser.add_argument("--detail", type=Path)
@@ -175,15 +204,19 @@ def main():
     trials = [
         (seed, fs, name, x)
         for seed in (
-            range(43000, 43016)
+            range(44000, 44032)
+            if args.replication
+            else range(43000, 43016)
             if args.holdout
             else range(42000, 42001 if args.quick else 42008)
         )
         for fs in (10, 25)
         for name, x in BENCH["cases"](seed, fs)
-        if name in CASES
+        if args.replication or name in CASES
     ]
-    rows = validate(trials, replay(trials, args.baseline))
+    rows = validate(
+        trials, replay(trials, args.baseline, alpha4=args.alpha4, steps=args.steps)
+    )
     if args.compare:
         with args.compare.open(encoding="utf-8", newline="") as stream:
             compare(csv.reader(stream), rows)

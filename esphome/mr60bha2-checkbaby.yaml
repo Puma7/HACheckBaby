@@ -10,7 +10,7 @@
 substitutions:
   name: checkbaby-radar-crib
   friendly_name: CheckBaby Radar Crib
-  lab_version: "0.1.0-alpha.4"
+  lab_version: "0.1.0-alpha.5"
 
 esphome:
   name: ${name}
