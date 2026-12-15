@@ -1,0 +1,12 @@
+# R5 · Prüfplan für zwei Quellen
+
+[English](PLAN.md) · [R4](../r4/README.de.md)
+
+Ausgangsstand 2bfde2e. Die Hauptprüfung ist eine Simulation mit dem ESPHome-Adapter auf dem Rechner. Für die spätere mechanische Messung gelten dieselben Auswertungsregeln. Keine Gerätedaten, keine Freigabe und keine Änderung der Alarmregeln.
+
+- Je 32 gepaarte Indizes 26000–26031 bei 10 und 25 Hz. Eigene Vorversuchsindizes 26100–26101. Pro Verlauf ein neuer Adapter, simulierte UART-Pakete und 2-s-Takt. Ein Eingriff zwischen 14,2 und 15,8 s verschiebt sich relativ zum Takt. Auswertung bei 14 bis 26 s mit gemeinsamen Zeitpunkten für alle Varianten. Der Zeitpunkt 14 s dient als Ausgangskontrolle.
+- R2 und R4 werden aus den tatsächlich abgeschlossenen v1-Diagnosen mit den zugehörigen Eingaben offline nachgerechnet. R5 darf vorhandene R4-Ausgaben nur zurückhalten. Es prüft, wie gut sich ein später Teil der jüngsten 2 s aus einem früheren Teil vorhersagen lässt. Die Frequenz selbst darf das ganze Fenster sehen. Das ist keine unabhängige Prognose. Kein Übertrag früherer Werte.
+- **Stopp**. Ab 2 s bis einschließlich 10 s nach Eingriff höchstens 5 % der Verläufe mit irgendeiner Ausgabe je Abtastrate und Stoppbedingung. Kontrollen mit Stillstand an der letzten Position, starkem und zeitlich korreliertem Rauschen. Auch eine spätere Rückkehr zählt. Fehlende Diagnosen separat zählen. Ohne vollständige Beobachtung ist ein Verlauf ohne Ausgabe kein belegter Erfolg.
+- **Erhaltung**. Am ersten Prüfpunkt ab 2 s mindestens 90 % der einzelnen R4-Treffer je aktiver Szene und Abtastrate behalten. Für Wiederanlauf ab 2 s nach erneutem Start zählen. Keine Referenztreffer bleiben offen. Zusätzlich Treffer und Auslassungen im gesamten Nenner angeben. Toleranz ±2 Zyklen/min. Übereinstimmung mit beiden Quellen getrennt zählen.
+- **Zuordnung**. Bei gleicher Frequenz sowie Abständen +3 und +12/min und bei einer identischen Ersatzquelle keine Ausgabe nach Zielverlust im Stoppfenster. Jeweils dieselbe Eingabe mit veränderter Herkunft muss zu identischen Entscheidungen führen. Gleiches Verhalten widerlegt eindeutige Herkunft, sobald ein Wert vorliegt.
+- **Zeiten und Datenqualität**. In der getrennten Auswertung müssen identische Wiederholungen, veraltete Datensätze, fehlende Diagnosen, deaktivierte Verfahren, explizite Auslassungen und verspätete Zustellung unterscheidbar sein. Mehrdeutige Zuordnung an Referenzgrenzen, ungültige Zeitsynchronisation oder widersprüchliche Daten dürfen keine regulären Treffer ergeben. Messzeit und Empfang getrennt halten.

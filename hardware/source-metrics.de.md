@@ -1,5 +1,7 @@
 # Welche Referenz passt zur gemeldeten Frequenz?
 
+[Labordatensätze und HA-Empfang synchronisieren](lab-capture.de.md)
+
 [English](source-metrics.md) · [Prüfstand](README.de.md) · [Lab Record](../docs/development/radar-lab.de.md)
 
 Verwende zwei unabhängig angetriebene mechanische Reflektoren an einem isolierten Prüfstand. Ein Messwert von 72 Zyklen/min passt zu einem Ziel mit 72 Zyklen/min. Er passt auch zur zweiten Harmonischen eines zweiten Reflektors mit 36 Zyklen/min. Aus der Übereinstimmung allein lässt sich die Quelle nicht bestimmen ([#25](https://github.com/Puma7/HACheckBaby/issues/25), [#82](https://github.com/Puma7/HACheckBaby/issues/82)).

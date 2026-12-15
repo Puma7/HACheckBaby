@@ -1,5 +1,7 @@
 # Radar bench reference and delivery checks
 
+[Synchronize lab records and HA arrivals](lab-capture.md)
+
 [Score two independent sources](source-metrics.md)
 
 [Deutsch](README.de.md) · [Prototype limits](3d-prints/README.md) · [ESPHome](../esphome/README.md)

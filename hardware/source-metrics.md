@@ -1,5 +1,7 @@
 # Which reference fits a reported rate?
 
+[Synchronize lab records and HA arrivals](lab-capture.md)
+
 [Deutsch](source-metrics.de.md) · [Bench setup](README.md) · [Lab Record](../docs/development/radar-lab.md)
 
 Use two independently driven mechanical reflectors in an isolated bench setup. A reading of 72 cycles/min fits a target moving at 72. It also fits the second harmonic of a competing reflector moving at 36. A frequency match alone cannot identify the source ([#25](https://github.com/Puma7/HACheckBaby/issues/25), [#82](https://github.com/Puma7/HACheckBaby/issues/82)).

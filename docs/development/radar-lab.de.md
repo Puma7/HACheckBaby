@@ -1,8 +1,20 @@
-# Fünf Verfahren am selben Radarsignal vergleichen
+# Sieben Verfahren am selben Radarsignal vergleichen
 
 [English](radar-lab.md) · [Installation und OTA](ota-and-runtime.de.md) · [Abnahmeprotokoll](radar-validation.de.md) · [Simulation der Firmware](../../research/embedded/README.de.md) · [14 Offline-Verfahren](../../research/README.de.md)
 
-**Controller 0.1.0-alpha.2 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
+**Controller 0.1.0-alpha.3 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
+
+## Entscheidung für den Prüfstand
+
+**R4** ist der Kandidat für schnelle Frequenzwechsel. **R2** ist der einfachere adaptive Vergleich. A bleibt im normalen Signalpfad und E ist der gemeinsame Vergleich für die Schätzung am Fensterende. R3 steckt als Rückfallstufe in R4. R5 bleibt wegen der [Fehler bei zwei Quellen](../../research/campaign/r5/README.de.md) und verlorener Treffer offline. [USB-Vorbereitung und Prüfablauf](../../esphome/BENCH.de.md).
+
+Im Menü **Lab Algorithms** wählt **R2** die Kombination A, E, R2 (Maske 49). **R4** aktiviert A, E, R2 und R4 (113). **All** bleibt für ältere Protokolle A–E. Die adaptiven Modi erfordern freigegebene Gesamtphase und das Frequenzband I. Im Erwachsenenprofil oder bei Wahl des anderen Kanals bleibt der Datensatz auf `waiting`. **Custom** oder ein geänderter Einzelschalter übernimmt nur A–E. Die Algorithmen verändern weder den normalen Messwert noch Alarmregeln.
+
+R2 prüft die jüngste Auslenkung und kombiniert Nulldurchgänge mit der Phasensteigung. Bei unzureichender Übereinstimmung kann E einspringen. R3 prüft eine Änderung der Frequenz ohne Phasensprung. R4 vergleicht diese Erklärung mit einem Phasenversatz, einer kurzen Rampe und bei hohem Restfehler einer Mischung. Ohne R2-Ausgabe gibt es keine R4-Ausgabe. Unter sieben Sekunden übernimmt R4 R2. Identische Zahlen sind daher keine unabhängige Bestätigung.
+
+## Modellabgleich
+
+`python research/campaign/bench_parity.py` vergleicht den C++-Adapter über simuliertes UART mit der Python-Kette auf 32 neuen Startwerten (31000–31031), 10 und 25 Hz und 18 Szenarien einschließlich Sprüngen, Stillstand, Störquellen und Kombinationen. Von 8.064 Terminen in 1.152 Verläufen lieferten 5.659 gepaarte Datensätze und 2.405 blieben in beiden Modi auf `waiting`. R2 lieferte 5.393 Werte, R4 5.348. Keine unterschiedliche Entscheidung über Ausgabe oder Enthaltung. Maximale Abweichung unter 0,000502 Zyklen/min bei 0,002 Toleranz. Der Abgleich verwendet dieselbe zugelassene Zeitspanne und den auf drei Stellen ausgegebenen E-Wert. Zusätzliche Schleifendurchläufe bei stehender Uhr erlauben keine Aussage zur Rechenzeit auf dem C6. Auch die 6.864 Byte fester Arbeitsspeicher sind ein Host-Messwert. Die Zuordnung zu einer Quelle bleibt ungeklärt.
 
 ## Ohne erneutes Flashen umschalten
 
@@ -44,11 +56,13 @@ Exportiere den Verlauf von **Lab Record** als CSV einer einzelnen Entität. Star
 
 ~~~text
 v1,id,end_s,profile,mask,window_s,radius_hz,min_fit,n,span_s,A,B,C,D,E,fit_C,fit_D,fit_E,cost_us
+v2,id,end_s,profile,mask,window_s,radius_hz,min_fit,n,span_s,A,B,C,D,E,fit_C,fit_D,fit_E,cost_us,R2,R4,controller_ms,published_ms
 ~~~
 
+- **Lab Tick** enthält bei aktivem Labor `t1,id,controller_ms` auch ohne fertigen Datensatz. Bei v2 stehen Bit 32 für R2 und 64 für R4. Die letzten Felder markieren Start der Auswertung und Erstellung des Datensatzes in Millisekunden auf derselben Controlleruhr. Sie messen keinen HA-Empfang.
 - `id` gehört zum Heartbeat bei Beginn der Auswertung und läuft nach 999999 auf 0 zurück. `end_s` ist die Zeit der letzten Probe seit Start der Controller-Uhr. Trenne Sitzungen nach Neustart, behalte zusätzlich den HA-Zeitstempel und synchronisiere die Referenz unabhängig.
 - `profile` ist I oder A für den jeweiligen Suchbereich. Die Bits 1, 2, 4, 8, 16 der Maske stehen für A bis E. `n` und `span_s` beschreiben den für die Anpassungen verfügbaren Ausschnitt. `nan` bedeutet deaktiviert oder verworfen. Beachte die Maske.
-- `cost_us` summiert die gemessene Rechenzeit für Kopie und Teilschritte ohne Wartezeit und HA-Übertragung. Der Controller bearbeitet zwischen UART-Abfragen bis zu acht Schritte zu höchstens 32 Proben. Nach 1,5 ms beginnt kein weiterer Schritt in diesem Durchlauf. Ein einzelner Schritt kann länger dauern.
+- `cost_us` summiert die gemessene Rechenzeit für Kopie und Teilschritte ohne Wartezeit und HA-Übertragung. Der Controller bearbeitet zwischen UART-Abfragen bis zu acht Schritte mit begrenzter Arbeit. Nach 1,5 ms beginnt kein weiterer Schritt in diesem Durchlauf. Ein einzelner Schritt kann länger dauern.
 - Bei verlorener Gültigkeit oder verpasster Frist wird die Vergleichsmessung verworfen. Der letzte abgeschlossene Datensatz kann während der nächsten Berechnung sichtbar bleiben. Paare nur über die gespeicherte ID. Ein Verlauf mit einzelnen Statuswechseln zählt weder alle ausgefallenen Fenster noch die Dauer von Ausfällen.
 
 ## Welche Entscheidung folgt aus dem Versuch?

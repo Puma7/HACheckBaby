@@ -37,7 +37,7 @@ def check_templates() -> None:
         if control.get("id") == "research_mode":
             if "research_mode()" not in control["lambda"] or "set_research_mode" not in action:
                 raise ValueError("Lab mode must read and write the effective mode")
-            if control["options"] != ["Off", "A", "B", "C", "D", "E", "All", "Custom"]:
+            if control["options"] != ["Off", "A", "B", "C", "D", "E", "All", "Custom", "R2", "R4"]:
                 raise ValueError("Mismatched lab choices")
             continue
         if control.get("id", "").startswith("research_"):
@@ -70,7 +70,10 @@ def check_templates() -> None:
                 raise ValueError(f"Bad lab toggle for {method}")
         if config["sensor"][0][f"research_{method}"].get("force_update") != "true":
             raise ValueError(f"Missing paired reports for {method}")
-    for key in ("quality", "source", "position_source", "research_record"):
+    for method in ("r2", "r4"):
+        if config["sensor"][0][f"research_{method}"].get("force_update") != "true":
+            raise ValueError(f"Missing adaptive diagnostic {method}")
+    for key in ("quality", "source", "position_source", "research_record", "research_tick"):
         if key not in config["text_sensor"][0]:
             raise ValueError(f"Missing diagnostic {key}")
 
@@ -103,7 +106,8 @@ def compile_c6(folder: Path) -> None:
     subprocess.run([*command, "compile", CUSTOM.name], cwd=folder, check=True)
     # Separate synthetic link probe. Nothing is injected into the live image.
     shutil.copyfile(PROBE, folder / PROBE.name)
-    shutil.copyfile(PROBE.with_name("c6_crossings.h"), folder / "c6_crossings.h")
+    for header in ("c6_crossings.h", "c6_adaptive.h"):
+        shutil.copyfile(PROBE.with_name(header), folder / header)
     subprocess.run([*command, "compile", PROBE.name], cwd=folder, check=True)
 
 

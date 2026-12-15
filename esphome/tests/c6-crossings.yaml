@@ -3,6 +3,7 @@ esphome:
   name: checkbaby-c6-crossings
   includes:
     - c6_crossings.h
+    - c6_adaptive.h
   on_boot:
     then:
       - lambda: |-
@@ -14,6 +15,9 @@ esphome:
           volatile double prior = 48;
           volatile double result = checkbaby_diagnostics::line_crossings(samples, 121, prior);
           (void) result;
+          static checkbaby_diagnostics::AdaptiveScratch scratch;
+          volatile double selected = checkbaby_diagnostics::adaptive(samples, 121, prior, NAN, scratch);
+          (void) selected;
 
 esp32:
   board: esp32-c6-devkitc-1

@@ -7,7 +7,7 @@
 namespace checkbaby_mr60bha2_dsp {
 
 struct ResearchConfig {
-  uint8_t mask = 0;            // Bits 0..4 select A, B, C, D, E. Off at startup.
+  uint8_t mask = 0;            // A..E bits or paired presets 49 / 113. Off at startup.
   float window_s = 12.0f;      // Maximum suffix for the experimental fits C..E.
   float radius_hz = 0.02f;     // Local search about A. Short halves use a wider search.
   float min_fit = 0.5f;        // Explained detrended energy, not a medical confidence.
@@ -25,7 +25,7 @@ class ResearchSweep {
  public:
   static bool valid_config(const ResearchConfig &cfg) {
     // Comparisons reject NaN and infinity as well as out-of-domain settings.
-    return cfg.mask <= 31 && cfg.window_s >= 6 && cfg.window_s <= 12 &&
+    return (cfg.mask <= 31 || cfg.mask == 49 || cfg.mask == 113) && cfg.window_s >= 6 && cfg.window_s <= 12 &&
            cfg.radius_hz >= 0.01f && cfg.radius_hz <= 0.04f &&
            cfg.min_fit >= 0.25f && cfg.min_fit <= 0.95f;
   }
@@ -36,6 +36,8 @@ class ResearchSweep {
     result_ = ResearchResult{};
   }
 
+  const float *times() const { return time_; }
+  const float *phase() const { return x_; }
   bool busy() const { return busy_; }
   const ResearchResult &result() const { return result_; }
 
@@ -63,6 +65,8 @@ class ResearchSweep {
       return false;
     }
     const bool infant = processor.config().profile == Profile::INFANT;
+    // The adaptive trials only model total phase in the higher frequency band.
+    if (cfg.mask > 31 && (!infant || out.from_breath_channel)) return false;
     low_ = infant ? 0.33f : 0.15f;
     high_ = infant ? 1.50f : 0.60f;
     heart_low_ = infant ? 1.50f : 0.80f;

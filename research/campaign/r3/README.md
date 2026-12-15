@@ -95,6 +95,6 @@ python -m unittest discover -s hardware
 python research/campaign/reproduce.py --out replay-r3
 ~~~
 
-The common replay checks all 18 tables. With `--exact` the normalized hashes must also match. [R2 evidence checks](../../test_evidence.py) and [R3 evidence checks](../../test_r3_evidence.py) recalculate central claims from individual groups. Experiment runners also accept `--quick` for separate smoke seeds.
+[R4](../r4/README.md) expands the combined replay from 18 to 23 tables. [R5](../r5/README.md) adds two more. With `--exact` the normalized hashes must also match. [R2 evidence checks](../../test_evidence.py) and [R3 evidence checks](../../test_r3_evidence.py) recalculate central claims from individual groups. Experiment runners also accept `--quick` for separate smoke seeds.
 
 The next informative test needs a [synchronized two-source bench](../../../hardware/source-metrics.md). Compare phase displacement and genuine rate changes ending at the same frequency. Then stop one source while the other continues. Record raw timestamps, new and missing diagnostics and Home Assistant arrival times separately to distinguish omissions, stale reports and misattribution across successive decisions.

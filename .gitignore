@@ -8,3 +8,8 @@ __pycache__/
 .venv-lab/
 firmware-rs/target/
 hardware/3d-prints/dist/
+secrets.yaml
+secrets.yml
+.esphome/
+esphome/private-build/
+esphome/dist/

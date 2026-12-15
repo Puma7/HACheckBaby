@@ -2,6 +2,12 @@
 
 [Deutsch](README.de.md)
 
+[Model comparison and bench limits](../docs/development/radar-lab.md)
+
+[R5 tests stops, restarts and attribution with two movement sources](campaign/r5/README.md).
+
+[R4 tracks returning reports after stops and challenges the adaptive estimator](campaign/r4/README.md).
+
 [R3 tests rapid frequency changes, weak signals, competing sources, reflections and a separate ESP32-C6 diagnostic](campaign/r3/README.md).
 
 [R2 compares adaptive selection and weak signals](campaign/adaptive/README.md). [R1](campaign/README.md) includes actual DSP replay, interference, control parameters, stops, controller timing and alternatives to frequency-domain estimates. All data are synthetic.

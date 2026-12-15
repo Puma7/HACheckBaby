@@ -17,7 +17,7 @@ BIASES = ("none", "neg_up", "pos_down")
 TOLERANCE = 0.001  # cycles/min, not a sensor-accuracy claim
 
 
-def cpp(rows):
+def cpp(rows, source=HERE / "replay.cpp"):
     compiler = os.environ.get("CXX", "clang++" if os.name == "nt" else "g++")
     with tempfile.TemporaryDirectory() as work:
         exe = Path(work) / ("probe.exe" if os.name == "nt" else "probe")
@@ -30,7 +30,7 @@ def cpp(rows):
                 *flags,
                 "-I",
                 HERE.parents[2] / "esphome/tests",
-                HERE / "replay.cpp",
+                source,
                 "-o",
                 exe,
             ],

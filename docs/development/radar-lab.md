@@ -1,8 +1,20 @@
-# Compare five estimators on the same radar input
+# Compare seven estimators on the same radar input
 
 [Deutsch](radar-lab.de.md) · [Installation and OTA](ota-and-runtime.md) · [Bench checks](radar-validation.md) · [Compiled estimator replay](../../research/embedded/README.md) · [14 offline methods](../../research/README.md)
 
-**Controller 0.1.0-alpha.2 for bench use.** Use a mechanical motion simulator with an independent reference, away from children. Disconnect the device from active alarms. Several methods can agree on the wrong source. Neither a reading nor a missing value establishes a child's safety.
+**Controller 0.1.0-alpha.3 for bench use.** Use a mechanical motion simulator with an independent reference, away from children. Disconnect the device from active alarms. Several methods can agree on the wrong source. Neither a reading nor a missing value establishes a child's safety.
+
+## Bench decision
+
+**R4** is the candidate for rapid frequency changes. **R2** is the simpler adaptive comparator. A remains in the normal path and E is the common endpoint comparator. R3 is an internal fallback in R4. R5 stays offline because of [two-source failures](../../research/campaign/r5/README.md) and lost hits. See [USB preparation and bench protocol](../../esphome/BENCH.md).
+
+In **Lab Algorithms**, **R2** selects A, E and R2 (mask 49). **R4** selects A, E, R2 and R4 (113). **All** retains A–E for existing protocols. The adaptive presets require approved total phase and band I. The adult profile or selection of the other channel leaves the record at `waiting`. **Custom** or changing a switch retains only A–E. The normal estimator and alarm rules are unchanged.
+
+R2 checks recent excursions and combines zero crossings with phase slope. It can fall back to E when agreement is insufficient. R3 tests a phase-continuous rate step. R4 compares it with a phase slip, a short ramp and, for poor fits, a mixed alternative. R4 cannot report when R2 withheld. Below seven seconds R4 retains R2. Equal outputs therefore cannot establish independent confirmation.
+
+## Model agreement
+
+`python research/campaign/bench_parity.py` compares the simulated UART C++ adapter with the Python chain across 32 new seeds (31000–31031), 10 and 25 Hz and 18 scenes including steps, stops, interference and mixtures. Out of 8,064 checkpoints in 1,152 streams, 5,659 produced paired records and 2,405 remained `waiting` in both modes. R2 reported 5,393 times, R4 5,348. All report/abstain decisions matched. Maximum difference below 0.000502 cycles/min at tolerance 0.002. The comparison uses the same accepted support and E rounded to three decimals. Extra passes with a frozen clock cannot establish C6 timing. Fixed scratch storage of 6,864 bytes is a host measurement. Source attribution remains unresolved.
 
 ## Change methods without reflashing
 
@@ -44,11 +56,13 @@ Export a single-entity **Lab Record** history CSV. From the repository root run 
 
 ~~~text
 v1,id,end_s,profile,mask,window_s,radius_hz,min_fit,n,span_s,A,B,C,D,E,fit_C,fit_D,fit_E,cost_us
+v2,id,end_s,profile,mask,window_s,radius_hz,min_fit,n,span_s,A,B,C,D,E,fit_C,fit_D,fit_E,cost_us,R2,R4,controller_ms,published_ms
 ~~~
 
+- While enabled, **Lab Tick** emits `t1,id,controller_ms` even without a completed record. In v2 bits 32 and 64 designate R2 and R4. The last fields mark evaluation start and record creation in milliseconds on the same controller clock. Log HA reception separately.
 - `id` matches the heartbeat at the start of the evaluation and wraps to zero after 999999. `end_s` is the last sample time on the controller's clock. Split sessions on reboot, retain the HA timestamp and independently synchronise the reference.
 - `profile` is I or A for the scan band. Bits 1, 2, 4, 8, 16 represent A through E. `n` and `span_s` describe the segment available for the fits. A disabled or rejected result is `nan`. Consult the mask.
-- `cost_us` sums measured copying and computation time, excluding waits and HA transmission. Between UART checks the controller runs up to eight steps of at most 32 samples each. No additional step starts after 1.5 ms within a pass. A single step can take longer.
+- `cost_us` sums measured copying and computation time, excluding waits and HA transmission. Between UART checks the controller runs up to eight steps of bounded work. No additional step starts after 1.5 ms within a pass. A single step can take longer.
 - Loss of validity or a missed deadline discards the comparison. The last completed record may remain visible during the next calculation. Pair only by the recorded ID. A history of state transitions cannot by itself count every dropped window or measure outage duration.
 
 ## How to decide

@@ -1,5 +1,7 @@
 # Referenzmessung und Alarmweg am Prüfstand
 
+[Labordatensätze und HA-Empfang synchronisieren](lab-capture.de.md)
+
 [Zwei Bewegungsquellen getrennt auswerten](source-metrics.de.md)
 
 [English](README.md) · [Grenzen der Druckteile](3d-prints/README.de.md) · [ESPHome](../esphome/README.de.md)

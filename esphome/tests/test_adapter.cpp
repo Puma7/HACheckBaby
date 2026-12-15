@@ -31,8 +31,8 @@ void put_f32(uint8_t *p, float value) {
 
 struct Rig {
   CheckBabyMR60BHA2Component hub;
-  Sensor breath, heart, beat, discards, rates[5], id, drops, span, samples;
-  esphome::text_sensor::TextSensor status, source, quality, record;
+  Sensor breath, heart, beat, discards, rates[7], id, drops, span, samples;
+  esphome::text_sensor::TextSensor status, source, quality, record, lab_tick;
   esphome::binary_sensor::BinarySensor bed, motion;
 
   Rig() {
@@ -50,11 +50,14 @@ struct Rig {
     hub.set_research_c_sensor(&rates[2]);
     hub.set_research_d_sensor(&rates[3]);
     hub.set_research_e_sensor(&rates[4]);
+    hub.set_research_r2_sensor(&rates[5]);
+    hub.set_research_r4_sensor(&rates[6]);
     hub.set_research_id_sensor(&id);
     hub.set_research_drops_sensor(&drops);
     hub.set_research_samples_sensor(&samples);
     hub.set_research_span_sensor(&span);
     hub.set_research_record_text_sensor(&record);
+    hub.set_research_tick_text_sensor(&lab_tick);
     hub.set_enter_delay_s(0);
     esphome::test_time_ms = 0;
     hub.loop();  // Empty startup queue before the first timestamped observation.
@@ -194,6 +197,75 @@ void check_record(const Rig &rig, unsigned expected_id) {
   }
 }
 
+void test_adaptive_limits() {
+  AdaptiveLab lab;
+  float t[256], x[256];
+  auto run = [&](int n) {
+    lab.begin(t, x, n, 42, 42, true);
+    for (unsigned i = 0; i < 100000; ++i) if (lab.step()) return;
+    CHECK(false);
+  };
+  for (int i = 0; i < 256; ++i) {
+    t[i] = std::round((i - 255) * 5000.0 / 255) / 1000;
+    x[i] = 0.3f * std::sin(kTwoPi * 0.7f * t[i]);
+  }
+  run(256);
+  CHECK(std::isfinite(lab.r2) && lab.r4 == lab.r2);
+  run(257);
+  CHECK(std::isnan(lab.r2) && std::isnan(lab.r4));
+  t[100] = t[99];
+  run(256);
+  CHECK(std::isnan(lab.r2) && std::isnan(lab.r4));
+  t[100] = t[99] + 0.02f;
+  x[100] = NAN;
+  run(256);
+  CHECK(std::isnan(lab.r2) && std::isnan(lab.r4));
+  for (int i = 0; i < 256; ++i) x[i] = 0;
+  run(256);
+  CHECK(std::isnan(lab.r2) && std::isnan(lab.r4));
+}
+
+void test_adaptive_presets() {
+  Rig on, off;
+  on.hub.set_research_mode("R4");
+  CHECK(on.hub.research().mask == 113);
+  for (unsigned ms = 1; ms <= 15500; ++ms) {
+    off.tick(ms);
+    on.tick(ms);
+    check_live(on, off);
+  }
+  CHECK(on.record.state.find("v2,7,14.000,I,113,") == 0);
+  CHECK(esphome::HighFrequencyLoopRequester::active == 0);
+  CHECK(on.lab_tick.state == "t1,7,14000");
+  CHECK(on.record.state.find(",14000,14") != std::string::npos);
+  CHECK(on.drops.state == 0 && on.id.state == 7);
+  for (int i : {4, 5, 6}) CHECK(std::abs(on.rates[i].state - 42.42f) < 0.2f);
+  on.hub.set_research_mode("R2");
+  on.expect_blank();
+  on.until(16500, 1);
+  CHECK(on.record.state.find("v2,8,16.000,I,49,") == 0);
+  CHECK(std::isfinite(on.rates[5].state) && std::isnan(on.rates[6].state));
+  on.hub.set_research_bit(2, true);
+  CHECK(on.hub.research().mask == 19);
+  on.expect_blank();
+  on.hub.set_research_mode("R4");
+  on.until(18010, 1);
+  CHECK(esphome::HighFrequencyLoopRequester::active == 1);
+  on.hub.set_research_mode("Off");
+  CHECK(esphome::HighFrequencyLoopRequester::active == 0);
+  on.until(19300, 1);
+  on.expect_blank("off");
+  on.hub.set_research_mode("R4");
+  on.until(22100, 100);
+  CHECK(on.drops.state > 0);
+  on.expect_blank();
+  on.hub.update_setting(&Config::profile, Profile::ADULT);
+  CHECK(esphome::HighFrequencyLoopRequester::active == 0);
+  on.until(38000, 1);
+  on.expect_blank();
+  std::printf("Adaptive workspace %zu bytes. Hub %zu bytes on host.\n", sizeof(AdaptiveLab), sizeof(on.hub));
+}
+
 void test_paired_results_and_discard() {
   Rig off, on;
   on.hub.set_research_mode("All");
@@ -303,6 +375,8 @@ void test_changes_and_deadlines() {
 
 int main() {
   test_controls();
+  test_adaptive_limits();
+  test_adaptive_presets();
   test_lab_number_steps_and_record();
   test_paired_results_and_discard();
   test_target_loss_between_publications(false);

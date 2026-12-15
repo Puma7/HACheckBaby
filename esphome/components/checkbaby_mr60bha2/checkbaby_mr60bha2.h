@@ -16,6 +16,8 @@
 #include <string>
 #include "mr60bha2_dsp.h"
 #include "research.h"
+#include "adaptive_lab.h"
+#include "esphome/core/helpers.h"
 
 namespace esphome {
 namespace checkbaby_mr60bha2 {
@@ -97,6 +99,8 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   SUB_SENSOR(research_c)
   SUB_SENSOR(research_d)
   SUB_SENSOR(research_e)
+  SUB_SENSOR(research_r2)
+  SUB_SENSOR(research_r4)
   SUB_SENSOR(research_fit_c)
   SUB_SENSOR(research_fit_d)
   SUB_SENSOR(research_fit_e)
@@ -114,6 +118,7 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   SUB_TEXT_SENSOR(position_source)
   SUB_TEXT_SENSOR(quality)
   SUB_TEXT_SENSOR(research_record)
+  SUB_TEXT_SENSOR(research_tick)
 #endif
 
  protected:
@@ -122,6 +127,10 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   void publish_research_(bool ready);
   ResearchConfig research_config_{};
   checkbaby_mr60bha2_dsp::ResearchSweep sweep_;
+  checkbaby_mr60bha2_dsp::AdaptiveLab adaptive_;
+  bool adaptive_busy_{false};
+  bool comparing_() const { return this->sweep_.busy() || this->adaptive_busy_; }
+  HighFrequencyLoopRequester fast_loop_request_;
   const char *mode_{"Off"};
   bool recorded_{false};
   bool record_initialized_{false};
@@ -132,6 +141,7 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   checkbaby_mr60bha2_dsp::MonotonicMillis clock_;
   uint32_t publish_interval_ms_{2000};
   uint32_t last_publish_ms_{0};
+  uint64_t evaluation_ms_{0};
   uint32_t heartbeat_counter_{0};
   bool config_rejected_{false};
   bool loop_started_{false};

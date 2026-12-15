@@ -95,6 +95,6 @@ python -m unittest discover -s hardware
 python research/campaign/reproduce.py --out replay-r3
 ~~~
 
-Die gemeinsame Wiederholung prüft alle 18 Tabellen. Mit `--exact` müssen auch die normalisierten Prüfsummen übereinstimmen. [R2-Belegprüfung](../../test_evidence.py) und [R3-Belegprüfung](../../test_r3_evidence.py) berechnen zentrale Aussagen aus einzelnen Gruppen nach. Die Versuchsprogramme akzeptieren auch `--quick` für eigene Kurztestindizes.
+[R4](../r4/README.de.md) erweitert den gemeinsamen Prüflauf von 18 auf 23 Tabellen. [R5](../r5/README.de.md) ergänzt zwei weitere. Mit `--exact` müssen auch die normalisierten Prüfsummen übereinstimmen. [R2-Belegprüfung](../../test_evidence.py) und [R3-Belegprüfung](../../test_r3_evidence.py) berechnen zentrale Aussagen aus einzelnen Gruppen nach. Die Versuchsprogramme akzeptieren auch `--quick` für eigene Kurztestindizes.
 
 Der nächste aussagekräftige Test braucht einen [synchronisierten Prüfstand mit zwei Quellen](../../../hardware/source-metrics.de.md). Bei gleicher Endfrequenz gezielt Phasenversatz und echten Frequenzwechsel gegeneinander prüfen, dann eine Quelle stoppen und die andere weiterlaufen lassen. Rohzeitstempel, neue und fehlende Diagnosesätze sowie Home-Assistant-Empfang getrennt aufzeichnen. Nur so lassen sich Auslassung, veralteter Messwert und falsche Zuordnung in aufeinanderfolgenden Entscheidungen unterscheiden.

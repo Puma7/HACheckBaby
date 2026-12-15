@@ -62,8 +62,8 @@ void invalidate_binary_sensor_impl(T *sensor, long) {
 #endif
 
 void CheckBabyMR60BHA2Component::set_research_mode(const std::string &name) {
-  static constexpr const char *names[] = {"Off", "A", "B", "C", "D", "E", "All", "Custom"};
-  const uint8_t masks[] = {0, 1, 2, 4, 8, 16, 31, this->research_config_.mask};
+  static constexpr const char *names[] = {"Off", "A", "B", "C", "D", "E", "All", "Custom", "R2", "R4"};
+  const uint8_t masks[] = {0, 1, 2, 4, 8, 16, 31, static_cast<uint8_t>(this->research_config_.mask & 31), 49, 113};
   for (size_t i = 0; i < sizeof(masks) / sizeof(masks[0]); ++i) {
     if (name != names[i]) continue;
     if (name == this->mode_) return;
@@ -78,6 +78,7 @@ void CheckBabyMR60BHA2Component::set_research_bit(uint8_t bit, bool enabled) {
   if (bit == 0 || bit > 16 || (bit & (bit - 1)) != 0) return;
   auto &mask = this->research_config_.mask;
   if (bool(mask & bit) == enabled) return;
+  mask &= 31;
   mask = enabled ? mask | bit : mask & ~bit;
   this->mode_ = mask ? "Custom" : "Off";
   this->clear_research_();
@@ -98,7 +99,13 @@ void CheckBabyMR60BHA2Component::update_research(float ResearchConfig::*field, f
 }
 
 void CheckBabyMR60BHA2Component::clear_research_() {
+  this->fast_loop_request_.stop();
+  this->adaptive_busy_ = false;
   this->sweep_.invalidate();
+#ifdef USE_TEXT_SENSOR
+  if (!this->research_config_.mask && this->research_tick_text_sensor_ != nullptr)
+    this->research_tick_text_sensor_->publish_state("off");
+#endif
   this->publish_research_(false);
 }
 
@@ -115,6 +122,8 @@ void CheckBabyMR60BHA2Component::publish_research_(bool ready) {
   send(this->research_c_sensor_, r.rates[2]);
   send(this->research_d_sensor_, r.rates[3]);
   send(this->research_e_sensor_, r.rates[4]);
+  send(this->research_r2_sensor_, ready && (this->research_config_.mask & 32) ? this->adaptive_.r2 : NAN);
+  send(this->research_r4_sensor_, ready && (this->research_config_.mask & 64) ? this->adaptive_.r4 : NAN);
   send(this->research_fit_c_sensor_, r.fit[2]);
   send(this->research_fit_d_sensor_, r.fit[3]);
   send(this->research_fit_e_sensor_, r.fit[4]);
@@ -133,33 +142,50 @@ void CheckBabyMR60BHA2Component::publish_research_(bool ready) {
   // Sensor publications themselves are separate API messages.
   const auto &cfg = this->research_config_;
   char record[230];
-  const int length = std::snprintf(
+  int length = std::snprintf(
       record, sizeof(record),
       "v1,%u,%.3f,%s,%u,%.2f,%.4f,%.3f,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%u",
       static_cast<unsigned>(this->heartbeat_counter_), r.end_s, this->is_infant() ? "I" : "A",
       static_cast<unsigned>(cfg.mask), cfg.window_s, cfg.radius_hz, cfg.min_fit,
       static_cast<unsigned>(r.samples), r.span_s, r.rates[0], r.rates[1], r.rates[2], r.rates[3],
       r.rates[4], r.fit[2], r.fit[3], r.fit[4], static_cast<unsigned>(this->research_cost_us_));
+  if (cfg.mask > 31 && length > 0 && static_cast<size_t>(length) < sizeof(record)) {
+    record[1] = '2';
+    const uint64_t sent = this->evaluation_ms_ + static_cast<uint32_t>(millis() - this->last_publish_ms_);
+    const int extra = std::snprintf(record + length, sizeof(record) - length, ",%.3f,%.3f,%llu,%llu",
+                                    this->adaptive_.r2, this->adaptive_.r4,
+                                    static_cast<unsigned long long>(this->evaluation_ms_), static_cast<unsigned long long>(sent));
+    length = extra > 0 ? length + extra : -1;
+  }
   this->research_record_text_sensor_->publish_state(
       length > 0 && static_cast<size_t>(length) < sizeof(record) ? record : "invalid");
 #endif
 }
 
 void CheckBabyMR60BHA2Component::advance_research_(double now_s) {
-  if (!this->sweep_.busy() && !this->recorded_) return;
+  if (!this->comparing_() && !this->recorded_) return;
   if (!this->sweep_.current(this->processor_, now_s)) {
     this->clear_research_();
     return;
   }
-  if (!this->sweep_.busy()) return;
+  if (!this->comparing_()) return;
   // Cooperative budget between UART service passes. One step can overrun
   // the time target. Measure the actual maximum and skip queued UART work.
   const uint32_t start = micros();
   for (unsigned i = 0; i < 8 && !this->available() && micros() - start < 1500U; ++i) {
-    const bool ready = this->sweep_.step();
+    bool ready = this->adaptive_busy_ ? this->adaptive_.step() : this->sweep_.step();
+    if (ready && !this->adaptive_busy_ && this->research_config_.mask > 31) {
+      const auto &r = this->sweep_.result();
+      this->adaptive_.begin(this->sweep_.times(), this->sweep_.phase(), r.samples, r.rates[0],
+                            r.rates[4], (this->research_config_.mask & 64) != 0);
+      this->adaptive_busy_ = true;
+      ready = false;
+    }
     const uint32_t elapsed = micros() - start;
     this->research_max_slice_us_ = std::max(this->research_max_slice_us_, elapsed);
     if (ready) {
+      this->adaptive_busy_ = false;
+      this->fast_loop_request_.stop();
       this->research_cost_us_ += elapsed;
       if (millis() - this->last_publish_ms_ >= this->publish_interval_ms_) {
         ++this->research_drops_;
@@ -201,7 +227,7 @@ void CheckBabyMR60BHA2Component::loop() {
   if (discard) {
     ++this->uart_discard_events_;
     this->processor_.reset_tracking();
-    if (this->recorded_ || this->sweep_.busy()) this->clear_research_();
+    if (this->recorded_ || this->comparing_()) this->clear_research_();
   }
 
   if (now_ms - this->last_publish_ms_ < this->publish_interval_ms_) {
@@ -209,6 +235,7 @@ void CheckBabyMR60BHA2Component::loop() {
     return;
   }
   this->last_publish_ms_ = now_ms;
+  this->evaluation_ms_ = this->clock_.total_ms();
 
   const uint32_t start_us = micros();
   [[maybe_unused]] const auto out = this->processor_.evaluate(now_s);
@@ -300,14 +327,23 @@ void CheckBabyMR60BHA2Component::loop() {
     this->heartbeat_sensor_->publish_state(static_cast<float>(this->heartbeat_counter_));
   }
 #endif
+#ifdef USE_TEXT_SENSOR
+  if (this->research_tick_text_sensor_ != nullptr && this->research_config_.mask) {
+    char tick[40];
+    std::snprintf(tick, sizeof(tick), "t1,%u,%llu", static_cast<unsigned>(this->heartbeat_counter_),
+                  static_cast<unsigned long long>(this->evaluation_ms_));
+    this->research_tick_text_sensor_->publish_state(tick);
+  }
+#endif
   // No changes to the live output, even when the previous fit missed its deadline.
-  if (this->sweep_.busy()) {
+  if (this->comparing_()) {
     ++this->research_drops_;
     this->clear_research_();
   }
   if (this->research_config_.mask) {
     const uint32_t start = micros();
     const bool accepted = this->sweep_.begin(this->processor_, out, now_s, this->research_config_);
+    if (accepted && this->research_config_.mask > 31) this->fast_loop_request_.start();
     this->research_cost_us_ = micros() - start;
     this->research_max_slice_us_ = std::max(this->research_max_slice_us_, this->research_cost_us_);
     if (!accepted && (this->recorded_ || !this->record_initialized_)) this->clear_research_();

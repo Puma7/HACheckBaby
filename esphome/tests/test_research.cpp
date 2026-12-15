@@ -119,6 +119,8 @@ void test_limits_and_invalidation() {
   CHECK(ResearchSweep::valid_config({0, 6, 0.01f, 0.25f}));
   CHECK(ResearchSweep::valid_config({31, 12, 0.04f, 0.95f}));
   CHECK(!ResearchSweep::valid_config({32}));
+  CHECK(!ResearchSweep::valid_config({81}));
+  CHECK(ResearchSweep::valid_config({49}) && ResearchSweep::valid_config({113}));
   CHECK(!ResearchSweep::valid_config({1, 5}));
   CHECK(!ResearchSweep::valid_config({1, NAN}));
   CHECK(!ResearchSweep::valid_config({1, 13}));
@@ -207,6 +209,16 @@ void test_timestamps_and_bounds() {
   Mr60bha2Processor adult(cfg);
   const auto a = tone(adult, 0.43, 10, 4.5e6, true);
   CHECK(a.from_breath_channel);
+  CHECK(!s.begin(adult, a, 4.5e6 + 12, {113}));
+  Mr60bha2Processor secondary;
+  const auto second = tone(secondary, 0.707, 10, 0, true);
+  CHECK(second.from_breath_channel && second.status == VitalStatus::PERIODIC);
+  CHECK(!s.begin(secondary, second, 12, {49}));
+  CHECK(!s.begin(secondary, second, 12, {113}));
+  Mr60bha2Processor low_band(cfg);
+  const auto low = tone(low_band, 0.43);
+  CHECK(!low.from_breath_channel && low.status == VitalStatus::PERIODIC);
+  CHECK(!s.begin(low_band, low, 12, {113}));
   CHECK(s.begin(adult, a, 4.5e6 + 12, ALL));
   const auto long_uptime = finish(s);
   for (unsigned i = 2; i < 5; ++i) CHECK(std::fabs(long_uptime.rates[i] - 25.8) < 0.04);

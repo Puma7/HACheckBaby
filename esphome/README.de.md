@@ -10,11 +10,13 @@ ESPHome auf dem XIAO ESP32-C6 wertet den UART-Datenstrom des MR60BHA2 aus. Das F
 
 Die Auswertung prüft unter anderem die zeitliche Verteilung der Phasendaten, spektrale Eindeutigkeit und Positionskonflikte. Bei unklarer Zuordnung oder ungeeigneter Signalqualität kann der Status `unusable` sein. `periodic` bezeichnet periodische Bewegung. `no_motion` ist kein medizinischer Befund. Das Verhalten bei Rohwerten und Ausfällen beschreibt der [Leitfaden](../docs/de/vital-sources.md).
 
-## Controller 0.1.0-alpha.2
+## Controller 0.1.0-alpha.3
+
+**[USB-Prüffassung vorbereiten](BENCH.de.md)**. Für den neuen Vergleich wähle **Lab Algorithms → R4**. A, E, R2 und R4 erscheinen gemeinsam. **R2** lässt die aufwendigere R4-Suche aus. **All** behält A–E bei.
 
 Bei widersprüchlichen Positionen oder einer auch im zweiten Kanal stark vertretenen Primärschwingung kann der Controller Werte zurückhalten. Nach einem Zielwechsel verwirft er alte Bewegungsnachweise. Die zusätzliche Prüfung gilt auch bei ausgeschaltetem Labor. Sie kann echte, überlagerte Signale verwerfen. Ein gleichzeitiges Vielfaches der Grundfrequenz im zweiten Kanal bleibt mehrdeutig.
 
-Die [OTA-Anleitung](../docs/development/ota-and-runtime.de.md) erklärt Installation und USB-Wiederherstellung. Wähle auf der ESPHome-Geräteseite in HA **Lab Algorithms → All** für einen paarweisen Vergleich am Prüfstand. Der [Versuchsleitfaden](../docs/development/radar-lab.de.md) beschreibt die fünf Verfahren, Schalter, Parameter und Messprotokolle. Nach jedem Neustart steht die Auswahl auf **Off**. Verwende keine Lab-Entität als CheckBaby-Eingang.
+Die [OTA-Anleitung](../docs/development/ota-and-runtime.de.md) erklärt Installation und USB-Wiederherstellung. Wähle auf der ESPHome-Geräteseite in HA **Lab Algorithms → All** für einen paarweisen Vergleich am Prüfstand. Der [Versuchsleitfaden](../docs/development/radar-lab.de.md) beschreibt die sieben Verfahren, Schalter, Parameter und Messprotokolle. Nach jedem Neustart steht die Auswahl auf **Off**. Verwende keine Lab-Entität als CheckBaby-Eingang.
 
 ## Suchbereiche und beobachtete Grenzen
 

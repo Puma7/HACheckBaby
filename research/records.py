@@ -1,4 +1,4 @@
-"""Summarize local v1 Lab Record lines or a single-entity HA history CSV."""
+"""Summarize local v1/v2 Lab Record lines or a single-entity HA history CSV."""
 
 import argparse
 import csv
@@ -10,7 +10,8 @@ from itertools import chain
 from pathlib import Path
 
 STATES = ("waiting", "off", "unknown", "unavailable")
-METHODS = "ABCDE"
+METHODS = (*"ABCDE", "R2", "R4")
+RATE_FIELDS = (10, 11, 12, 13, 14, 19, 20)
 
 
 def number(value, low, high, *, integer=False, nullable=False):
@@ -27,12 +28,17 @@ def number(value, low, high, *, integer=False, nullable=False):
 
 def decode(fields):
     """Match publish_research_ in checkbaby_mr60bha2.cpp and ResearchSweep."""
-    if len(fields) != 19 or fields[0] != "v1" or fields[3] not in ("I", "A"):
+    if not fields or (fields[0], len(fields)) not in (("v1", 19), ("v2", 23)):
+        raise ValueError("unsupported record layout")
+    adaptive = fields[0] == "v2"
+    if fields[3] not in ("I", "A"):
         raise ValueError("unsupported record layout or profile")
     number(fields[1], 0, 999999, integer=True)
     end = number(fields[2], 0, math.inf)
     profile = fields[3]
-    mask = number(fields[4], 1, 31, integer=True)
+    mask = number(fields[4], 1, 113 if adaptive else 31, integer=True)
+    if adaptive and (profile != "I" or mask not in (49, 113)):
+        raise ValueError("unsupported adaptive preset")
     window = number(fields[5], 6, 12)
     radius = number(fields[6], 0.01, 0.04)
     minimum = number(fields[7], 0.25, 0.95)
@@ -61,6 +67,19 @@ def decode(fields):
                 fit is not None and fit + 0.00056 < minimum
             ):
                 raise ValueError("inconsistent fit")
+    if adaptive:
+        r2, r4 = (number(v, *limits, nullable=True) for v in fields[19:21])
+        if r4 is not None and (mask != 113 or r2 is None):
+            raise ValueError("unexpected R4 estimate")
+        if span < 7 and mask == 113 and r2 != r4:
+            raise ValueError("unexpected change on short support")
+        if r2 is not None and span > (n - 1) / 8 + 0.00052:
+            raise ValueError("adaptive estimate on sparse support")
+        tick = number(fields[21], 0, 2**64 - 1, integer=True)
+        sent = number(fields[22], tick, 2**64 - 1, integer=True)
+        if end * 1000 > tick + 0.0001 or sent - tick >= 3000:
+            raise ValueError("impossible adaptive publication")
+        rates.extend((r2, r4))
     return (profile, mask, window, radius, minimum), rates
 
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### MR60BHA2 controller 0.1.0-alpha.3 · isolated bench
+
+- Add optional R2 and R4 comparisons for accepted total phase in band I. Preserve A–E and v1. Lab defaults to Off. No changes to the normal DSP, CheckBaby inputs or alarm policy.
+- Record lab ticks and paired v2 estimates with controller timestamps. Add [model replay](research/campaign/bench_parity.py), CSV validation and a [private USB build](esphome/BENCH.md).
+- R5 remains offline. Agreement cannot identify which source moved. Board timing, memory and independent mechanical tests are outstanding.
+
 ### MR60BHA2 controller 0.1.0-alpha.2 · bench only
 
 - Both processors invalidate motion evidence after a target swap across a brief range fallback. The two planar position streams must agree in the existing sensor coordinate system. Verify that convention on the actual module, especially for the alternate position frame.

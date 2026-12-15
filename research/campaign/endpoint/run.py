@@ -94,7 +94,7 @@ def generate(seed, fs, scene):
     return Input(seed, fs, scene, stamp, x.astype(np.float32), target)
 
 
-def native(samples):
+def native(samples, *, checkpoints=None):
     compiler = os.environ.get("CXX", "clang++" if os.name == "nt" else "g++")
     with tempfile.TemporaryDirectory() as folder:
         exe = Path(folder) / ("native.exe" if os.name == "nt" else "native")
@@ -106,7 +106,11 @@ def native(samples):
         )
         rows = []
         for s in samples:
-            rows.append(str(len(s.x)))
+            if checkpoints is None:
+                rows.append(str(len(s.x)))
+            else:
+                first, stride = checkpoints(s.fs)
+                rows.append(f"{-len(s.x)} {first} {stride}")
             rows.extend(f"{t:.17g} {x:.9g}" for t, x in zip(s.time, s.x, strict=True))
         result = subprocess.run(
             [exe],

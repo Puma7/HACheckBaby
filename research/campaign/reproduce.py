@@ -35,6 +35,13 @@ SUITES = {
     "interference/run": ("summary.csv", 2),
     "interference/center": ("center.csv", 2),
     "c6/run": ("parity.csv", 2),
+    "r4/run": ("streams.csv", 3),
+    "r4/iq": ("iq.csv", 5),
+    "r4/transfer": ("transfer.csv", 3),
+    "r4/local": ("local.csv", 3),
+    "r4/drift": ("drift.csv", 3),
+    "r5/run": ("streams.csv", 3),
+    "r5/restart": ("restart.csv", 3),
 }
 ERROR_METRICS = {"mae", "p95", "mae_A_common", "delta_mae", "shared_mae", "shared_ref_mae"}
 # These columns are measured in cycles/min. Never relax counts or group membership.

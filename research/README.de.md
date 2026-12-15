@@ -2,6 +2,12 @@
 
 [English](README.md)
 
+[Abschluss der Modellprüfung und Freigabegrenzen für den Prüfstand](../docs/development/radar-lab.de.md)
+
+[R5 untersucht Stopp, Wiederanlauf und die Zuordnung bei zwei Bewegungsquellen](campaign/r5/README.de.md).
+
+[R4 verfolgt erneute Meldungen nach einem Stopp und prüft das adaptive Verfahren auf Gegenbeispiele](campaign/r4/README.de.md).
+
 [R3 prüft schnelle Frequenzwechsel, schwache Signale, konkurrierende Quellen, Reflexionen und eine separate ESP32-C6-Diagnose](campaign/r3/README.de.md).
 
 [R2 untersucht die adaptive Auswahl und schwache Signale](campaign/adaptive/README.de.md). [R1](campaign/README.de.md) umfasst die Wiedergabe durch den tatsächlichen DSP, Störungen, Parameter, Stopps, Controller-Zeitverhalten und Alternativen zur Frequenzanalyse. Sämtliche Daten sind künstlich erzeugt.

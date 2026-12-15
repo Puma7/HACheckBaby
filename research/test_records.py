@@ -20,6 +20,28 @@ def changed(*pairs):
 
 
 class RecordsTests(unittest.TestCase):
+    def test_adaptive_presets(self):
+        row = changed((0, "v2"), (4, "113"), (11, "nan"), (12, "nan"), (15, "nan"))
+        counts, groups = summarize(
+            io.StringIO(row + ",31,32,12000,12001\n" + row + ",31,nan,12000,12002")
+        )
+        self.assertEqual(counts["valid"], 2)
+        group = next(iter(groups.values()))
+        self.assertEqual(set(group), {"A", "E", "R2", "R4"})
+        self.assertEqual(group["R4"].abstained, 1)
+        self.assertEqual(group["R2"].paired, 2)
+        self.assertEqual(group["R4"].total, 2)
+        for bad in (
+            row,
+            row + ",nan,33",
+            row + ",31,99",
+            row.replace(",I,", ",A,") + ",31,32",
+            row.replace(",113,", ",49,") + ",31,32",
+            row.replace("v2", "v1") + ",31,32",
+        ):
+            with self.assertRaises(ValueError):
+                decode((bad + ",12000,12001").split(","))
+
     def test_same_row_and_abstention(self):
         missing = changed((1, "124"), (12, "nan"), (15, "nan"), (11, "30.100"))
         counts, groups = summarize(io.StringIO(SAMPLE + "\n" + missing))

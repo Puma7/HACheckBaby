@@ -10,7 +10,7 @@
 substitutions:
   name: checkbaby-radar-crib
   friendly_name: CheckBaby Radar Crib
-  lab_version: "0.1.0-alpha.2"
+  lab_version: "0.1.0-alpha.3"
 
 esphome:
   name: ${name}
@@ -139,6 +139,8 @@ text_sensor:
       name: "Position Source"
     quality:
       name: "Vital Quality"
+    research_tick:
+      name: "Lab Tick"
     research_record:
       name: "Lab Record"
   - platform: template
@@ -206,6 +208,12 @@ sensor:
     research_e:
       name: "Lab E Split Fit"
       force_update: true
+    research_r2:
+      name: "Lab R2 Adaptive"
+      force_update: true
+    research_r4:
+      name: "Lab R4 Phase Competition"
+      force_update: true
     research_fit_c:
       name: "Lab C Fit Quality"
       force_update: true
@@ -253,7 +261,7 @@ select:
     id: research_mode
     name: "Lab Algorithms"
     entity_category: config
-    options: ["Off", "A", "B", "C", "D", "E", "All", "Custom"]
+    options: ["Off", "A", "B", "C", "D", "E", "All", "Custom", "R2", "R4"]
     update_interval: 2s
     lambda: "return std::string(id(radar_hub).research_mode());"
     set_action:
