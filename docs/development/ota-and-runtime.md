@@ -2,6 +2,8 @@
 
 [Deutsch](ota-and-runtime.de.md) · [ESPHome setup](../../esphome/README.md) · [Bench checks](radar-validation.md)
 
+**For the first USB migration** use the [HA kit](../../esphome/BENCH.md) and [acceptance criteria](../../hardware/first-run.md) first. The older procedure below assumes a known configuration.
+
 Use an instrumented mechanical fixture away from children. Isolate the test device from live alerts. Updates interrupt reporting. CheckBaby is experimental and cannot establish that a baby is safe.
 
 ## What changes on the black kit?
@@ -11,7 +13,7 @@ Check the markings on both boards before choosing an image. The enclosure alone 
 | Layer | How it changes | What to record |
 | --- | --- | --- |
 | Seeed MR60BHA2 radar | Separate, closed firmware. Seeed documents a wired USB procedure using its own tool. | Hardware revision and actual module firmware version, or unknown |
-| XIAO ESP32-C6 | ESPHome reads radar messages over UART and runs the CheckBaby calculations. USB installation and subsequent wireless updates target this controller. | Project `checkbaby.mr60bha2`, version `0.1.0-alpha.5`, source commit, ESPHome build version |
+| XIAO ESP32-C6 | ESPHome reads radar messages over UART and runs the CheckBaby calculations. USB installation and subsequent wireless updates target this controller. | Project `checkbaby.mr60bha2`, version `0.1.0-alpha.6`, source commit, ESPHome build version |
 | Home Assistant | The ESPHome integration exposes controls and diagnostics. ESPHome Device Builder or the ESPHome CLI builds and uploads images. | Integration versions and effective settings for each run |
 
 Keep the radar firmware fixed during comparisons. Seeed's [Home Assistant guide](https://wiki.seeedstudio.com/ha_with_mr60bha2/) and [kit FAQ](https://wiki.seeedstudio.com/getting_started_with_mr60bha2_mmwave_kit/) describe the two update paths. A separate radar update can require reinstalling the XIAO application.

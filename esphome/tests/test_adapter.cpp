@@ -296,6 +296,56 @@ void test_paired_results_and_discard() {
   on.expect_blank();
 }
 
+void test_discard_deadline_accounting() {
+  for (uint32_t resume : {14300U, 16000U, 16001U}) {
+    Rig rig;
+    rig.hub.set_research_mode("R4");
+    rig.until(14000, 1);
+    CHECK(esphome::HighFrequencyLoopRequester::active == 1);
+    CHECK(rig.discards.state == 0 && rig.drops.state == 0);
+
+    // The blocked loop necessarily discards UART data. A pending comparison
+    // is also overdue only if its two-second deadline has been reached.
+    rig.tick(resume);
+    rig.expect_blank();
+    CHECK(esphome::HighFrequencyLoopRequester::active == 0);
+    const unsigned missed = resume >= 16000 ? 1U : 0U;
+    CHECK(rig.drops.state == missed);
+    rig.until(resume + 2000, 1);  // Publish counters even after an early cancellation.
+    CHECK(rig.discards.state == 1 && rig.drops.state == missed);
+    rig.expect_blank();
+  }
+}
+
+void test_delayed_record_publication() {
+  for (uint32_t resume : {15999U, 16000U, 16001U}) {
+    Rig rig;
+    rig.hub.set_research_mode("R4");
+    rig.until(14000, 1);
+    CHECK(esphome::HighFrequencyLoopRequester::active == 1);
+    const unsigned before = rig.record.publications;
+    static uint32_t blocked_until;
+    blocked_until = resume;
+    // A slow numeric sensor callback runs after the computation finished
+    // but before the paired text record can be published.
+    rig.id.on_publish = [](const float &value) {
+      if (std::isfinite(value)) esphome::test_time_ms = blocked_until;
+    };
+    rig.until(15999, 1);
+    CHECK(esphome::millis() == resume);
+    CHECK(esphome::HighFrequencyLoopRequester::active == 0);
+    CHECK(rig.record.publications == before + 1);
+    if (resume < 16000) {
+      CHECK(rig.record.state.find("v2,7,14.000,I,113,") == 0);
+      CHECK(rig.record.state.find(",14000,15999") != std::string::npos);
+    } else {
+      rig.expect_blank();
+    }
+    rig.tick(resume < 16000 ? 16000 : resume);
+    CHECK(rig.drops.state == (resume < 16000 ? 0 : 1));
+  }
+}
+
 void test_target_loss_between_publications(bool timeout) {
   Rig off, on;
   on.hub.set_research_mode("All");
@@ -379,6 +429,8 @@ int main() {
   test_adaptive_presets();
   test_lab_number_steps_and_record();
   test_paired_results_and_discard();
+  test_discard_deadline_accounting();
+  test_delayed_record_publication();
   test_target_loss_between_publications(false);
   test_target_loss_between_publications(true);
   test_changes_and_deadlines();

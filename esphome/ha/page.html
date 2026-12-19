@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="@LANG@"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>CheckBaby · XIAO ESP32-C6 | USB</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f4;color:#142e38;font:16px/1.53 system-ui,sans-serif}
+main{width:min(900px,96%);margin:26px auto 70px}header,section,aside{padding:clamp(16px,4vw,32px);border:1px solid #d6e0de;border-radius:12px;background:white;margin:14px 0}
+header{background:#123b40;color:white}header small{color:#90e1ce;letter-spacing:1.6px}h1{font-size:clamp(23px,4vw,35px);line-height:1.2;margin:13px 0}h2{font-size:21px;margin:0 0 10px;line-height:1.25}h3{font-size:17px;margin:19px 0 6px}
+p{margin:7px 0 12px}aside,.warn{background:#fff3d8;color:#633908;border-color:#ecd194}.warn{border-left:4px solid #c28526;padding:12px}
+a{color:#00675d}ul,ol{padding-left:23px;margin:10px 0}li{margin:7px 0}code{background:#edf4f2;color:#12383d;padding:2px 4px;font-size:.92em;overflow-wrap:anywhere}
+label.check{display:flex;align-items:flex-start;gap:12px;border-top:1px solid #d6e0de;padding:11px 0}input[type=checkbox]{flex-shrink:0;accent-color:#076358;width:19px;height:19px;margin:3px 0}
+select,input[type=text]{font:inherit;width:100%;padding:10px;border:1px solid #74918d;border-radius:6px;margin:6px 0}
+button{color:white;background:#00675d;font:600 16px system-ui;border:none;border-radius:7px;padding:12px 18px;cursor:pointer;margin:8px 0}button:disabled{background:#66747a;cursor:default}
+.small,small{font-size:14px}#state{font-weight:600}footer{padding:12px;overflow-wrap:anywhere}summary{cursor:pointer;color:#00675d;font-weight:600}
+@media print{body{background:white;font-size:10pt}main{width:100%;margin:0}header,section,aside{border:none;margin:0;padding:9px 0}header,header small{color:black;background:white}h2,h3{break-after:avoid}li,label,p{break-inside:avoid}button{display:none}a{color:black}}
+</style></head>
+<body><main>
+<header><small>CHECKBABY  /  MR60BHA2  /  XIAO ESP32-C6  /  4 MB</small>
+<h1>ESPHome Device Builder · @VERSION@</h1>
+<p>ESP-IDF · C++ · ESPHome 2026.11.3 · USB</p></header>
+@CONTENT@
+<footer class="small"><a href="https://wiki.seeedstudio.com/ha_with_mr60bha2/">Seeed MR60BHA2</a> · <a href="https://wiki.seeedstudio.com/xiao_esp32c6_getting_started/">BOOT</a> · <a href="https://esphome.io/install/getting-started/">Device Builder</a> · <a href="https://esphome.io/components/safe_mode/">Safe Mode</a> · <a href="https://esphome.io/components/ota/esphome/">OTA</a> · <a href="https://www.home-assistant.io/integrations/esphome/">HA</a>
+<p>Git · <code>@REVISION@</code></p></footer>
+</main><script>
+"use strict";
+const sources = @SOURCES@;
+const byId = id => document.getElementById(id);
+const host = byId("host"), mode = byId("mode"), save = byId("save");
+const checks = [...document.querySelectorAll('input[type="checkbox"]')];
+function check() {
+  const valid = /^[a-z0-9][a-z0-9-]{0,29}[a-z0-9]$/.test(host.value) && !/^[0-9]+$/.test(host.value);
+  const known = Object.hasOwn(sources, mode.value);
+  byId("password").hidden = mode.value !== "password";
+  byId("badname").hidden = valid;
+  save.disabled = !known || !valid || !checks.every(c => c.checked);
+  byId("ready").hidden = save.disabled;
+  byId("saved").hidden = true;
+  return !save.disabled;
+}
+function resetChecks() {
+  checks.forEach(c => c.checked = false);
+  check();
+}
+host.oninput = mode.onchange = resetChecks;
+checks.forEach(c => c.onchange = check);
+window.addEventListener("pageshow",resetChecks);
+save.onclick = () => {
+  if (!check()) return;
+  const config = sources[mode.value].replace("__HOSTNAME__",host.value);
+  const link = document.createElement("a");
+  link.download = "@FILENAME@";
+  link.href = URL.createObjectURL(new Blob([config],{type:"text/yaml;charset=utf-8"}));
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href),30000);
+  byId("saved").hidden = false;
+};
+check();
+</script></body></html>

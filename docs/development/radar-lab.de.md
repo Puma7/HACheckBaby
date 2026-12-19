@@ -2,7 +2,7 @@
 
 [English](radar-lab.md) · [Installation und OTA](ota-and-runtime.de.md) · [Abnahmeprotokoll](radar-validation.de.md) · [Simulation der Firmware](../../research/embedded/README.de.md) · [14 Offline-Verfahren](../../research/README.de.md)
 
-**Controller 0.1.0-alpha.5 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
+**Controller 0.1.0-alpha.6 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
 
 [Fristentest mit Alpha 3 bis 5](../../research/campaign/deadlines/README.de.md). Am Prüfstand mit R2 beginnen. R4 erst nach dem Vergleich der Laufzeiten zuschalten. Der neue Host-Messwert für den adaptiven Arbeitsspeicher beträgt 6.984 Byte.
 

@@ -1,6 +1,12 @@
-# CheckBaby 0.1.0-alpha.5 · USB bench candidate
+# CheckBaby 0.1.0-alpha.6 · USB bench candidate
 
 For the Seeed MR60BHA2 kit with **XIAO ESP32-C6, 4 MB**. Isolated mechanical fixture only. Verify both board markings. Only the XIAO is updated. Disconnect alarms. No use with children. This is not a medical device.
+
+## Existing Home Assistant device
+
+In the full checkout run `python esphome/ha_package.py` to create `esphome/dist/CheckBaby-ESPHome-HA-Alpha6.zip`. Extract everything and open **Start.en.html**. It contains instructions, a local YAML exporter, the nine component files, a helper to read your own 4 MB flash twice and a blank test log. No private credentials or installable binary are included.
+
+A stock device can lack a Device Builder configuration. Use the existing hostname including any MAC suffix once. Preserve the existing API key. Create one privately only for a confirmed unencrypted API. Select encrypted OTA for USB migration from stock firmware. Do not use the MR60FDA2 V2.0 listing in the archive linked by Seeed for the MR60BHA2. Verify backup, recovery and alarm isolation first. The alternate command-line method below uses a fixed hostname and an OTA password.
 
 ## Before flashing
 
@@ -21,7 +27,7 @@ uv run --no-project --python 3.13 --with esphome==2026.11.3 bench.py --build
 
 **Check R2 with references A and E first.** Add R4 only after a stable initial test. At 25 Hz and 10 ms loop spacing R4 met all 2,469 simulated deadlines. With seven steps per pass instead of eight it missed one. At steps and stops, check the reference at both capture and publication. An old rate can persist after a stop. The simulation cannot establish C6 compute time. Stop on any increase in **Lab Missed Deadlines** and record the parameters and latest snapshot ID.
 
-1. Pair the ESPHome device in Home Assistant with the private API key. Verify **Controller Firmware** reads `0.1.0-alpha.5`. Log **Radar Firmware** separately. **Lab Algorithms** boots **Off**. Check heartbeat every 2 seconds, fresh UART data, source, quality, error counters and stack headroom. Disconnect and reconnect. Stale values must never count as new measurements.
+1. Pair the ESPHome device in Home Assistant with the private API key. Verify **Controller Firmware** reads `0.1.0-alpha.6`. Log **Radar Firmware** separately. **Lab Algorithms** boots **Off**. Check heartbeat every 2 seconds, fresh UART data, source, quality, error counters and stack headroom. Disconnect and reconnect. Stale values must never count as new measurements.
 2. Run an independently measured mechanical target at 42 cycles/min. Use the **Infant (20-90/min)** frequency band. Adaptive runs require accepted total phase. A different channel, missing occupancy, gross movement or unusable input can keep the state at `waiting`. Keep thresholds unchanged.
 3. Repeat with **Off**, **All** (A–E), **R2** (A, E, R2) and **R4** (A, E, R2, R4). Start with a 12 s window, 0.02 Hz radius and 0.50 minimum fit. Allow at least one full stable window before scoring. Changing an A–E switch exits the adaptive preset. Keep all lab entities out of CheckBaby inputs.
 4. Log **Lab Tick**, **Lab Record**, heartbeat and HA arrivals against an independent clock. Cover steady motion, a step to 50/min, weak motion, stop at the current position, restart and an empty fixture. Repeat the stop with an additional source at 45/min. A report can be caused entirely by that source. Count missing reports separately. Log firmware, clock and configuration per session.

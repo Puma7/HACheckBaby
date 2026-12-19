@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### MR60BHA2 controller 0.1.0-alpha.6 · isolated bench
+
+- Count overdue evaluations interrupted by a UART discard and reject a paired record that crosses the deadline during publication. Individual sensor updates remain separate.
+- Reproduce the [HA USB kit](esphome/BENCH.md) from source. Validate both OTA modes with disposable settings and include a read-only backup helper.
+- Document [delivery lag](research/campaign/deadlines/delivery.md) and the [first hardware run](hardware/first-run.md). No change to live estimates or alarm rules.
+
 ### MR60BHA2 controller 0.1.0-alpha.5 · isolated bench
 
 - Search around the prior first and reuse common R4 residuals. Keep the existing loop budget, publication interval and live signal processing.

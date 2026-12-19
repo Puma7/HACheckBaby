@@ -15,7 +15,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
 CONFIG = "mr60bha2-checkbaby.yaml"
-RELEASE = "0.1.0-alpha.5"
+RELEASE = "0.1.0-alpha.6"
 ESP = "2026.11.3"
 COMPONENT = "components/checkbaby_mr60bha2/"
 FILES = (

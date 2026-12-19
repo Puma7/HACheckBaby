@@ -23,6 +23,7 @@ class Component {
 template<typename T> struct TestEntity {
   T state{};
   unsigned publications = 0;
+  void (*on_publish)(const T &) = nullptr;
   bool valid = false;
   bool has_state() const { return valid; }
   void invalidate_state() { valid = false; }
@@ -30,6 +31,7 @@ template<typename T> struct TestEntity {
     state = value;
     ++publications;
     valid = true;
+    if (on_publish != nullptr) on_publish(value);
   }
 };
 }  // namespace esphome

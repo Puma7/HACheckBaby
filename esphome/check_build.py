@@ -11,6 +11,8 @@ import tempfile
 
 import yaml
 
+import ha_package
+
 HERE = Path(__file__).resolve().parent
 CUSTOM = HERE / "mr60bha2-checkbaby.yaml"
 STOCK = HERE.parent / "docs/examples/esphome-mr60bha2.yaml"
@@ -78,6 +80,39 @@ def check_templates() -> None:
             raise ValueError(f"Missing diagnostic {key}")
 
 
+def check_ha_exports(folder: Path, dummy: dict[str, str], command: list[str]) -> None:
+    # Build exactly the same two templates emitted by the offline HA kit.
+    # A fictitious 31-character node tests the factory MAC suffix boundary.
+    for mode in ha_package.MODES:
+        target = folder / ("ha-" + mode)
+        for key, data in ha_package.component_files().items():
+            file = target / key
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+        name = "seeedstudio-mr60bha2-kit-abcdef"
+        config = ha_package.configuration(mode, name)
+        (target / ha_package.OUTPUT).write_text(config, encoding="utf-8")
+        values = {
+            "cb6_" + k: v
+            for k, v in dummy.items()
+            if mode == "password" or k != "ota_password"
+        }
+        (target / "secrets.yaml").write_text(yaml.safe_dump(values), encoding="utf-8")
+        print(f"HA export {mode} with disposable credentials", flush=True)
+        for action in ("config", "compile"):
+            subprocess.run(
+                [*command, action, ha_package.OUTPUT], cwd=target, check=True
+            )
+        images = list(target.rglob("firmware.factory.bin"))
+        if len(images) != 1 or not 65536 < images[0].stat().st_size <= 4194304:
+            raise ValueError(f"Missing or unexpected {mode} HA image")
+        with images[0].open("rb") as stream:
+            header = stream.read(24)
+        if header[0] != 0xE9 or int.from_bytes(header[12:14], "little") != 13:
+            raise ValueError("Expected a C6 factory image")
+        print(f"HA export {mode} factory image checked", flush=True)
+
+
 def compile_c6(folder: Path) -> None:
     """Use disposable settings even if a developer keeps real secrets beside the YAML."""
     shutil.copytree(HERE / "components", folder / "components", ignore=shutil.ignore_patterns("__pycache__"))
@@ -104,6 +139,7 @@ def compile_c6(folder: Path) -> None:
         if not result.returncode or "Expected finite bounds" not in result.stdout + result.stderr:
             raise ValueError(f"Failed to reject invalid {axis} bounds as expected")
     subprocess.run([*command, "compile", CUSTOM.name], cwd=folder, check=True)
+    check_ha_exports(folder, dummy, command)
     # Separate synthetic link probe. Nothing is injected into the live image.
     shutil.copyfile(PROBE, folder / PROBE.name)
     for header in ("c6_crossings.h", "c6_adaptive.h"):
@@ -116,6 +152,8 @@ if __name__ == "__main__":
     parser.add_argument("--check-only", action="store_true", help="Run the portable YAML wiring checks only")
     args = parser.parse_args()
     check_templates()
+    for test in ("test_bench.py", "test_ha_package.py"):
+        subprocess.run([sys.executable, HERE / "tests" / test],check=True)
     print("Radar adapter wiring checks passed", flush=True)
     if not args.check_only:
         with tempfile.TemporaryDirectory(prefix="radar-build-") as directory:

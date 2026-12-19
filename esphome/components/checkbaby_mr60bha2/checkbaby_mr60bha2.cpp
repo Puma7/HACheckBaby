@@ -157,6 +157,14 @@ void CheckBabyMR60BHA2Component::publish_research_(bool ready) {
                                     static_cast<unsigned long long>(this->evaluation_ms_), static_cast<unsigned long long>(sent));
     length = extra > 0 ? length + extra : -1;
   }
+  // Sensor callbacks and formatting consume time after the last fit step.
+  // Never send an overdue paired record. The clear path publishes only
+  // blank numeric states and "waiting", returning before this guard.
+  if (millis() - this->last_publish_ms_ >= this->publish_interval_ms_) {
+    ++this->research_drops_;
+    this->clear_research_();
+    return;
+  }
   this->research_record_text_sensor_->publish_state(
       length > 0 && static_cast<size_t>(length) < sizeof(record) ? record : "invalid");
 #endif
@@ -226,6 +234,10 @@ void CheckBabyMR60BHA2Component::loop() {
   }
   if (discard) {
     ++this->uart_discard_events_;
+    // A stalled loop can lose UART data and miss the same pending deadline.
+    // Count it before clearing the pending job, but not for early cancellations.
+    if (this->comparing_() && now_ms - this->last_publish_ms_ >= this->publish_interval_ms_)
+      ++this->research_drops_;
     this->processor_.reset_tracking();
     if (this->recorded_ || this->comparing_()) this->clear_research_();
   }
