@@ -29,9 +29,11 @@ Clang 21.1.6, Python 3.12.6, Windows. All 1,062,960 paired passes matched. Of 11
 | Mode | Interval (ms) | Started | Records | Missed deadline | Cancelled | Pending at cutoff |
 |---|---:|---:|---:|---:|---:|---:|
 | A | All intervals | 4,446 | 4,380 | 0 | 0 | 66 |
-| All | 500 | 3,098 | 1,892 | 1,156 | 9 | 41 |
+| All | 500 | 3,098 | 1,892 | 1,160 | 5 | 41 |
 | All | 2,000 | 812 | 712 | 51 | 9 | 40 |
 | All | 3,000 | 536 | 500 | 30 | 0 | 6 |
+
+**Alpha 6 correction.** In All mode with a 500 ms publication period and 400 µs per clock read, work was pending at 22,400 ms for a 22,500 ms deadline. Resuming after 250 or 500 ms was late. At both 10 and 25 Hz those four UART discards now count as missed deadlines instead of early cancellations. The test checks the deadline independently against scheduled service times before each discard. Compared with [alpha 5](https://github.com/Puma7/HACheckBaby/blob/f3fe00706e8aa1a2496850d7a47e540a10ff2cf2/research/campaign/timing/aggregate.csv), all other columns and the remaining 308 rows are unchanged. The 500 ms interval is a stress test. The USB bench candidate publishes every two seconds.
 
 At 25 Hz, 2,000 ms, All and 400 µs, steady service completed 17 of 18 starts with one pending. With service only at sample arrivals, 17 missed their deadline and one remained pending.
 

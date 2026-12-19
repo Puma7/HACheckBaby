@@ -29,9 +29,11 @@ Clang 21.1.6, Python 3.12.6, Windows. Alle 1.062.960 paarweisen Vergleiche stimm
 | Modus | Intervall (ms) | Gestartet | Datensätze | Frist verpasst | Abgebrochen | Am Ende offen |
 |---|---:|---:|---:|---:|---:|---:|
 | A | Alle Intervalle | 4.446 | 4.380 | 0 | 0 | 66 |
-| All | 500 | 3.098 | 1.892 | 1.156 | 9 | 41 |
+| All | 500 | 3.098 | 1.892 | 1.160 | 5 | 41 |
 | All | 2.000 | 812 | 712 | 51 | 9 | 40 |
 | All | 3.000 | 536 | 500 | 30 | 0 | 6 |
+
+**Korrektur in Alpha 6.** Im Modus All mit 500 ms Veröffentlichungsintervall und 400 µs je Uhrabfrage blieb bei 22.400 ms Arbeit für den Termin 22.500 ms offen. Die nächste Bedienung nach 250 bzw. 500 ms war zu spät. Bei 10 und 25 Hz zählen diese vier UART-Verwerfungen jetzt als verpasste Fristen statt als vorzeitige Abbrüche. Der Test prüft die Fälligkeit vor jedem Verwerfen unabhängig anhand der Aufrufzeiten. Verglichen mit [Alpha 5](https://github.com/Puma7/HACheckBaby/blob/f3fe00706e8aa1a2496850d7a47e540a10ff2cf2/research/campaign/timing/aggregate.csv) blieben alle anderen Spalten und die übrigen 308 Zeilen gleich. Die 500 ms sind ein Belastungstest. Die USB-Prüffassung veröffentlicht regulär alle zwei Sekunden.
 
 Bei 25 Hz, 2.000 ms, All und 400 µs schloss der Adapter im 10-ms-Takt 17 von 18 Berechnungen ab. Eine blieb offen. Bei Aufrufen nur zum Dateneingang verpassten 17 die Frist und eine blieb offen.
 

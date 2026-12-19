@@ -30,9 +30,9 @@
       "different_rows": 0
     },
     "timing/run": {
-      "sha256": "6aedc940758e9a1b9db99d0c8b2f5c3dfd9a393dcb419df4420e371a7302814a",
+      "sha256": "3ed19cbdd7f0b37649d3e62b31b8461fe55b928b9eb86854b84c5e72a7eba66e",
       "rows": 312,
-      "reference_sha256": "6aedc940758e9a1b9db99d0c8b2f5c3dfd9a393dcb419df4420e371a7302814a",
+      "reference_sha256": "3ed19cbdd7f0b37649d3e62b31b8461fe55b928b9eb86854b84c5e72a7eba66e",
       "different_rows": 0
     },
     "parameters/run": {

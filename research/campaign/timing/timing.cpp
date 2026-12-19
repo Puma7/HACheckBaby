@@ -193,6 +193,9 @@ void run(const Trial &trial) {
     const auto previous_beat = on.beat.publications;
     const auto previous_record = on.record.publications;
     const auto previous_discards = on.hub.discards();
+    const auto previous_misses = on.hub.deadlines();
+    // Independent of the adapter clock and its discard/reset order.
+    const bool due = on.hub.pending() && t - stats.last_publication >= trial.publish_ms;
     off.service(origin + t, trial.cost_us);
     on.service(origin + t, trial.cost_us);
     ++stats.passes;
@@ -211,6 +214,10 @@ void run(const Trial &trial) {
       if (on.record.state != "waiting") ++stats.kept;
     }
     const bool discarded = on.hub.discards() != previous_discards;
+    if (discarded) {
+      require(on.hub.deadlines() - previous_misses == (due ? 1U : 0U),
+              trial, t, "incorrect deadline accounting at UART discard");
+    }
     if (discarded || schedule.batches != previous_batches || t - schedule.last_rx_ms > 300) {
       require(!on.hub.pending() && on.record.state == "waiting" && std::isnan(on.id.state) &&
               std::isnan(on.lab_a.state), trial, t, "record survived invalid input");
