@@ -199,7 +199,7 @@ Zur Uhrzeit in „Uhrzeit des Morgenberichts“ (Standard 7:00, 0 = aus) sendet 
 - die mittlere Atem- und Herzfrequenz des Radars im Schlaf neben dem eigenen Schnitt (ab 3 früheren Nächten mit Messwerten);
 - ein Hinweis, wenn diese Nacht deutlich über dem Schnitt lag: die Herzfrequenz um mehr als 15 pro Minute, die Atemfrequenz um mehr als ein Viertel. Ein warmes Zimmer, eine Erkältung oder Fieber können das bewirken. Das ist eine Information für den Morgen, nie ein Alarm, und CheckBaby ist kein Medizinprodukt.
 
-Die Nacht wird beim Senden des Berichts festgehalten; ist der Bericht aus, um 12 Uhr. War Home Assistant zur Berichtszeit aus, wird ein Bericht, der mehr als 2 Stunden zu spät käme, nicht mehr gesendet.
+Der Bericht zeigt die Nacht bis dahin. Festgehalten wird die Nacht selbst um 12 Uhr, unabhängig von der Berichtszeit, damit ein früher Bericht (etwa 05:30 bei einem Kind, das bis 07:00 schläft) den Rest der Nacht nicht abschneidet. Konnte eine Nacht um 12 Uhr nicht festgehalten werden (Home Assistant war aus), geschieht das, wenn um 18 Uhr die nächste Nacht beginnt. War Home Assistant zur Berichtszeit aus, wird ein Bericht, der mehr als 2 Stunden zu spät käme, nicht mehr gesendet. Liegt die Berichtszeit vor dem Aufwachen, kommt der Bericht, während das Kind noch schläft.
 
 ### Beispiel: einen Rückgabewert verwenden
 

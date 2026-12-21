@@ -138,3 +138,30 @@ def test_morning_report_text() -> None:
     )
     assert "own average 110.0" in high
     assert "not a medical device" in high
+
+
+T0 = 1_800_000_000.0
+
+
+def test_reported_night_survives_a_restart_and_old_data_counts_as_reported() -> None:
+    history = NightHistory()
+    history.close(T0, coughs=0, slept_s=3600, wakeups=0)
+    history.reported = T0 + DAY
+    restored = NightHistory()
+    restored.restore(history.to_dict())
+    assert restored.reported == T0 + DAY
+
+    legacy = history.to_dict()
+    del legacy["reported"]
+    restored = NightHistory()
+    restored.restore(legacy)
+    assert restored.reported == T0  # recorded meant reported before
+    empty = NightHistory()
+    empty.restore({"nights": [], "reported": "x"})
+    assert empty.reported is None
+
+
+def test_preview_does_not_record() -> None:
+    history = NightHistory()
+    trend = history.preview(T0, coughs=2, slept_s=3600, wakeups=1)
+    assert trend["coughs"] == 2 and history.nights == [] and not history.closed(T0)
