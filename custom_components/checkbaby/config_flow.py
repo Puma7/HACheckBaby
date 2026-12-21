@@ -235,18 +235,24 @@ def _overlap(data: dict[str, Any]) -> bool:
     return any(lists[i] & lists[j] for i in range(3) for j in range(i + 1, 3))
 
 
+# One level of an MQTT topic that is safe to subscribe to: not empty, no
+# wildcard, no separator and no whitespace.
+_MQTT_LEVEL = re.compile(r"[^\s/+#]+")
+
+
 def validate_place(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
     """Clean sleep place input and report what is missing."""
-    data = {
-        key: value.strip() if isinstance(value, str) else value
-        for key, value in user_input.items()
-        if value not in (None, "")
-    }
+    stripped = {key: value.strip() if isinstance(value, str) else value for key, value in user_input.items()}
+    data = {key: value for key, value in stripped.items() if value not in (None, "")}
     errors: dict[str, str] = {}
     if not str(data.get(CONF_PLACE_NAME, "")).strip():
         errors[CONF_PLACE_NAME] = "name_required"
     if data.get(CONF_ENGINE_ID) and not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(data[CONF_ENGINE_ID])):
         errors[CONF_ENGINE_ID] = "bad_engine_id"
+    for key in (CONF_FRIGATE_CAMERA, CONF_BED_ZONE):
+        # Both become one level of an MQTT topic: a wildcard would listen to every camera.
+        if key in data and not _MQTT_LEVEL.fullmatch(str(data[key])):
+            errors[key] = "bad_mqtt_name"
     has_source = any(
         data.get(key)
         for key in (
@@ -287,9 +293,12 @@ def validate_targets(user_input: dict[str, Any]) -> dict[str, str]:
     return {"base": "only_babysitter" if user_input.get(CONF_BABYSITTER_SERVICE) else "no_alert_target"}
 
 
-def validate_nothing(user_input: dict[str, Any]) -> dict[str, str]:
-    """Accept a page whose fields are all optional."""
-    return {}
+def validate_devices(user_input: dict[str, Any]) -> dict[str, str]:
+    """Report a Frigate topic prefix that would subscribe to wildcards or to nothing."""
+    levels = str(user_input.get(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip().strip("/").split("/")
+    if all(_MQTT_LEVEL.fullmatch(level) for level in levels):
+        return {}
+    return {CONF_TOPIC_PREFIX: "bad_topic_prefix"}
 
 
 def validate_ai(user_input: dict[str, Any]) -> dict[str, str]:
@@ -429,7 +438,7 @@ class CheckBabyOptionsFlow(OptionsFlow):
 
     async def async_step_devices(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Other connected devices and settings."""
-        return self._section("devices", user_input, validate_nothing)
+        return self._section("devices", user_input, validate_devices)
 
     def _section(
         self,

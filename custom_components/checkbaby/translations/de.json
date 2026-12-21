@@ -98,6 +98,7 @@
     "error": {
       "duplicate_place": "Bitte einen eindeutigen Namen für den Schlafplatz wählen.",
       "bad_engine_id": "1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.",
+      "bad_mqtt_name": "Den Namen genau wie in Frigate eingeben, ohne Leerzeichen, „/“, „+“ oder „#“.",
       "name_required": "Bitte einen Namen eingeben.",
       "no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
       "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
@@ -107,6 +108,7 @@
       "no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
       "only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.",
       "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
+      "bad_topic_prefix": "Ein Topic-Präfix wie „frigate“ eingeben: nicht leer, ohne Leerzeichen, „+“, „#“ oder leere Ebenen („//“).",
       "must_acknowledge": "Bitte den Hinweis bestätigen, um fortzufahren."
     },
     "abort": {
@@ -179,7 +181,8 @@
     "error": {
       "no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
       "only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.",
-      "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen."
+      "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
+      "bad_topic_prefix": "Ein Topic-Präfix wie „frigate“ eingeben: nicht leer, ohne Leerzeichen, „+“, „#“ oder leere Ebenen („//“)."
     }
   },
   "config_subentries": {
@@ -294,6 +297,7 @@
       "error": {
         "duplicate_place": "Bitte einen eindeutigen Namen für den Schlafplatz wählen.",
         "bad_engine_id": "1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.",
+        "bad_mqtt_name": "Den Namen genau wie in Frigate eingeben, ohne Leerzeichen, „/“, „+“ oder „#“.",
         "name_required": "Bitte einen Namen eingeben.",
         "no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
         "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
