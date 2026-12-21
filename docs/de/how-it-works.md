@@ -236,6 +236,8 @@ Grundpegel und Abstand entscheiden zwischen „Schläft", „Unruhig" und „Wac
 
 Wenn du auf der Optionsseite „Weitere Geräte und Einstellungen" einen Lautsprecher und im Schlafplatz die Adresse eines Ton-Streams einträgst und den Schalter **Ton-Weiterleitung** einschaltest, spielt CheckBaby den Stream nach zwei Sekunden Geräusch oder Weinen auf dem Lautsprecher ab und beendet ihn nach 60 Sekunden Ruhe. Das funktioniert nur, solange die Überwachung an und der Privatmodus aus ist. Ob dein Lautsprecher den Stream abspielt und mit welcher Verzögerung, musst du ausprobieren; das ist ungetestet.
 
+Über die Weiterleitung hörst du alle im Kinderzimmer live mit, nicht nur das Kind. Sag es Babysittern und Besuch; siehe [Aufnehmen oder Mithören anderer Personen](safety-and-privacy.md#aufnehmen-oder-mithören-anderer-personen).
+
 ## Privatmodus
 
 Der Schalter **Privatmodus** ist für Momente wie das Stillen vor der Kamera gedacht.

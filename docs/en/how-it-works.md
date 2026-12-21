@@ -236,6 +236,8 @@ The noise floor and the margin decide between "Asleep", "Restless" and "Awake" a
 
 If you set a speaker on the options page "Other devices and settings", an audio stream address in the sleep place and turn on the switch **Audio relay**, CheckBaby plays the stream on the speaker after two seconds of noise or crying and stops it after 60 seconds of quiet. It works only while Monitoring is on and privacy mode is off. Whether your speaker plays the stream, and with what delay, has to be tried; this is untested.
 
+The relay lets you hear everyone in the nursery live, not only the child. Tell babysitters and visitors; see [Recording or listening to other people's speech](safety-and-privacy.md#recording-or-listening-to-other-peoples-speech).
+
 ## Privacy mode
 
 The switch **Privacy mode** is meant for moments such as nursing in front of the camera.
