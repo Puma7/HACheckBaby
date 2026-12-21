@@ -265,7 +265,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.async_refresh_now()
 
     async def async_stop(self) -> None:
-        """Unsubscribe everything and save."""
+        """Unsubscribe everything, switch off this child's local alarm and save.
+
+        A reload switches the alarm on again if the restored alerts still want it.
+        """
         self._stopping = True
         self._context += 1
         self.notifier.heartbeat_targets(self.settings.armed, False)
@@ -275,6 +278,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             unsub()
         self._unsubs.clear()
         self._source_unsubs.clear()
+        await self.notifier.async_release()
         await self._store.async_save(self._data_to_save())
 
     def _data_to_save(self) -> dict[str, Any]:

@@ -136,6 +136,8 @@ Das Feld „Lokaler Alarm (Sirene, Licht, Schalter)" ist für Geräte, die Home 
 
 Das Gerät muss in Home Assistant erreichbar sein. Eine smarte Lampe, die am Wandschalter aus ist, bleibt dunkel; die Ausfallüberwachung meldet das als `local_alarm`, siehe [Ausfallüberwachung](#die-ausfallüberwachung).
 
+Wird der Eintrag eines Kindes deaktiviert, gelöscht oder neu geladen, schaltet CheckBaby jeden lokalen Alarm aus, den es eingeschaltet hat, sofern ihn kein anderes Kind noch braucht. Ein Gerät, das schon an war, bevor CheckBaby es geschaltet hat, bleibt unberührt. Nach dem Neuladen schaltet der Alarm wieder ein, wenn ein wiederhergestellter Alarm ihn noch braucht; dazwischen ist er einige Sekunden still.
+
 ### Wanddisplays und Tablets
 
 Ein Wanddisplay oder ein Tablet, das ein Dashboard von Home Assistant zeigt, kann Alarme ebenfalls anzeigen:
