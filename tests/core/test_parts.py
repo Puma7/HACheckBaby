@@ -469,8 +469,8 @@ def test_unhealthy_source_is_a_problem_even_during_grace() -> None:
 
 @pytest.mark.parametrize(
     ("temperature", "expected"),
-    [(None, None), (15.0, "tog_3_5"), (17.0, "tog_2_5_plus_layer"), (20.0, "tog_2_5"),
-     (22.0, "tog_1_0"), (25.0, "tog_0_5"), (28.0, "tog_0_2")],
+    [(None, None), (15.0, "tog_3_5"), (17.0, "tog_2_5_plus_layer"), (19.9, "tog_2_5"), (20.0, "tog_1_0"),
+     (20.9, "tog_1_0"), (22.0, "tog_1_0"), (25.0, "tog_0_5"), (28.0, "tog_0_2")],
 )  # fmt: skip
 def test_sleeping_bag_suggestion(temperature: float | None, expected: str | None) -> None:
     assert tog_recommendation(temperature) == expected

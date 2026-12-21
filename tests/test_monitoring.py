@@ -700,7 +700,7 @@ async def test_frigate_camera_wins_over_mapped_entities_and_fahrenheit_is_conver
     assert state_of(hass, entry, "binary_sensor", "motion") == "on"
     assert float(state_of(hass, entry, "sensor", "noise_level")) < -40
     assert entry.runtime_data.coordinator.monitor.signals.temperature == pytest.approx(20.0)
-    assert state_of(hass, entry, "sensor", "sleeping_bag") == "tog_2_5"
+    assert state_of(hass, entry, "sensor", "sleeping_bag") == "tog_1_0"  # 20 °C: the lighter bag
 
 
 async def test_constant_level_from_an_entity_is_not_a_dead_microphone(

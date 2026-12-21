@@ -9,12 +9,16 @@ from .types import AlertLevel
 # Outside the range by more than this many degrees is a warning, not a hint.
 WARNING_MARGIN_C = 3.0
 
-# Sleeping bag thickness by room temperature: upper bound in degrees Celsius
-# and the usual manufacturer guidance. A guideline, not a rule.
+# Sleeping bag thickness by room temperature: upper bound in degrees Celsius.
+# The common chart (for example South Tees NHS Trust,
+# https://www.southtees.nhs.uk/?p=48625): 2.5 TOG for 16-20 °C, 1.0 TOG for
+# 20-24 °C, 0.5 TOG for 24-27 °C. At an edge the lighter bag is suggested,
+# because overheating is the risk. A guideline, not a rule: the child's neck
+# or chest tells whether it is too warm or too cold.
 _TOG_STEPS: tuple[tuple[float, str], ...] = (
     (16.0, "tog_3_5"),
     (18.0, "tog_2_5_plus_layer"),
-    (21.0, "tog_2_5"),
+    (20.0, "tog_2_5"),
     (24.0, "tog_1_0"),
     (27.0, "tog_0_5"),
 )

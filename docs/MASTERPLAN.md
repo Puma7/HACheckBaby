@@ -28,7 +28,7 @@ Ein lokales, smartes Babyphone für Home Assistant, das auf Frigate aufsetzt und
 
 Dieser Abschnitt steht absichtlich vorne, weil er Architektur und Wortwahl bestimmt.
 
-**Plötzlicher Kindstod (SIDS).** Kein Überwachungsgerät hat bisher nachgewiesen, dass es SIDS verhindert. Die American Academy of Pediatrics rät in ihrer Empfehlung von 2022 ausdrücklich davon ab, Heimmonitore als Strategie zur SIDS-Risikosenkung einzusetzen. Die Nutzung ist nicht schädlich, aber sie ersetzt die belegten Maßnahmen nicht: Rückenlage, feste flache Unterlage, eigenes Bett im Elternzimmer, keine losen Decken/Kissen/Kuscheltiere, nicht überwärmen, rauchfrei.
+**Plötzlicher Kindstod (SIDS).** Kein Überwachungsgerät hat bisher nachgewiesen, dass es SIDS verhindert. Die American Academy of Pediatrics rät in ihrer Empfehlung von 2022 ausdrücklich davon ab, Heimmonitore als Strategie zur SIDS-Risikosenkung einzusetzen. Laut AAP gibt es keinen Beleg, dass handelsübliche Geräte diese Todesfälle verringern, und sie können Eltern in falscher Sicherheit wiegen. Ein Monitor ersetzt die belegten Maßnahmen nicht: Rückenlage, feste flache Unterlage, eigenes Bett im Elternzimmer, keine losen Decken/Kissen/Kuscheltiere, nicht überwärmen, rauchfrei.
 
 Daraus folgt für uns:
 
@@ -333,7 +333,7 @@ Der Funktionstest lässt sich jederzeit wiederholen; eine monatliche Erinnerung 
 - **Bilder in Benachrichtigungen:** Das Handy lädt Schnappschüsse von Home Assistant; von unterwegs braucht das die externe Adresse. Einstellbar ohne Bildvorschau auf dem Sperrbildschirm.
 - **Speicherung:** Aufzeichnung und Aufbewahrungsdauer liegen bei Frigate; Empfehlung für die Kamera im Elternschlafzimmer ist keine oder sehr kurze Aufzeichnung. Die Integration speichert Ereignisprotokoll und Schlafdaten lokal, Bilder nur im ausdrücklich eingeschalteten Fehlersuch-Archiv.
 - **Keine Telemetrie:** Das Projekt sendet nichts an uns oder Dritte. Einzige Ausnahme ist der vom Nutzer gewählte Cloud-KI-Anbieter.
-- **Tonaufnahmen anderer Personen:** In Deutschland ist das heimliche Aufzeichnen nichtöffentlicher Gespräche strafbar (§ 201 StGB). Babysitter und Besuch müssen wissen, dass Kamera und Mikrofon laufen. Der Babysitter-Modus zeigt dazu einen Hinweis; die Doku erklärt es. Das ist ein Hinweis, keine Rechtsberatung.
+- **Aufnehmen und Mithören anderer Personen:** In Deutschland kann das unbefugte Aufnehmen des nichtöffentlich gesprochenen Worts und das Mithören mit einem Abhörgerät strafbar sein (§ 201 StGB); Letzteres betrifft auch die Ton-Weiterleitung. Babysitter und Besuch müssen wissen, dass Kamera und Mikrofon laufen. Der Babysitter-Modus zeigt dazu keinen eigenen Hinweis; die Doku erklärt es, und das Sagen bleibt Sache der Eltern. Das ist ein Hinweis, keine Rechtsberatung.
 - **Zweckbestimmung:** siehe Abschnitt 2.
 
 ---
