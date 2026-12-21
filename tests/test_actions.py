@@ -568,7 +568,7 @@ async def test_diagnostics_leave_out_names_of_phones_rooms_and_devices(
         "dashboard_path": "/lovelace-mia",
     }
     place = {
-        "frigate_camera": "mias_zimmer", "bed_zone": "mias_bett", "camera_entity": "camera.mias_zimmer",
+        "frigate_camera": "mias_zimmer", "bed_zone": "mia.bett", "camera_entity": "camera.mias_zimmer",
         "door_entity": "binary_sensor.tuer_mia", "temperature_entity": "sensor.mia_temp",
         "presence_entity": "binary_sensor.mia_bett", "engine_id": "mia-engine",
     }
@@ -588,6 +588,7 @@ async def test_diagnostics_leave_out_names_of_phones_rooms_and_devices(
     assert data["settings"]["on_duty"] == options["notify_services"][1]
     assert options["local_alarm_entities"][0].startswith("siren.redacted_")
     assert data["places"][0]["door_entity"].startswith("binary_sensor.redacted_")
+    assert data["places"][0]["bed_zone"].startswith("redacted_")  # a dot in a name is no domain
 
 
 async def test_function_test_end_to_end_and_its_reminder(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import re
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -43,6 +44,8 @@ from .const import (
 from .models import CheckBabyConfigEntry
 from .types import ON_DUTY_ALL
 
+_DOMAIN = re.compile(r"[a-z0-9_]+")
+
 TO_REDACT = {
     CONF_CHILD_NAME, CONF_BIRTH_DATE, CONF_AUDIO_URL, "audio_url", "name", "title", "reason", CONF_DASHBOARD_PATH,
 }
@@ -59,6 +62,11 @@ PSEUDONYMISE = frozenset({
     CONF_VITAL_STATUS_ENTITY, CONF_VITAL_HEARTBEAT_ENTITY, CONF_ENGINE_ID, CONF_CRY_ENTITY, CONF_MOTION_ENTITY,
     CONF_LEVEL_ENTITY, CONF_DISTANCE_ENTITY,
 })
+# Plain names, not entity IDs: a dot in them carries no domain.
+NAMES = frozenset({
+    CONF_NOTIFY_SERVICES, CONF_BABYSITTER_SERVICE, CONF_CRITICAL_TTS_SERVICES, CONF_FRIGATE_CAMERA, CONF_BED_ZONE,
+    CONF_ENGINE_ID,
+})
 
 
 class _Pseudonyms:
@@ -67,20 +75,24 @@ class _Pseudonyms:
     def __init__(self) -> None:
         self._tokens: dict[str, str] = {}
 
-    def name(self, value: str) -> str:
+    def name(self, value: str, *, entity: bool = False) -> str:
         token = self._tokens.setdefault(value, f"redacted_{len(self._tokens) + 1}")
         domain, dot, _ = value.partition(".")
-        return f"{domain}.{token}" if dot else token
+        # Only an entity ID keeps its domain, and only a real one ("siren").
+        return f"{domain}.{token}" if entity and dot and _DOMAIN.fullmatch(domain) else token
 
-    def value(self, value: Any) -> Any:
+    def value(self, value: Any, *, entity: bool) -> Any:
         if isinstance(value, str) and value:
-            return self.name(value)
+            return self.name(value, entity=entity)
         if isinstance(value, (list, tuple)):
-            return [self.value(item) for item in value]
+            return [self.value(item, entity=entity) for item in value]
         return value
 
     def mapping(self, data: dict[str, Any]) -> dict[str, Any]:
-        return {key: self.value(value) if key in PSEUDONYMISE else value for key, value in data.items()}
+        return {
+            key: self.value(value, entity=key not in NAMES) if key in PSEUDONYMISE else value
+            for key, value in data.items()
+        }
 
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: CheckBabyConfigEntry) -> dict[str, Any]:
