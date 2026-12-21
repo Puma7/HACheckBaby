@@ -95,4 +95,4 @@ This is a pointer, not legal advice. Other countries have their own rules.
 
 ### The diagnostics download
 
-The diagnostics download removes the child's name, the birth date, the audio stream address, the names of the sleep places and the AI's sentences. It does contain the names of your notify services and entities. Read it before you attach it to a public bug report.
+The diagnostics download removes the child's name, the birth date, the audio stream address, the names of the sleep places and the AI's sentences. Notify service names, entity IDs, the Frigate camera, bed zone and engine ID are replaced by stable tokens, and the dashboard path is removed. Free text you typed elsewhere, such as state lists for the presence sensor, stays in. Read it before you attach it to a public bug report.

@@ -212,4 +212,4 @@ After this step `{{ check.summary }}` holds the sentence.
 
 ## Diagnostics
 
-**Download diagnostics** on the entry gives you the settings, the sleep places, the latest snapshot and the last 300 entries of the event log, which records every state change, alert, acknowledgement and AI answer with its cause. The child's name, the birth date, the audio stream address, the names of the sleep places and the AI's sentences are removed. The names of your notify services and entities are included.
+**Download diagnostics** on the entry gives you the settings, the sleep places, the latest snapshot and the last 300 entries of the event log, which records every state change, alert, acknowledgement and AI answer with its cause. The child's name, the birth date, the audio stream address, the names of the sleep places and the AI's sentences are removed. The names of your notify services, the entity IDs, the Frigate camera, bed zone and engine ID are replaced by tokens such as `redacted_3` or `siren.redacted_4`; the same name gets the same token throughout the file. The dashboard path is removed.

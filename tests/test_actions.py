@@ -545,7 +545,50 @@ async def test_diagnostics_leave_out_the_childs_details(
     assert data["snapshot"]["alert_kind"] == "crying"
     assert data["settings"]["armed"] is True
     assert any(event["type"] == "alert" for event in data["events"])
-    assert data["places"][0]["frigate_camera"] == CAMERA
+    assert data["places"][0]["frigate_camera"] == "redacted_4"
+    assert data["places"][0]["camera_entity"] == "camera.redacted_5"
+    assert data["options"][CONF_NOTIFY_SERVICES] == ["redacted_1", "redacted_2"]
+    assert CAMERA not in str(data) and "parent_a" not in str(data)
+
+
+async def test_diagnostics_leave_out_names_of_phones_rooms_and_devices(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """#102: notify names and entity IDs often carry a person's or a room's name."""
+    names = {
+        "notify_services": ["mobile_app_annas_iphone", "mobile_app_bens_pixel"],
+        "babysitter_service": ["mobile_app_oma_erika"],
+        "critical_tts_services": ["mobile_app_annas_iphone"],
+        "local_alarm_entities": ["siren.schlafzimmer_anna"],
+        "heartbeat_buttons": ["input_button.mias_deadman"],
+        "smoke_entities": ["binary_sensor.mias_zimmer_rauch"],
+        "internet_entity": "binary_sensor.fritzbox_mueller",
+        "vox_media_player": "media_player.mias_zimmer",
+        "ai_task_entities": ["ai_task.mueller_gemini"],
+        "dashboard_path": "/lovelace-mia",
+    }
+    place = {
+        "frigate_camera": "mias_zimmer", "bed_zone": "mia.bett", "camera_entity": "camera.mias_zimmer",
+        "door_entity": "binary_sensor.tuer_mia", "temperature_entity": "sensor.mia_temp",
+        "presence_entity": "binary_sensor.mia_bett", "engine_id": "mia-engine",
+    }
+    entry = make_entry(options=names, place=place)
+    await setup(hass, entry)
+    await hass.services.async_call(
+        "select", "select_option",
+        {"entity_id": entity_id(hass, entry, "select", "on_duty"), "option": "mobile_app_bens_pixel"}, blocking=True,
+    )
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    dump = str(data).lower()
+    for word in ("anna", "ben", "erika", "mia", "mueller", "schlafzimmer", "lovelace"):
+        assert word not in dump, word
+    options = data["options"]
+    # The same phone gets the same token everywhere in the file; entity IDs keep their domain.
+    assert options["notify_services"][0] == options["critical_tts_services"][0]
+    assert data["settings"]["on_duty"] == options["notify_services"][1]
+    assert options["local_alarm_entities"][0].startswith("siren.redacted_")
+    assert data["places"][0]["door_entity"].startswith("binary_sensor.redacted_")
+    assert data["places"][0]["bed_zone"].startswith("redacted_")  # a dot in a name is no domain
 
 
 async def test_function_test_end_to_end_and_its_reminder(
