@@ -15,7 +15,7 @@ from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from custom_components.checkbaby import notifier
 from custom_components.checkbaby.const import (
-    CONF_CHILD_NAME, CONF_FRIGATE_CAMERA, CONF_LOCAL_ALARM, CONF_NOTIFY_SERVICES, DOMAIN, SUBENTRY_PLACE,
+    CONF_CHILD_NAME, CONF_FRIGATE_CAMERA, CONF_HEARTBEAT_BUTTONS, CONF_LOCAL_ALARM, CONF_NOTIFY_SERVICES, DOMAIN, SUBENTRY_PLACE,
 )
 
 from .conftest import PARENT_A, SIREN, make_entry
@@ -134,3 +134,24 @@ async def test_switching_off_never_hangs_the_unload() -> None:
     with patch.object(notifier, "_RELEASE_SECONDS", 0.01):
         await notifier.async_switch_off_unwanted(hass, [SIREN, "siren.unknown"])  # type: ignore[arg-type]
     assert bus.channels[SIREN].managed
+
+
+async def test_an_unloaded_child_still_vetoes_the_shared_heartbeat(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory,
+    pushes: Pushes, local_alarm: Pushes,
+) -> None:
+    """Releasing the alarm must not release the heartbeat veto of a child that is not monitored."""
+    options = {CONF_NOTIFY_SERVICES: [PARENT_A], CONF_LOCAL_ALARM: [SIREN], CONF_HEARTBEAT_BUTTONS: ["button.buzzer"]}
+    first = make_entry(options=options)
+    second = MockConfigEntry(
+        domain=DOMAIN, title="Zweitkind", unique_id="zweitkind",
+        data={**first.data, CONF_CHILD_NAME: "Zweitkind"}, options=options,
+        subentries_data=[ConfigSubentryData(
+            data={CONF_FRIGATE_CAMERA: "zimmer2"}, subentry_type=SUBENTRY_PLACE, title="Bett", unique_id=None,
+        )],
+    )
+    await _start(hass, first, freezer)
+    await _start(hass, second, freezer)
+    await _sound(hass, freezer, 4)
+    assert await hass.config_entries.async_unload(first.entry_id)
+    assert second.runtime_data.coordinator.notifier.heartbeat_targets(True, True) == []

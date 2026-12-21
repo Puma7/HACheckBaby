@@ -360,7 +360,11 @@ class Notifier:
         the entry is disabled, deleted or fails to set up again (#98).
         """
         self._wanted = False
-        detach_outputs(self._hass, self._coordinator.config_entry.entry_id)
+        key = self._coordinator.config_entry.entry_id
+        # Only the alarm demand: the withheld heartbeat must keep vetoing a
+        # shared outage buzzer until this child runs again or is deleted.
+        for channel in self._bus.channels.values():
+            channel.owners.discard(key)
         await async_switch_off_unwanted(self._hass, as_list(self._options.get(CONF_LOCAL_ALARM)))
         self.local_on = False
 
