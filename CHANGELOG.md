@@ -2,10 +2,17 @@
 
 ## Unreleased
 
+### MR60BHA2 controller 0.1.0-alpha.4 · bench only
+
+- **A stop is no longer lost while it happens.** Breathing that fades out of the window used to erase the evidence that it had been there, so `vital_status` stayed `unusable` instead of `no_motion`. In a synthetic sweep that was the case after every stop with sensor noise from 0.01 rad or a residual heartbeat. The evidence now survives up to one 12 s window without a clear answer, and only movement inside the breathing band speaks against `no_motion` ([#115](https://github.com/Puma7/HACheckBaby/issues/115)). Shallow breathing from 0.03 rad stays `unusable`. The limits come from synthetic signals and still need the bench.
+- A child in a far corner of the default zone is no longer a position conflict: a range that matches a point inside the zone confirms it, and `bed_distance_max_cm` now defaults to 130. The build warns when the radial window does not reach the corners. Existing YAML files keep their value ([#118](https://github.com/Puma7/HACheckBaby/issues/118)).
+- One damaged position packet of a stream that then falls silent no longer blocks the radar until a restart ([#124](https://github.com/Puma7/HACheckBaby/issues/124)).
+- Rust DSP and CLI 0.1.3 include the same changes. The processor grew by 32 bytes on top of earlier changes: rebuild FFI consumers and query the storage requirement.
+
 ### MR60BHA2 controller 0.1.0-alpha.3 · bench only
 
 - **Fail-safe wireless updates.** A new controller image starts on probation. The radar hub keeps it only after 60 s uptime, 20 valid radar frames and 30 s of uninterrupted Home Assistant connection. Otherwise, or after any reset before that, the bootloader returns to the previous image within 10 minutes. The new **Firmware Update Status** entity shows `Checking new firmware`, `Update confirmed` or `Last update rolled back`. A restart during the check counts as a failure.
-- **Install 0.1.0-alpha.3 once over USB.** OTA never replaces the bootloader, and an older one may be unable to roll back (`Updated without rollback protection`). Back up the whole flash with `esptool` first and run the rollback drill once. See [Update safely](docs/development/ota-and-runtime.md#update-safely).
+- **Install 0.1.0-alpha.3 or later once over USB.** OTA never replaces the bootloader, and an older one may be unable to roll back (`Updated without rollback protection`). Back up the whole flash with `esptool` first and run the rollback drill once. See [Update safely](docs/development/ota-and-runtime.md#update-safely).
 - `safe_mode` now waits 15 minutes, does not count an orderly restart as success and enters after 5 failed boots. The component refuses an `update_guard` that safe_mode, a restart or missing rollback support could overrule. The build check fails when the image uses more than 90 % of an OTA slot or when the template enables an eFuse option that could end USB recovery.
 - The OTA guide names the ESPHome 2027.3.0 removal of the plaintext fallback and documents the single-install migration to encrypted OTA ([#91](https://github.com/Puma7/HACheckBaby/issues/91)).
 - The radar module's own firmware is not covered by the rollback. The guide now explains why to leave it unchanged.

@@ -11,7 +11,7 @@ Prüfe vor der Auswahl der Firmware die Aufschrift auf beiden Platinen. Das Geh�
 | Ebene | Was lässt sich ändern? | Was gehört ins Messprotokoll? |
 | --- | --- | --- |
 | Seeed MR60BHA2 | Das Radar hat eine eigene, geschlossene Firmware. Seeed beschreibt ein Update per USB mit einem eigenen Werkzeug. | Hardware-Revision und tatsächlich ausgelesene Modulversion, andernfalls „unbekannt“ |
-| XIAO ESP32-C6 | ESPHome liest die Radardaten über UART und führt die CheckBaby-Berechnungen aus. Die Installation per USB und spätere WLAN-Updates betreffen diesen Controller. | Projekt `checkbaby.mr60bha2`, Version `0.1.0-alpha.3`, Commit und verwendete ESPHome-Version |
+| XIAO ESP32-C6 | ESPHome liest die Radardaten über UART und führt die CheckBaby-Berechnungen aus. Die Installation per USB und spätere WLAN-Updates betreffen diesen Controller. | Projekt `checkbaby.mr60bha2`, Version `0.1.0-alpha.4`, Commit und verwendete ESPHome-Version |
 | Home Assistant | Die ESPHome-Integration stellt Bedienelemente und Diagnosewerte bereit. ESPHome Device Builder oder die ESPHome-Kommandozeile erstellen und übertragen die Firmware. | Versionen der Integrationen und wirksame Einstellungen je Durchlauf |
 
 Lass die Radarfirmware für alle Vergleichsmessungen unverändert. Seeed beschreibt die beiden Updatewege in der [Home-Assistant-Anleitung](https://wiki.seeedstudio.com/ha_with_mr60bha2/) und den [FAQ zum Kit](https://wiki.seeedstudio.com/getting_started_with_mr60bha2_mmwave_kit/). Nach einem separaten Radarupdate kann eine Neuinstallation der XIAO-Anwendung nötig sein.

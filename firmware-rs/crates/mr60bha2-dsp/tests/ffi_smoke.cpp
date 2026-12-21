@@ -189,8 +189,11 @@ bool dropout(CheckBabyMr60bha2Processor *rust, int fs, int rate, bool stop_prima
       valid &= out.status == dsp::VitalStatus::PERIODIC && matches(out.breath_rate, 0.7) &&
                (stop_primary || matches(out.heart_rate, 2.3));
     } else if (stop_primary && t >= 18) {
-      valid &= out.status == dsp::VitalStatus::UNUSABLE &&
-               std::isnan(out.breath_rate) && std::isnan(out.heart_rate);
+      // A tone in or next to the breathing band leaves the end undecided. One well above it does not.
+      valid &= std::isnan(out.heart_rate) &&
+               (rate == 144 && t >= 20
+                    ? out.status == dsp::VitalStatus::NO_MOTION && out.breath_rate == 0.0f
+                    : out.status == dsp::VitalStatus::UNUSABLE && std::isnan(out.breath_rate));
     } else if (!stop_primary && t >= 18) {
       valid &= out.status == dsp::VitalStatus::PERIODIC && matches(out.breath_rate, 0.7) &&
                std::isnan(out.heart_rate);
