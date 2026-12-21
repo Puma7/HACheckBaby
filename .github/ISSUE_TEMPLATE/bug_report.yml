@@ -41,5 +41,5 @@ body:
     id: logs
     attributes:
       label: Logs / Diagnostics (redacted)
-      description: Paste relevant Home Assistant logs, MQTT payloads, or CheckBaby diagnostics JSON (never include personal data or child media).
+      description: Paste relevant Home Assistant logs, MQTT payloads, or CheckBaby diagnostics JSON (never include personal data or child media). The diagnostics remove the child's name, birth date, audio URL and place names and replace notify service names, entity IDs, Frigate camera and zone names with tokens; still read the file before posting, and remove names from logs and MQTT payloads yourself.
       render: text

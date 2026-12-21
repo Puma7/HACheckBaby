@@ -95,4 +95,4 @@ Das ist ein Hinweis, keine Rechtsberatung. Andere Länder haben eigene Regeln.
 
 ### Der Diagnose-Download
 
-Der Diagnose-Download entfernt den Namen des Kindes, das Geburtsdatum, die Adresse des Ton-Streams, die Namen der Schlafplätze und die Sätze der KI. Die Namen deiner Benachrichtigungsdienste und Entitäten enthält er. Lies ihn, bevor du ihn an einen öffentlichen Fehlerbericht hängst.
+Der Diagnose-Download entfernt den Namen des Kindes, das Geburtsdatum, die Adresse des Ton-Streams, die Namen der Schlafplätze und die Sätze der KI. Namen der Benachrichtigungsdienste, Entitäts-IDs, Frigate-Kamera, Bettzone und Engine-ID ersetzt er durch feste Platzhalter, den Dashboard-Pfad entfernt er. Freitext, den du an anderer Stelle eingetragen hast, etwa Zustandslisten des Präsenzsensors, bleibt enthalten. Lies ihn, bevor du ihn an einen öffentlichen Fehlerbericht hängst.
