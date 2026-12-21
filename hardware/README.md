@@ -1,5 +1,7 @@
 # Radar bench reference and delivery checks
 
+[Score two independent sources](source-metrics.md)
+
 [Deutsch](README.de.md) · [Prototype limits](3d-prints/README.md) · [ESPHome](../esphome/README.md)
 
 Keep breathing-movement alerts off in normal use. Never run acceptance tests on children or use a breathing exercise as a reference. Use an isolated test configuration with synthetic identities, a mechanical target and separate notification targets. Do not mount prototypes near a cot. Keep an independent audio monitor.

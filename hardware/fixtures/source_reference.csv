@@ -1,0 +1,6 @@
+start_ms,end_ms,target_cpm,rival_cpm
+0,6000,48,36
+6000,10000,72,36
+10000,14000,none,36
+14000,16000,none,none
+16000,18000,48,none

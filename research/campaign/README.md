@@ -1,5 +1,7 @@
 # Radar research R1 · 12 December 2026
 
+[Continue to R2](adaptive/README.md) · The combined replay includes the nine R1 tables and two R2 tables.
+
 [Deutsch](README.de.md) · [Study plan](PLAN.md) · [Controller baseline](https://github.com/Puma7/HACheckBaby/tree/9f7e0dcf5fe85e91bef9a6ab0e73907ab740b7e5) · [Reference hashes](reference.json)
 
 **The most important open question is which source moved.** When identical samples were attributed to the target in one run and to an unrelated oscillator in another, all recentered local methods returned a value on 64/64 unrelated controls per condition. A frequency estimator alone cannot resolve this ambiguity. Two independently driven reflectors are the priority for the next bench test.
