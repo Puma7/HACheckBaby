@@ -65,6 +65,8 @@ With the actions `checkbaby.start_sleep` and `checkbaby.end_sleep` you can set t
 
 Except for smoke and test alerts, monitoring must be on and privacy mode off. An attended state pauses new child-related alerts. While monitoring and live breathing-movement alerts stay enabled, a previously unanswered critical movement incident can remain active until acknowledged or fresh movement has been re-established by the original sources.
 
+A crying alert that nobody has answered also survives a dropout of MQTT, Frigate or the crying sensor, and a restart. It ends when someone answers or comes in, or when the source works again and it stays quiet for about a minute. Until Frigate reports crying again, the room must be quiet as well.
+
 Screaming does not go straight to critical. It is treated like crying with a shorter confirmation time; it becomes critical through the "unanswered for three minutes" rule.
 
 ## The three alert levels
@@ -158,6 +160,8 @@ None of this has been tried with a particular product. Whether a panel wakes its
 | Quiet for 5 min | One current warning for five minutes | The button pauses warnings for five minutes. `checkbaby.snooze` pauses current and new warnings for 1 to 120 minutes. |
 
 Acknowledgement stops repeats for the affected alert. Monitoring continues. A test alert or interruption ends on acknowledgement. If another acknowledged alert rises in severity it can notify again. Only **Seen on the test notification** confirms the phone response during the guided function test.
+
+**Monitoring failure:** Seen covers the problems that were listed at that moment. If a further serious problem appears, you are notified again, first with a warning and after 5 minutes critically. A problem that only comes and goes within two minutes stays quiet, and so does one that follows from a known one (Frigate down, therefore no sound).
 
 Snooze leaves the affected warning unanswered. If it persists it can notify again when the pause ends. For crying, the timer for critical escalation starts again after the pause. **Critical alerts cannot be snoozed.**
 
@@ -261,7 +265,7 @@ What privacy mode does **not** do:
 Stored on disk in Home Assistant and restored at the start:
 
 - every setting you make through the entities (Monitoring, privacy mode, mode, on duty, sensitivity, thresholds, the active sleep place, a running snooze),
-- the active alerts including whether they were acknowledged,
+- the active alerts including whether they were acknowledged, and how long a monitoring failure has lasted (time while CheckBaby was off does not count),
 - the sleep log (sleep phases, wake-ups, crying times),
 - the learned noise floor,
 - whether the local alarm was on, so that it can still be switched off.

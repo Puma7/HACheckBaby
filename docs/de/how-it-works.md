@@ -65,6 +65,8 @@ Mit den Aktionen `checkbaby.start_sleep` und `checkbaby.end_sleep` kannst du den
 
 Außer für Rauch und Testalarme muss die Überwachung an und der Privatmodus aus sein. Bei Betreuung pausieren neue kindbezogene Alarme. Solange Überwachung und Atembewegungs-Alarm aktiv sind, kann ein bereits ausgelöster unbeantworteter kritischer Atembewegungs-Alarm bestehen bleiben, bis er quittiert wurde oder die ursprünglichen Quellen wieder gültige Bewegung melden.
 
+Auch ein Wein-Alarm, auf den niemand reagiert hat, übersteht einen Aussetzer von MQTT, Frigate oder dem Wein-Sensor und einen Neustart. Er endet, wenn jemand quittiert oder hereinkommt oder wenn die Quelle wieder arbeitet und es etwa eine Minute ruhig bleibt. Solange Frigate noch kein neues Weinen gemeldet hat, muss dafür auch der Raum ruhig sein.
+
 Schreien wird nicht sofort kritisch. Es zählt wie Weinen mit kürzerer Bestätigungszeit; kritisch wird es über die Regel „seit drei Minuten unbeantwortet".
 
 ## Die drei Alarmstufen
@@ -158,6 +160,8 @@ Nichts davon wurde mit einem bestimmten Produkt ausprobiert. Ob ein Display sein
 | 5 min Ruhe | Eine aktuelle Warnung für fünf Minuten | Die Taste pausiert Warnungen fünf Minuten. `checkbaby.snooze` pausiert laufende und neue Warnungen für 1 bis 120 Minuten. |
 
 Die Quittierung beendet Wiederholungen des betroffenen Alarms. Die Überwachung läuft weiter. Testalarm und Unterbrechungsmeldung enden mit der Quittierung. Steigt ein anderer quittierter Alarm auf eine höhere Stufe, kann er sich erneut melden. Nur **„Gesehen“ in der Testbenachrichtigung** bestätigt beim Funktionstest die Rückmeldung des Handys.
+
+**Überwachung gestört:** „Gesehen“ gilt für die Störungen, die in diesem Moment aufgeführt sind. Kommt eine weitere ernste Störung dazu, wirst du erneut benachrichtigt, zuerst als Warnung und nach 5 Minuten kritisch. Eine Störung, die nur innerhalb von zwei Minuten kommt und geht, bleibt ruhig, ebenso eine, die aus einer bekannten folgt (Frigate ausgefallen, deshalb kein Ton).
 
 Eine pausierte Warnung bleibt unbeantwortet. Besteht sie weiter, kann sie sich nach der Pause erneut melden. Bei Weinen beginnt die Frist bis zur kritischen Eskalation nach der Pause von vorn. **Kritische Alarme lassen sich nicht schlummern.**
 
@@ -261,7 +265,7 @@ Was der Privatmodus **nicht** tut:
 Wird in Home Assistant auf der Festplatte gespeichert und beim Start wiederhergestellt:
 
 - jede Einstellung, die du über die Entitäten vornimmst (Überwachung, Privatmodus, Modus, Hat Dienst, Empfindlichkeit, Schwellen, der aktive Schlafplatz, ein laufendes Schlummern),
-- die aktiven Alarme einschließlich der Quittierung,
+- die aktiven Alarme einschließlich der Quittierung und wie lange eine Störung der Überwachung schon dauert (Zeit, in der CheckBaby aus war, zählt nicht),
 - das Schlafprotokoll (Schlafphasen, Aufwachen, Wein-Zeiten),
 - der gelernte Grundpegel,
 - ob der lokale Alarm an war, damit er sich noch ausschalten lässt.

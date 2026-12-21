@@ -47,6 +47,7 @@ VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
 # Awake after sleep and calm this long: the child woke without crying.
 AWAKE_CALM_S = 60.0
 
+
 @dataclass(frozen=True)
 class Snapshot:
     """What the entities show."""
@@ -138,6 +139,11 @@ class Monitor:
         # Rule alerts loaded by restore(); held briefly so tick 0 cannot wipe them before MQTT arrives.
         self._restored_rules: set[AlertKind] = set()
         self._restored_at: float | None = None
+        # Problems listed by a restored alert, until their sources have reported again.
+        self._restored_problems: set[str] = set()
+        # The source of an alerted crying went away: since when it has been quiet again.
+        self._crying_unconfirmed = False
+        self._quiet_since: float | None = None
         self._last_observation = now
         self.local_only = False
 
@@ -200,6 +206,8 @@ class Monitor:
         self._cough_on_at = None
         self._restored_rules.clear()
         self._restored_at = None
+        self._restored_problems.clear()
+        self._crying_unconfirmed = False
         self.assessment = None
         self.watchdog.restart_grace(now)
         self._log("place_changed", now, place=self.settings.active_place)
@@ -260,6 +268,8 @@ class Monitor:
                 minor_problems=self._minor_problems(),
                 left_unattended=self.left_unattended,
                 now=now,
+                waiting=self._waiting_problems(now),
+                crying_held=self._crying_held(now),
             )
         )
         wanted = {item.kind for item in desired}
@@ -277,6 +287,8 @@ class Monitor:
                 # contribution while the other still reports silence.
                 sources = set(current.detail.get("sources", [])) | set(detail["sources"])
                 detail = {**detail, "sources": sorted(sources)}
+            if self.alerts.track_causes(item.kind, item.level, detail, item.causes, item.fresh, item.known, now):
+                continue
             self.alerts.raise_alert(item.kind, item.level, detail, now, shadow=item.shadow)
             if current is None:
                 self._log("alert", now, kind=item.kind.value, level=int(item.level), shadow=item.shadow, detail=item.detail)
@@ -363,10 +375,62 @@ class Monitor:
         A lost vital source counts fully once the breathing-movement alert is
         switched on: then an alert depends on it.
         """
-        minor = {name for name in self.problems if self.watchdog.minor(name)}
-        if self.settings.breathing_alert:
-            minor -= VITAL_SOURCES
-        return frozenset(minor)
+        return frozenset(name for name in self.problems if self._is_minor(name))
+
+    def _is_minor(self, name: str) -> bool:
+        return self.watchdog.minor(name) and not (self.settings.breathing_alert and name in VITAL_SOURCES)
+
+    def _waiting_problems(self, now: float) -> frozenset[str]:
+        """Problems from before a restart that their sources have neither confirmed nor ended yet."""
+        self._restored_problems = {name for name in self._restored_problems if self.watchdog.undecided(name, now)}
+        return frozenset(name for name in self._restored_problems if not self._is_minor(name))
+
+    def _crying_held(self, now: float) -> bool:
+        """True while crying has to count although its source went away.
+
+        A disconnect is not a child that calmed down. An unanswered alert ends
+        when somebody answers or comes, or after the usual stretch of quiet from
+        a source that works again. Frigate does not repeat the ON of a crying
+        that simply goes on, so without a new report the room has to be quiet
+        too. For the same reason a room that stays loud raises the alert when
+        the source was lost before there was one.
+        """
+        signals = self.signals
+        incident = self.alerts.active.get(AlertKind.CRYING)
+        lost = signals.distress_lost()
+        unreported = lost or signals.crying.updated is None
+        if (
+            (incident is not None and (incident.shadow or incident.acked))
+            or self.state in (ChildState.CRYING, ChildState.ATTENDED)
+        ):
+            self._crying_unconfirmed = False
+            signals.forget_lost_distress()
+            return False
+        if lost and not self._crying_unconfirmed:
+            self._crying_unconfirmed = True
+            self._quiet_since = None
+        if not self._crying_unconfirmed:
+            return False
+        # Once the detector says that the crying ended, loudness alone raises nothing.
+        ended = not (unreported or signals.crying.active or signals.scream.active)
+        held = incident is not None or (
+            not ended and self.watchdog.usable(now)
+            and signals.loud.active_for(now) >= self.settings.cry_warning_delay()
+        )
+        if (
+            not self.watchdog.usable(now)
+            or signals.crying.active or signals.scream.active
+            or (unreported and (signals.loud.active or signals.sound_masked(now)))
+        ):
+            self._quiet_since = None
+            return held
+        if self._quiet_since is None:
+            self._quiet_since = now
+        if now - self._quiet_since < self._state_times.crying_calm_s:
+            return held
+        self._crying_unconfirmed = False
+        signals.forget_lost_distress()
+        return False
 
     def serious_problems(self) -> list[str]:
         """Problems that mean the monitor cannot be relied on right now."""
@@ -640,6 +704,7 @@ class Monitor:
         return {
             "settings": self.settings.to_dict(),
             "alerts": self.alerts.to_dict(),
+            "durations": self.durations.to_dict(),
             "sleep_log": self.sleep_log.to_dict(),
             "last_observation": self._last_observation,
             "vital_log": self.vital_log.to_dict(),
@@ -676,6 +741,19 @@ class Monitor:
         self._restored_rules = {kind for kind in self.alerts.active if kind in RULE_KINDS}
         self._restored_at = None
         observed = raw.get("last_observation", raw.get("last_alive"))
+        # Time nobody was watching neither ages a condition nor makes a known cause new.
+        gap = 0.0
+        if isinstance(observed, (int, float)) and math.isfinite(observed):
+            gap = self._last_observation - observed
+        self.durations.restore(raw.get("durations"), gap, self._last_observation)
+        for incident in self.alerts.active.values():
+            incident.covered = {name: at + gap for name, at in incident.covered.items()}
+            incident.quiet_until = {name: at + gap for name, at in incident.quiet_until.items()}
+        failure = self.alerts.active.get(AlertKind.MONITORING_FAILURE)
+        if failure is not None:
+            self._restored_problems = {str(name) for name in failure.detail.get("problems", ())}
+        # The ON behind an unanswered crying alert is not repeated after a restart.
+        self._crying_unconfirmed = AlertKind.CRYING in self.alerts.active
         self.sleep_log.restore(raw.get("sleep_log"))
         self.sleep_log.interrupt(observed, resumed_at=self._last_observation)
         self.vital_log.restore(raw.get("vital_log"), resumed_at=self._last_observation)

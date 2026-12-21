@@ -9,6 +9,7 @@ Rules that must hold (tests pin each one):
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -19,6 +20,14 @@ from .types import ONE_SHOT_KINDS, AlertKind, AlertLevel, Audience, Stage
 LOCAL_WARNING_KINDS = frozenset(
     {AlertKind.CRYING, AlertKind.LEFT_BED, AlertKind.BED_EMPTY_UNSEEN, AlertKind.PET_IN_BED, AlertKind.AIRWAY_RISK}
 )
+
+# Watchdog names of sources that fail together with another one.
+CONSEQUENCES = {"mqtt": ("audio_level", "engine", "frigate"), "frigate": ("audio_level",)}
+
+
+def _times(raw: Any) -> dict[str, float]:
+    """A stored mapping of names to times; raises on anything malformed."""
+    return {str(name): float(at) for name, at in dict(raw or {}).items()}
 
 
 @dataclass(frozen=True)
@@ -56,6 +65,28 @@ class Alert:
     pending_reissue: bool = False
     held_until: float = 0.0
     deferred_until: float = 0.0
+    # An alert with several causes (`detail["problems"]`): the ones somebody has
+    # acknowledged, each with the last time it was there.
+    covered: dict[str, float] = field(default_factory=dict[str, float])
+    # Those of them that were acknowledged while the alert was critical.
+    covered_critical: set[str] = field(default_factory=set[str])
+    # Causes that ended before anybody answered; they stay quiet this long.
+    quiet_until: dict[str, float] = field(default_factory=dict[str, float])
+
+    def uncovered(self, names: Iterable[str], now: float, cooldown_s: float) -> frozenset[str]:
+        """The causes nobody has acknowledged.
+
+        One that was away longer than the cooldown is a new incident, one that
+        only flaps is not.
+        """
+        return frozenset(
+            name for name in names
+            if now - self.covered.get(name, float("-inf")) > cooldown_s and not self.quiet(name, now)
+        )
+
+    def quiet(self, name: str, now: float) -> bool:
+        """True while a cause is not worth telling: it flaps, or it follows from a known one."""
+        return now < self.quiet_until.get(name, 0.0)
 
 
 @dataclass(frozen=True)
@@ -187,11 +218,61 @@ class AlertManager:
                 alert.escalated = False
                 alert.unanswered_since = None
                 alert.deferred_until = alert.held_until = 0.0
+                alert.covered, alert.covered_critical, alert.quiet_until = {}, set(), {}
             if alert.notified and level < AlertLevel.WARNING <= alert.level:
                 # No longer worth a notification: remove the one that is showing.
                 alert.notified = False
                 self._out.append(Notification(kind, alert.level, Stage.CLEARED, Audience.ALL, alert.detail))
             alert.level = level
+
+    def track_causes(
+        self,
+        kind: AlertKind,
+        level: AlertLevel,
+        detail: dict[str, Any],
+        present: Iterable[str],
+        fresh: frozenset[str],
+        known: bool,
+        now: float,
+    ) -> bool:
+        """Follow the causes of an alert that somebody has acknowledged.
+
+        Seen covers the causes that were listed then. A further one (`fresh`)
+        notifies again. Once all that is left has been acknowledged at this
+        level (`known`), so is the alert. Returns True if nothing else is to be
+        done for the alert in this tick.
+        """
+        alert = self.active.get(kind)
+        if alert is None or alert.shadow or not alert.covered:
+            return False
+        for name in present:
+            if name in alert.covered and name not in fresh:
+                alert.covered[name] = now
+                # Whoever knows that Frigate is down is not told that its sound is
+                # missing too, unless that is still so a while after Frigate is back.
+                for follower in CONSEQUENCES.get(name, ()):
+                    alert.quiet_until[follower] = now + self.times.cooldown_s
+        alert.covered_critical -= fresh
+        if fresh and alert.acked and level >= AlertLevel.WARNING:
+            alert.detail = detail
+            alert.level = level
+            alert.level_since = now
+            alert.acked = alert.escalated = alert.local_fired = False
+            self._push(alert, Stage.UPGRADE, now)
+            return True
+        if not known:
+            return False
+        if not alert.acked:
+            # What nobody had answered is gone, whether it was a further cause
+            # or a known one that had become critical.
+            told = set(alert.detail.get("problems", ())) - set(alert.covered)
+            alert.quiet_until |= dict.fromkeys(told, now + self.times.cooldown_s)
+            alert.unanswered_since = None
+            self._out.append(Notification(kind, level, Stage.ACKNOWLEDGED, Audience.ALL, detail))
+        alert.acked = True
+        alert.detail = detail
+        alert.level = level
+        return True
 
     def clear(self, kind: AlertKind, now: float) -> None:
         """The cause is gone."""
@@ -218,6 +299,10 @@ class AlertManager:
                 continue
             alert.acked = True
             alert.unanswered_since = None
+            causes = alert.detail.get("problems", ())
+            alert.covered |= dict.fromkeys(causes, now)
+            if alert.level is AlertLevel.CRITICAL:
+                alert.covered_critical |= set(causes)
             count += 1
             self._out.append(
                 Notification(alert.kind, alert.level, Stage.ACKNOWLEDGED, Audience.ALL, alert.detail)
@@ -325,6 +410,9 @@ class AlertManager:
                     "unanswered_since": alert.unanswered_since,
                     "held_until": alert.held_until,
                     "deferred_until": alert.deferred_until,
+                    "covered": dict(alert.covered),
+                    "covered_critical": sorted(alert.covered_critical),
+                    "quiet_until": dict(alert.quiet_until),
                 }
                 for alert in self.active.values()
             ],
@@ -356,6 +444,9 @@ class AlertManager:
                     unanswered_since=None if item.get("unanswered_since") is None else float(item["unanswered_since"]),
                     held_until=float(item.get("held_until", 0.0)),
                     deferred_until=float(item.get("deferred_until", 0.0)),
+                    covered=_times(item.get("covered")),
+                    covered_critical={str(name) for name in item.get("covered_critical") or ()},
+                    quiet_until=_times(item.get("quiet_until")),
                 )
             except (KeyError, TypeError, ValueError):
                 continue
