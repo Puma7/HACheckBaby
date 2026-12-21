@@ -59,6 +59,13 @@ class NightHistory:
         self._breath = _Sum()
         self._heart = _Sum()
         self._last: float | None = None
+        # The night (its evening) the morning report was last sent for.
+        self.reported: float | None = None
+
+    @property
+    def open_night(self) -> float | None:
+        """The night whose readings are being summed, closed or not."""
+        return self._open
 
     def sample(self, night: float, now: float, breath_rate: float | None, heart_rate: float | None) -> None:
         """One reading while the child sleeps; `night` names the night (its evening).
@@ -89,8 +96,22 @@ class NightHistory:
         if self._open is not None and not self.closed(self._open):
             self._open, self._breath, self._heart, self._last = None, _Sum(), _Sum(), None
 
+    def preview(self, night: float, *, coughs: int, slept_s: float, wakeups: int) -> dict[str, Any]:
+        """Compare the night so far with the nights before, without recording it."""
+        record, earlier = self._record(night, coughs=coughs, slept_s=slept_s, wakeups=wakeups)
+        return _trend(record, earlier)
+
     def close(self, night: float, *, coughs: int, slept_s: float, wakeups: int) -> dict[str, Any]:
         """Record the night and return its comparison with the nights before."""
+        record, earlier = self._record(night, coughs=coughs, slept_s=slept_s, wakeups=wakeups)
+        self.nights.append(record)
+        self.nights.sort(key=lambda item: item["night"])
+        del self.nights[:-MAX_NIGHTS]
+        return _trend(record, earlier)
+
+    def _record(
+        self, night: float, *, coughs: int, slept_s: float, wakeups: int
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         breath, heart = self.means(night)
         # Nights without any recorded sleep (monitoring off, away) do not count.
         earlier = [record for record in self.nights if record["night"] < night and record["slept_s"] > 0]
@@ -103,10 +124,7 @@ class NightHistory:
             "breath_rate": breath,
             "heart_rate": heart,
         }
-        self.nights.append(record)
-        self.nights.sort(key=lambda item: item["night"])
-        del self.nights[:-MAX_NIGHTS]
-        return _trend(record, earlier)
+        return record, earlier
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable copy."""
@@ -115,6 +133,7 @@ class NightHistory:
             "open": self._open,
             "breath": [self._breath.total, self._breath.seconds],
             "heart": [self._heart.total, self._heart.seconds],
+            "reported": self.reported,
         }
 
     def restore(self, raw: dict[str, Any] | None) -> None:
@@ -136,6 +155,13 @@ class NightHistory:
                 )
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
+        reported = raw.get("reported")
+        if isinstance(reported, (int, float)) and not isinstance(reported, bool):
+            self.reported = float(reported)
+        elif "reported" not in raw and self.nights:
+            # Stored before reporting and recording were separate: a night was
+            # recorded when its report went out, so do not send it again.
+            self.reported = self.nights[-1]["night"]
         try:
             opened = raw.get("open")
             self._open = None if opened is None else float(opened)

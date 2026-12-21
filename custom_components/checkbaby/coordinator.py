@@ -1124,18 +1124,24 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             )
 
     def _update_nights(self, snapshot: Snapshot, now: float) -> None:
-        """Average the rates while asleep; close the night in the morning.
+        """Average the rates while asleep; report in the morning, record at noon.
 
-        The night is closed, and the morning report sent, at the hour set in
-        "Morning report hour". With the report off it is closed at noon, so
-        that the record of earlier nights still grows. From 18:00 on a new
-        night has begun and is not closed before the next morning.
+        The morning report goes out at the hour set in "Morning report hour",
+        whatever that hour is, and only compares the night so far. The night
+        itself is recorded at noon, after the child's night is over, so that
+        an early report hour does not cut off the rest of it. A night that is
+        still open when the next one begins (Home Assistant was down over
+        noon) is recorded then.
 
         Only the radar's rates are averaged; a video rate is a different
         measurement and is left out.
         """
         _, night_start = self._day_and_night_start()
         history = self.monitor.night_history
+        previous = history.open_night
+        if previous is not None and previous < night_start and not history.closed(previous):
+            missed = night_report(self.monitor.sleep_log, previous, night_start, self.monitor.vital_log)
+            history.close(previous, coughs=missed["coughs"], slept_s=missed["slept_seconds"], wakeups=missed["wakeups"])
         if snapshot.state in (ChildState.ASLEEP, ChildState.RESTLESS):
             radar = self.monitor.signals.vitals.get(VITAL_RADAR)
             breath = radar.rate if radar is not None and radar.usable(now) else None
@@ -1144,21 +1150,23 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         hour = local.hour + local.minute / 60
         report_hour = self.settings.morning_report_hour
         send = 0 < report_hour <= hour <= report_hour + _MORNING_REPORT_LATE_H
-        noon = _NIGHT_CLOSES_HOUR <= hour < _EVENING_HOUR
-        if not (send or noon) or history.closed(night_start):
-            return
-        report = self.night_report()
-        trend = history.close(
-            night_start, coughs=report["coughs"], slept_s=report["slept_seconds"], wakeups=report["wakeups"]
-        )
-        if send and not self.settings.privacy and report["slept_seconds"] > 0:
-            self.config_entry.async_create_background_task(
-                self.hass,
-                self.notifier.async_send_text(
-                    morning_report_text(self.language, self.child_name, report, trend), topic="morning_report"
-                ),
-                f"{DOMAIN} morning report",
+        if send and history.reported != night_start:
+            history.reported = night_start
+            report = self.night_report()
+            trend = history.preview(
+                night_start, coughs=report["coughs"], slept_s=report["slept_seconds"], wakeups=report["wakeups"]
             )
+            if not self.settings.privacy and report["slept_seconds"] > 0:
+                self.config_entry.async_create_background_task(
+                    self.hass,
+                    self.notifier.async_send_text(
+                        morning_report_text(self.language, self.child_name, report, trend), topic="morning_report"
+                    ),
+                    f"{DOMAIN} morning report",
+                )
+        if _NIGHT_CLOSES_HOUR <= hour < _EVENING_HOUR and not history.closed(night_start):
+            report = self.night_report()
+            history.close(night_start, coughs=report["coughs"], slept_s=report["slept_seconds"], wakeups=report["wakeups"])
 
     def _day_and_night_start(self) -> tuple[float, float]:
         """Local midnight, and the most recent 18:00."""

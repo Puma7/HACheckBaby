@@ -674,11 +674,63 @@ async def test_morning_report_is_sent_once_at_its_hour(
     sent = [push for push in _real(pushes[PARENT_A]) if push["message"] == message]
     assert len(sent) == 1
     history = entry.runtime_data.coordinator.monitor.night_history
-    assert len(history.nights) == 1
+    # The report does not end the night: it is recorded at noon (#100).
+    assert history.nights == [] and history.reported is not None
 
     await _sound(hass, freezer, 60)
+    assert [push for push in _real(pushes[PARENT_A]) if push["message"] == message] == sent
+    await _at_local(freezer, 12.0)
+    await _sound(hass, freezer, 4)
     assert len(history.nights) == 1
     assert [push for push in _real(pushes[PARENT_A]) if push["message"] == message] == sent
+
+
+@pytest.mark.parametrize("report_hour", [0.25, 5.5, 7.0])
+async def test_an_early_report_hour_keeps_the_rest_of_the_night(
+    hass: HomeAssistant,
+    mqtt_mock: MqttMockHAClient,
+    freezer: FrozenDateTimeFactory,
+    pushes: dict[str, list[ServiceCall]],
+    report_hour: float,
+) -> None:
+    await _at_local(freezer, 22.0)
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    number = entity_id(hass, entry, "number", "morning_report_hour")
+    await hass.services.async_call("number", "set_value", {"entity_id": number, "value": report_hour}, blocking=True)
+    await _sound(hass, freezer, 20 * 60)
+    assert state_of(hass, entry, "sensor", "state") == "asleep"
+    history = entry.runtime_data.coordinator.monitor.night_history
+
+    await _at_local(freezer, 24 + report_hour)
+    await _sound(hass, freezer, 4)
+    assert "morning_report" in notices(hass)
+    assert history.nights == []
+    at_report = entry.runtime_data.coordinator.night_report()["slept_seconds"]
+
+    await _at_local(freezer, 7.5)  # the child sleeps on until 07:30
+    await _sound(hass, freezer, 4)
+    await _at_local(freezer, 12.0)
+    await _sound(hass, freezer, 4)
+    assert len(history.nights) == 1
+    assert history.nights[0]["slept_s"] >= at_report + 3600 * (7.5 - report_hour) - 60
+
+
+async def test_a_night_still_open_when_the_next_begins_is_recorded(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """Home Assistant was down from the night until after 18:00 the next day."""
+    await _at_local(freezer, 22.0)
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    await _sound(hass, freezer, 20 * 60)
+    history = entry.runtime_data.coordinator.monitor.night_history
+    assert history.open_night is not None and history.nights == []
+
+    await _at_local(freezer, 24 + 19.0)
+    await _sound(hass, freezer, 4)
+    assert [record["night"] for record in history.nights] == [history.nights[0]["night"]]
+    assert history.nights[0]["slept_s"] > 0
 
 
 @pytest.mark.parametrize("report_hour", [0.0, 7.0])

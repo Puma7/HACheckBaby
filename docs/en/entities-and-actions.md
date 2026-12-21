@@ -197,7 +197,7 @@ At the hour set in "Morning report hour" (default 7:00, 0 = off) CheckBaby sends
 - the average radar breathing and heart rate while asleep, next to the child's own average (from 3 earlier nights with readings on);
 - a hint when this night was clearly above that average: the heart rate by more than 15 per minute, the breathing rate by more than a quarter. A warm room, a cold or a fever can cause that. It is information for the morning, never an alert, and CheckBaby is not a medical device.
 
-The night is recorded when the report is sent; with the report off, at noon. If Home Assistant was down at the report time, a report more than 2 hours late is not sent.
+The report covers the night so far. The night itself is recorded at noon, whatever the report hour, so an early report (for example 05:30 for a child who sleeps until 07:00) does not cut off the rest of the night in the record. A night that could not be recorded at noon (Home Assistant was down) is recorded when the next night begins at 18:00. If Home Assistant was down at the report time, a report more than 2 hours late is not sent. A report hour before the child wakes sends the report while the child is still asleep.
 
 ### Example: use a return value
 
