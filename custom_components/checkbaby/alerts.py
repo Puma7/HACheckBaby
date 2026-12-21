@@ -70,8 +70,6 @@ class Alert:
     covered: dict[str, float] = field(default_factory=dict[str, float])
     # Those of them that were acknowledged while the alert was critical.
     covered_critical: set[str] = field(default_factory=set[str])
-    # A cause nobody knew about made the acknowledged alert speak up again.
-    reopened: bool = False
     # Causes that ended before anybody answered; they stay quiet this long.
     quiet_until: dict[str, float] = field(default_factory=dict[str, float])
 
@@ -220,7 +218,7 @@ class AlertManager:
                 alert.escalated = False
                 alert.unanswered_since = None
                 alert.deferred_until = alert.held_until = 0.0
-                alert.covered, alert.covered_critical, alert.quiet_until, alert.reopened = {}, set(), {}, False
+                alert.covered, alert.covered_critical, alert.quiet_until = {}, set(), {}
             if alert.notified and level < AlertLevel.WARNING <= alert.level:
                 # No longer worth a notification: remove the one that is showing.
                 alert.notified = False
@@ -260,15 +258,15 @@ class AlertManager:
             alert.level = level
             alert.level_since = now
             alert.acked = alert.escalated = alert.local_fired = False
-            alert.reopened = True
             self._push(alert, Stage.UPGRADE, now)
             return True
-        if not known or not (alert.acked or alert.reopened):
+        if not known:
             return False
-        if alert.reopened:
+        if not alert.acked:
+            # What nobody had answered is gone, whether it was a further cause
+            # or a known one that had become critical.
             told = set(alert.detail.get("problems", ())) - set(alert.covered)
             alert.quiet_until |= dict.fromkeys(told, now + self.times.cooldown_s)
-            alert.reopened = False
             alert.unanswered_since = None
             self._out.append(Notification(kind, level, Stage.ACKNOWLEDGED, Audience.ALL, detail))
         alert.acked = True
@@ -305,7 +303,6 @@ class AlertManager:
             alert.covered |= dict.fromkeys(causes, now)
             if alert.level is AlertLevel.CRITICAL:
                 alert.covered_critical |= set(causes)
-            alert.reopened = False
             count += 1
             self._out.append(
                 Notification(alert.kind, alert.level, Stage.ACKNOWLEDGED, Audience.ALL, alert.detail)
@@ -415,7 +412,6 @@ class AlertManager:
                     "deferred_until": alert.deferred_until,
                     "covered": dict(alert.covered),
                     "covered_critical": sorted(alert.covered_critical),
-                    "reopened": alert.reopened,
                     "quiet_until": dict(alert.quiet_until),
                 }
                 for alert in self.active.values()
@@ -450,7 +446,6 @@ class AlertManager:
                     deferred_until=float(item.get("deferred_until", 0.0)),
                     covered=_times(item.get("covered")),
                     covered_critical={str(name) for name in item.get("covered_critical") or ()},
-                    reopened=bool(item.get("reopened", False)),
                     quiet_until=_times(item.get("quiet_until")),
                 )
             except (KeyError, TypeError, ValueError):

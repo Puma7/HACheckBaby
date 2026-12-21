@@ -166,6 +166,19 @@ def test_source_lost_before_the_alert_was_due(loud: bool) -> None:
         assert not night.monitor.signals.distress_lost()
 
 
+def test_a_reported_end_settles_crying_that_was_not_due_yet() -> None:
+    night = Night()
+    night.level_db = -18.0
+    night.cry()
+    night.advance(8)
+    lose_sound(night)
+    night.advance(4)
+    sound_back(night)
+    night.cry(False)
+    night.advance(120)
+    assert not night.pushes(CRYING)
+
+
 # -- a further failure after an acknowledgement (#117) -------------------------
 
 
@@ -250,6 +263,21 @@ def test_further_failure_acknowledged_as_a_warning_speaks_up_when_critical() -> 
     night.advance(10)
     assert alert(night, FAILURE).level is AlertLevel.CRITICAL and not alert(night, FAILURE).acked
     assert night.pushes(FAILURE)
+
+
+def test_known_warning_that_became_critical_and_ended_leaves_the_rest_acknowledged() -> None:
+    night = acked_critical()
+    health(night, "frigate", False)
+    night.advance(4)
+    night.monitor.acknowledge(night.now)
+    night.advance(400)
+    assert alert(night, FAILURE).level is AlertLevel.CRITICAL and night.monitor.alerts.local_wanted()
+    health(night, "frigate", True)
+    night.advance(2)
+    assert alert(night, FAILURE).acked and not night.monitor.alerts.local_wanted()
+    night.sent.clear()
+    night.advance(300)
+    assert not night.pushes(FAILURE)
 
 
 def test_minor_problem_and_known_consequence_do_not_reopen() -> None:

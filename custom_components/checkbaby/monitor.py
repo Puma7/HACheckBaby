@@ -411,8 +411,11 @@ class Monitor:
             self._quiet_since = None
         if not self._crying_unconfirmed:
             return False
+        # Once the detector says that the crying ended, loudness alone raises nothing.
+        ended = not (unreported or signals.crying.active or signals.scream.active)
         held = incident is not None or (
-            self.watchdog.usable(now) and signals.loud.active_for(now) >= self.settings.cry_warning_delay()
+            not ended and self.watchdog.usable(now)
+            and signals.loud.active_for(now) >= self.settings.cry_warning_delay()
         )
         if (
             not self.watchdog.usable(now)
