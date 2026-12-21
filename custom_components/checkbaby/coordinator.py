@@ -5,14 +5,14 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
-from dataclasses import replace
+from dataclasses import fields, replace
 import hashlib
 import time
 import logging
 import math
 from typing import Any
 
-from homeassistant.components import camera
+from homeassistant.components import camera, persistent_notification
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     EVENT_HOMEASSISTANT_STOP,
@@ -89,7 +89,7 @@ from .radar import (
 )
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
-from .settings import LIMITS, Settings
+from .settings import Settings
 from .signals import VITAL_STALE_S, Flag, engine_observation
 from .texts import assessment_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
@@ -97,6 +97,7 @@ from .types import AlertKind, AlertLevel, Audience, ChildState, Stage
 from .vox import VoxAction
 
 _LOGGER = logging.getLogger(__name__)
+_SETTING_KEYS = frozenset(item.name for item in fields(Settings))
 
 _SOURCES = (
     "radar_disagreement",
@@ -132,6 +133,20 @@ _MORNING_REPORT_LATE_H = 2.0
 _SAVE_DELAY_SECONDS = 15
 # While armed, refresh last_alive on disk at most this often when nothing else changed.
 _SAVE_ALIVE_SECONDS = 45.0
+_HEARTBEAT_PRESS_TIMEOUT_S = 5.0
+
+
+def _heartbeat_failure(language: str, domain: str) -> str:
+    """Keep device responses and exception details out of the notice."""
+    if language.split("-")[0].lower() == "de":
+        return (
+            f"Der Aufruf von {domain}.press für den Ausfallsummer ist fehlgeschlagen oder hat zu lange gedauert. "
+            "Prüfe die Verbindung und direkt am Gerät, ob der Summer scharfgeschaltet ist."
+        )
+    return (
+        f"The outage buzzer heartbeat via {domain}.press failed or timed out. "
+        "Check the connection and verify at the device that the buzzer is armed."
+    )
 
 
 class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
@@ -166,11 +181,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._test_due: bool | None = None
         # The end of the sleep whose wake window was already noted.
         self._subscribe_generation = 0
-        self._in_bed_since: datetime | None = None
+        self._in_bed_since: float | None = None
         # Since when the radar shows a rate too slow to be breathing (its 1.0).
         self._low_rate_since: float | None = None
         self.alert_listeners: list[Callable[[Notification], None]] = []
         self._store: Store[dict[str, Any]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
+        self._settings_review: set[str] = set()
         self._source_unsubs: list[CALLBACK_TYPE] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._mqtt_expected = False
@@ -182,6 +198,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._last_frame: bytes | None = None
         self.ai_error = ""
         self._last_heartbeat = 0.0
+        self._heartbeat_notices: set[str] = set()
         self._last_refresh = 0.0
         self._stopping = False
 
@@ -214,9 +231,17 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     async def async_start(self) -> None:
         """Load stored state, subscribe to the sources and start the clock."""
         now = self._now()
-        stored = await self._store.async_load()
-        if stored:
-            self.settings = Settings.from_dict(stored.get("settings"))
+        raw: object = await self._store.async_load()
+        stored: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        if raw is not None:
+            self.settings, self._settings_review = Settings.restore_checked(
+                stored.get("settings"), full_snapshot="last_observation" in stored
+            )
+            previous = stored.get("settings_review")
+            if isinstance(previous, list):
+                self._settings_review.update(name for name in _SETTING_KEYS if name in previous)
+            if self._settings_review:
+                self._notify_settings_review()
             self.monitor = Monitor(self.settings, now)
             self.monitor.restore(stored)
             self.notifier.restore_outputs(stored)
@@ -244,6 +269,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._stopping = True
         self._context += 1
         self.notifier.heartbeat_targets(self.settings.armed, False)
+        for notice in self._heartbeat_notices:
+            persistent_notification.async_dismiss(self.hass, notice)
         for unsub in (*self._unsubs, *self._source_unsubs):
             unsub()
         self._unsubs.clear()
@@ -257,7 +284,23 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         return {
             **self.monitor.to_dict(), "last_alive": now, "local_alarm_on": self.notifier.local_on,
             "pending_outputs": self.notifier.pending_outputs(),
+            "settings_review": sorted(self._settings_review),
         }
+
+    def _notify_settings_review(self) -> None:
+        """Only show known setting names. Keep the reminder separate for each entry."""
+        entry_id = self.config_entry.entry_id
+        tag = f"{DOMAIN}_settings_{entry_id}"
+        if not self._settings_review:
+            persistent_notification.async_dismiss(self.hass, tag)
+            return
+        names = ", ".join(f"`{key}`" for key in sorted(self._settings_review))
+        persistent_notification.async_create(
+            self.hass,
+            text(self.language, "settings_review", fields=names),
+            title=text(self.language, "settings_title", entry=entry_id[-6:]),
+            notification_id=tag,
+        )
 
     def _schedule_save(self) -> None:
         """Save soon. A pending save is left alone: rescheduling it on every tick would postpone it forever."""
@@ -470,15 +513,21 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 status, rate, last_frame = frame
                 observed = now - max(0.0, wall_time - last_frame)
             usable = status != "unusable"
+            since = self._in_bed_since
+            if status == "gross_motion" and since is None and (place.presence_entity or place.distance_entity):
+                # The first poll may still be queued. Unlike a rate, a motion
+                # event updates a shared clock that cannot be undone afterwards.
+                since = self._occupancy_report_time(place, now)
+            previous_occupancy = usable and since is not None and observed < since
             signals.set_vital(
                 VITAL_VIDEO,
-                valid=usable,
+                valid=usable and not previous_occupancy,
                 breathing=status == "periodic",
                 moving=status == "gross_motion",
                 rate=rate,
                 now=observed,
             )
-            watchdog.set_healthy(SOURCE_ENGINE, usable, observed)
+            watchdog.set_healthy(SOURCE_ENGINE, usable, observed, pending=previous_occupancy)
             self._sync_vital_motion(place, now)
 
         def engine_availability(payload: str, now: float) -> None:
@@ -707,11 +756,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         someone_in_bed = False
         if external:
             in_bed, someone_in_bed = self._bed_presence(place, now)
-        # Since when the bed sources agree that someone is in it; a 0 reported before that is stale.
-        if not someone_in_bed:
-            self._in_bed_since = None
-        elif self._in_bed_since is None:
-            self._in_bed_since = dt_util.utcnow()
+            # Anchor a new occupancy to the input reports, not the later poll or the
+            # end of distance debouncing. Older rates cannot qualify the new session.
+            if not someone_in_bed:
+                self._in_bed_since = None
+            elif self._in_bed_since is None:
+                self._in_bed_since = self._occupancy_report_time(place, now)
         if place.door_entity:
             door = self._is_on(place.door_entity)
             # Clear door_open if the sensor drops out, so child alerts cannot stay paused forever.
@@ -737,20 +787,20 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._problem("motion_stale", signals.motion.stuck(now), now)
         signals.temperature = self._celsius(place.temperature_entity)
         signals.humidity = self._number(place.humidity_entity)
-        show_heart = in_bed is not False
+        show_heart = not external or (someone_in_bed and in_bed is True)
         if place.vital_status_entity:
             show_heart = self._poll_status(place, now, in_bed, someone_in_bed)
         elif external:
             monitor.set_presence(in_bed, now, delay_s=LEAVE_S if place.distance_entity else 0.0)
         if not place.vital_status_entity and place.breath_rate_entity:
-            stamp = self._sample_time(place.breath_rate_entity, now, VITAL_STALE_S)
+            stamp = self._radar_sample_time(place.breath_rate_entity, now)
             raw = self._number(place.breath_rate_entity) if stamp is not None else None
             rate = breathing_rate(
                 raw,
-                someone_in_bed=someone_in_bed and self._reported_since(place.breath_rate_entity, self._in_bed_since),
+                someone_in_bed=someone_in_bed,
                 low_is_no_breathing=self.settings.radar_low_rate,
             )
-            if in_bed is False:
+            if external and (not someone_in_bed or in_bed is not True):
                 rate = None
             signals.set_vital(
                 VITAL_RADAR, valid=rate is not None, breathing=bool(rate), moving=False, rate=rate,
@@ -766,12 +816,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # The reading stays unknown all the same; only the problem is not raised.
             usable = rate is not None or signals.presence is False
             self._health(SOURCE_VITAL_SENSOR, usable or dip, now, pending=dip and not usable)
+        if place.engine_id:
+            self._check_video_occupancy()
         self._sync_vital_motion(place, now)
         # A radar keeps showing its last heart rate once the person is out of range.
         self.heart_rate = (
             None
-            if not show_heart
-            else filter_heart_rate(self._number(place.heart_rate_entity, max_age_s=VITAL_STALE_S))
+            if not show_heart or self._radar_sample_time(place.heart_rate_entity, now) is None
+            else filter_heart_rate(self._number(place.heart_rate_entity))
         )
         if place.camera_entity:
             camera = self.hass.states.get(place.camera_entity)
@@ -785,6 +837,13 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if status == "raw_low":
             valid = self.settings.radar_low_rate and confirmed
         radar_bed = True if valid else (False if status == "bed_empty" else None)
+        if not external:
+            # A radar-only bed has no separate presence report. Its first
+            # occupied frame starts the interval for independent rate sensors.
+            if not radar_bed:
+                self._in_bed_since = None
+            elif self._in_bed_since is None:
+                self._in_bed_since = stamp
         conflict = external and radar_bed is not None and (bed is not radar_bed or radar_bed != confirmed)
         if conflict:
             if self._disagreement_since is None:
@@ -793,17 +852,47 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             valid = breathing = moving = False
         else:
             self._disagreement_since = None
+        if self._in_bed_since is not None and stamp < self._in_bed_since:
+            # A cached positive status (including a repeated counter) is no
+            # evidence that movement has resumed in the newly occupied bed.
+            valid = breathing = moving = False
         persistent = self._disagreement_since is not None and now - self._disagreement_since >= _BED_SYNC_S
         self._problem("radar_disagreement", persistent, now)
         self.monitor.set_presence(bed if external else radar_bed, now, delay_s=LEAVE_S)
-        rate = breathing_rate(
-            self._number(place.breath_rate_entity, max_age_s=VITAL_STALE_S), someone_in_bed=False
-        ) if breathing else None
+        rate = None
+        if breathing and self._radar_sample_time(place.breath_rate_entity, now) is not None:
+            rate = breathing_rate(self._number(place.breath_rate_entity), someone_in_bed=False)
         self.monitor.signals.set_vital(
             VITAL_RADAR, valid=valid, breathing=breathing, moving=moving, rate=rate, now=stamp
         )
         self._health(SOURCE_VITAL_SENSOR, valid or status == "bed_empty" or conflict, now, pending=conflict)
         return breathing
+
+    def _occupancy_report_time(self, place: SleepPlace, now: float) -> float:
+        """Latest input time for a place with external bed sensors."""
+        reports = (
+            self._sample_time(entity_id, now, _DISTANCE_MAX_AGE)
+            for entity_id in (place.presence_entity, place.distance_entity) if entity_id
+        )
+        return max(now if stamp is None else stamp for stamp in reports)
+
+    def _check_video_occupancy(self) -> None:
+        """MQTT frames can arrive before the first poll of a new occupancy."""
+        signals = self.monitor.signals
+        reading = signals.vitals.get(VITAL_VIDEO)
+        since = self._in_bed_since
+        if signals.presence is False:
+            signals.vitals.pop(VITAL_VIDEO, None)
+        elif since is None:
+            return
+        elif reading is None or reading.updated is None or reading.updated < since:
+            # A previous frame can already have been discarded while empty.
+            # Requiring a new one must not renew the engine's heartbeat.
+            self.monitor.watchdog.require_observation(SOURCE_ENGINE)
+            signals.vitals.pop(VITAL_VIDEO, None)
+        elif reading.last_breathing is not None and reading.last_breathing < since:
+            # A current no_motion frame may already have followed an old periodic one.
+            reading.last_breathing = None
 
     def _sync_vital_motion(self, place: SleepPlace, now: float) -> None:
         """Drive the child-state motion flag from fresh vital readings when no dedicated motion source exists."""
@@ -876,10 +965,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """
         return entity_id.startswith("sensor.") and bool(place.in_bed_states or place.empty_states)
 
-    def _reported_since(self, entity_id: str, since: datetime | None) -> bool:
-        """True if the entity reported at or after `since`."""
-        state = self.hass.states.get(entity_id)
-        return since is not None and state is not None and state.last_reported >= since
+    def _radar_sample_time(self, entity_id: str | None, now: float) -> float | None:
+        """Only accept a fresh report from the current occupancy."""
+        stamp = self._sample_time(entity_id, now, VITAL_STALE_S)
+        if stamp is None or (self._in_bed_since is not None and stamp < self._in_bed_since):
+            return None
+        return stamp
 
     def _distance_cm(self, entity_id: str) -> float | None:
         """A radar distance in centimetres; a sensor without a unit is taken as centimetres."""
@@ -1062,14 +1153,53 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             targets = [name for name in buttons if name.startswith(domain + ".")]
             if targets:
                 self.config_entry.async_create_background_task(
-                    self.hass, self._async_call(domain, "press", {"entity_id": targets}), f"{DOMAIN} heartbeat"
+                    self.hass, self._async_heartbeat(domain, targets), f"{DOMAIN} heartbeat {domain}"
                 )
 
-    async def _async_call(self, domain: str, service: str, data: dict[str, Any]) -> None:
+    async def _async_heartbeat(self, domain: str, targets: list[str]) -> None:
+        """A failed press must not veto the next heartbeat through the watchdog."""
+        loop = asyncio.get_running_loop()
+        until = loop.time() + _HEARTBEAT_PRESS_TIMEOUT_S
+        # A service can delay cancellation during cleanup. Report the timeout
+        # on schedule and ignore late results, even after a successful retry.
+        alarm = loop.call_at(until, self._heartbeat_result, domain, False)
+        try:
+            async with asyncio.timeout_at(until) as deadline:
+                accepted = await self._async_call(domain, "press", {"entity_id": targets})
+                if not deadline.expired():
+                    self._heartbeat_result(domain, accepted)
+        except TimeoutError:
+            # The deadline callback already reported this attempt. Cancellation
+            # cleanup may finish after a subsequent press has succeeded.
+            pass
+        finally:
+            alarm.cancel()
+
+    @callback
+    def _heartbeat_result(self, domain: str, accepted: bool) -> None:
+        """Track the press service separately for each child and domain."""
+        if self._stopping:
+            return
+        # Service acceptance cannot establish that the device is armed.
+        notice = f"{DOMAIN}_{self.config_entry.entry_id}_heartbeat_{domain}"
+        if accepted:
+            if notice in self._heartbeat_notices:
+                self._heartbeat_notices.remove(notice)
+                persistent_notification.async_dismiss(self.hass, notice)
+        elif notice not in self._heartbeat_notices:
+            self._heartbeat_notices.add(notice)
+            persistent_notification.async_create(
+                self.hass, _heartbeat_failure(self.language, domain),
+                title=f"CheckBaby · {self.child_name}", notification_id=notice,
+            )
+
+    async def _async_call(self, domain: str, service: str, data: dict[str, Any]) -> bool:
         try:
             await self.hass.services.async_call(domain, service, data, blocking=True)
         except Exception:  # noqa: BLE001 - a failing helper device must not stop monitoring
-            _LOGGER.exception("Calling %s.%s failed", domain, service)
+            _LOGGER.warning("Calling %s.%s failed", domain, service)
+            return False
+        return True
 
     async def _async_vox(self, action: VoxAction) -> None:
         player = self._options(CONF_VOX_PLAYER)
@@ -1263,13 +1393,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def async_set_setting(self, name: str, value: Any) -> None:
         """Change one setting and apply it at once."""
-        if isinstance(value, float) and not math.isfinite(value):
-            raise HomeAssistantError("A finite value is required")
-        if name in LIMITS:
-            try:
-                replace(self.settings, **{name: value}).validate()
-            except ValueError as err:
-                raise HomeAssistantError(str(err)) from err
+        try:
+            replace(self.settings, **{name: value}).validate()
+        except (TypeError, ValueError) as err:
+            raise HomeAssistantError(text(self.language, "setting_rejected")) from err
         if name == "active_place" and (value not in self.places or self.monitor.alerts.needs_attention()):
             raise HomeAssistantError("Choose an existing place and acknowledge outstanding alerts first")
         if name in ("active_place", "privacy", "armed", "ai_enabled"):
@@ -1277,6 +1404,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._last_frame = None
             self.monitor.invalidate_assessment()
         setattr(self.settings, name, value)
+        if name in self._settings_review or "snooze_until" in self._settings_review:
+            # A discarded transient snooze has no editable entity of its own.
+            self._settings_review.difference_update((name, "snooze_until"))
+            self._notify_settings_review()
         if name == "active_place":
             self.heart_rate = None
             self.monitor.change_place(self._now())
