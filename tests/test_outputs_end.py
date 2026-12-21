@@ -17,17 +17,20 @@ from pytest_homeassistant_custom_component.common import (
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from custom_components.checkbaby import relay as relay_module
+from custom_components.checkbaby.alerts import Alert
 from custom_components.checkbaby.const import (
     CONF_AUDIO_URL,
     CONF_BABYSITTER_SERVICE,
     CONF_FRIGATE_CAMERA,
+    CONF_LOCAL_ALARM,
     CONF_NOTIFY_SERVICES,
     CONF_VOX_PLAYER,
     DOMAIN,
 )
-from custom_components.checkbaby.types import AlertLevel
+from custom_components.checkbaby.push import notification_tag
+from custom_components.checkbaby.types import AlertKind, AlertLevel
 
-from .conftest import CAMERA, PARENT_A, PARENT_B, advance, make_entry, notices, setup, state_of, turn_on
+from .conftest import CAMERA, PARENT_A, PARENT_B, SIREN, advance, make_entry, notices, setup, state_of, turn_on
 from .test_actions import _call
 from .test_monitoring import _sound, _start
 
@@ -203,6 +206,70 @@ async def test_a_start_overtakes_a_stop_that_was_not_carried_out(hass: HomeAssis
     assert not stop and relay.player == PLAYER
 
 
+async def test_a_stop_asked_for_while_a_start_waits_drops_the_start(hass: HomeAssistant) -> None:
+    play = async_mock_service(hass, "media_player", "play_media")
+    stopping, stopped = asyncio.Event(), asyncio.Event()
+
+    async def slow_stop(call: ServiceCall) -> None:
+        stopping.set()
+        await stopped.wait()
+
+    hass.services.async_register("media_player", "media_stop", slow_stop)
+    relay = relay_module.AudioRelay(hass, lambda: None)
+    await relay.async_start(PLAYER, URL)
+    relay.request_stop()
+    pending = relay.due()
+    assert pending is not None
+    stop = hass.async_create_task(pending)
+    await stopping.wait()
+    # Noise again, and privacy mode before the speaker has answered.
+    start = hass.async_create_task(relay.async_start(PLAYER, URL))
+    relay.request_stop()
+    stopped.set()
+    await asyncio.gather(stop, start)
+    assert len(play) == 1
+    assert relay.player is None
+
+
+@pytest.mark.parametrize(
+    ("shown", "then", "stops"),
+    [
+        (URL, URL, 1),
+        (URL, "spotify:track:1", 0),
+        (URL, None, 1),
+        # Never showed the address, so nothing proves that somebody took over.
+        ("x-rincon-mp3radio://1", "x-rincon-mp3radio://2", 1),
+        (None, "spotify:track:1", 1),
+    ],
+)
+@pytest.mark.parametrize("end", ["quiet", "unload", "crash", "remove after a crash"])
+async def test_a_speaker_somebody_took_over_keeps_playing(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes,
+    hass_storage: dict[str, Any], shown: str | None, then: str | None, stops: int, end: str,
+) -> None:
+    async_mock_service(hass, "media_player", "play_media")
+    stop = async_mock_service(hass, "media_player", "media_stop")
+    entry = await _relaying(hass, freezer)
+    hass.states.async_set(PLAYER, "playing", {"media_content_id": shown})
+    await _sound(hass, freezer, 20, level=-15.0)
+    left_on = entry.runtime_data.coordinator._data_to_save()
+    if end.endswith("crash"):
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        stop.clear()
+        _stored(hass_storage, entry, **left_on)
+    hass.states.async_set(PLAYER, "playing", {"media_content_id": then})
+    if end == "unload":
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    elif end == "remove after a crash":
+        await hass.config_entries.async_remove(entry.entry_id)
+    else:
+        if end == "crash":
+            assert await hass.config_entries.async_setup(entry.entry_id)
+        await _sound(hass, freezer, 80)
+    await hass.async_block_till_done()
+    assert len(stop) == stops
+
+
 # -- notifications (#127, #128) ----------------------------------------------
 
 
@@ -275,6 +342,49 @@ async def test_a_test_alert_that_ends_with_the_restart_leaves_no_notification(
     for phone in pushes.values():
         assert _messages(phone)[-1] == "clear_notification"
     assert "test" not in notices(hass)
+
+
+async def test_a_test_alert_is_cleared_on_the_last_phone_after_it_was_removed(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_LOCAL_ALARM: [SIREN]})
+    await _start(hass, entry, freezer)
+    await _call(hass, "test_alert", {"level": "critical"})
+    await _sound(hass, freezer, 2)
+    hass.config_entries.async_update_entry(entry, options={CONF_LOCAL_ALARM: [SIREN]})
+    await hass.async_block_till_done()
+    await _sound(hass, freezer, 2)
+    assert _messages(pushes[PARENT_A])[-1] == "clear_notification"
+    assert "test" not in notices(hass)
+
+
+async def test_an_incident_that_begins_during_the_cleanup_keeps_its_notification(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    notifier = entry.runtime_data.coordinator.notifier
+    active = entry.runtime_data.coordinator.monitor.alerts.active
+    first, later = [kind for kind in AlertKind if kind is not AlertKind.TEST and kind not in active][:2]
+    notifier.restore_outputs({"reached": {first.value: [PARENT_A], later.value: [PARENT_A]}})
+    waiting, answer = asyncio.Event(), asyncio.Event()
+
+    async def slow(call: ServiceCall) -> None:
+        pushes[PARENT_A].append(call)
+        waiting.set()
+        await answer.wait()
+
+    hass.services.async_register("notify", PARENT_A, slow)
+    count = len(pushes[PARENT_A])
+    cleanup = hass.async_create_task(notifier.async_clear_leftovers())
+    await waiting.wait()
+    active[later] = Alert(later, AlertLevel.CRITICAL, {}, 0.0, 0.0)
+    answer.set()
+    await cleanup
+    assert [call.data["data"]["tag"] for call in pushes[PARENT_A][count:]] == [
+        notification_tag(entry.entry_id, first)
+    ]
+    assert notifier.reached() == {later.value: [PARENT_A]}
 
 
 async def test_malformed_record_of_reached_phones_is_ignored(

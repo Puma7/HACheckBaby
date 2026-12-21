@@ -337,6 +337,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             "pending_outputs": self.notifier.pending_outputs(),
             "reached": self.notifier.reached(),
             "relay_player": self.relay.player,
+            "relay_stream": self.relay.stream,
             "settings_review": sorted(self._settings_review),
         }
 
@@ -1096,7 +1097,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
         self.monitor.tick(now, self.profile)
 
-        if self.monitor.alerts.reissue_ready and not self._leftovers_cleared:
+        if (
+            not self._leftovers_cleared
+            and self.hass.state is CoreState.running
+            and self.notifier.can_clear_leftovers()
+        ):
             self._leftovers_cleared = True
             self.config_entry.async_create_background_task(
                 self.hass, self.notifier.async_clear_leftovers(), f"{DOMAIN} clear leftovers"

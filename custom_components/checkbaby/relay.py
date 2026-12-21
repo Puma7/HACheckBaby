@@ -18,6 +18,8 @@ _RETRY_SECONDS = 30.0
 # A speaker that stays away this long has lost the stream. After that somebody
 # may be using it for something else.
 _GIVE_UP_SECONDS = 600.0
+# A speaker may first show the address it was given and then its own version of it.
+_SETTLE_SECONDS = 10.0
 
 
 def stored_player(stored: Any) -> str | None:
@@ -26,8 +28,30 @@ def stored_player(stored: Any) -> str | None:
     return player if isinstance(player, str) and player.startswith("media_player.") else None
 
 
-async def async_stop_player(hass: HomeAssistant, player: str) -> bool:
-    """Stop one speaker. Bounded, so that unloading or deleting an entry never hangs on it."""
+def stored_stream(stored: Any) -> str | None:
+    """The address that speaker showed while it played the relay."""
+    stream = stored.get("relay_stream") if isinstance(stored, dict) else None
+    return stream if isinstance(stream, str) else None
+
+
+def _showing(hass: HomeAssistant, player: str) -> Any:
+    state = hass.states.get(player)
+    return state.attributes.get("media_content_id") if state is not None else None
+
+
+async def async_stop_player(hass: HomeAssistant, player: str, stream: str | None) -> bool:
+    """Stop the relay on one speaker. True once it no longer plays there.
+
+    A speaker that showed `stream` and now shows something else was taken over
+    by somebody and is left alone. One that never showed it, or shows nothing,
+    cannot be told apart and is stopped: the child's room must not stay audible.
+
+    Bounded, so that unloading or deleting an entry never hangs on it.
+    """
+    showing = _showing(hass, player)
+    if stream is not None and showing and showing != stream:
+        _LOGGER.debug("%s plays something else by now and is left alone", player)
+        return True
     try:
         async with asyncio.timeout(_CALL_SECONDS):
             await hass.services.async_call("media_player", "media_stop", {"entity_id": player}, blocking=True)
@@ -48,20 +72,30 @@ class AudioRelay:
         self._closed = False
         self._stop_since: float | None = None
         self._retry_at = 0.0
+        # Counts what was asked for, so that a start still waiting for the lock
+        # is dropped when a stop was asked for after it.
+        self._request = 0
+        self._url = ""
+        self._started_at = 0.0
         # Stored, so that a relay left on by a crash can still be stopped.
         self.player: str | None = None
+        # The address the speaker shows for the relay, once it has shown it.
+        self.stream: str | None = None
 
     def restore(self, stored: Any) -> bool:
         """Take over a relay from before a restart. Returns True if there was one."""
-        self.player = stored_player(stored)
+        self.player, self.stream = stored_player(stored), stored_stream(stored)
         return self.player is not None
 
     async def async_start(self, player: str, url: str) -> None:
-        """Play the stream."""
+        """Play the stream, unless a stop is asked for before it is this start's turn."""
+        self._request += 1
+        request = self._request
         async with self._lock:
-            if self._closed:
+            if self._closed or request != self._request:
                 return
-            self.player, self._stop_since = player, None
+            self.player, self.stream, self._stop_since = player, None, None
+            self._url, self._started_at = url, time.monotonic()
             self._changed()
             try:
                 async with asyncio.timeout(_CALL_SECONDS):
@@ -81,14 +115,25 @@ class AudioRelay:
 
     def request_stop(self) -> None:
         """The relay is no longer wanted; `due` says when to act on it."""
+        self._request += 1
         if self.player is not None:
             self._stop_since, self._retry_at = time.monotonic(), 0.0
 
     def due(self) -> Coroutine[Any, Any, None] | None:
         """The stop that is still to be carried out, if the speaker can be reached now."""
-        if self.player is None or self._stop_since is None or self._lock.locked():
+        if self.player is None or self._lock.locked():
             return None
         now = time.monotonic()
+        if (
+            self.stream is None
+            and self._url
+            and now - self._started_at >= _SETTLE_SECONDS
+            and _showing(self._hass, self.player) == self._url
+        ):
+            self.stream = self._url
+            self._changed()
+        if self._stop_since is None:
+            return None
         if now - self._stop_since > _GIVE_UP_SECONDS:
             self.player = self._stop_since = None
             self._changed()
@@ -108,7 +153,7 @@ class AudioRelay:
             # A start that came in between wins.
             if self.player is None or (self._stop_since is None and not self._closed):
                 return
-            if await async_stop_player(self._hass, self.player):
+            if await async_stop_player(self._hass, self.player, self.stream):
                 self.player = self._stop_since = None
                 self._changed()
 

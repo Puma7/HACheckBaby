@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Coroutine
 from dataclasses import dataclass, field
-import time
+from itertools import chain
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
@@ -186,9 +187,21 @@ class Notifier:
 
     async def async_clear_leftovers(self) -> None:
         """Remove what is still showing from before a restart although it is over."""
-        active = self._coordinator.monitor.alerts.active
-        for kind in [kind for kind in AlertKind if kind.value in self._reached and kind not in active]:
-            await self._async_clear(kind)
+        for kind in AlertKind:
+            # Asked again for each one: while a slow phone is cleared, a new
+            # incident of a later kind may have begun.
+            if kind.value in self._reached and kind not in self._coordinator.monitor.alerts.active:
+                await self._async_clear(kind)
+
+    def can_clear_leftovers(self) -> bool:
+        """True once a phone can be told, also one that is no longer configured.
+
+        Without any configured phone there is nothing to wait for.
+        """
+        configured = self.all_services()
+        return not configured or any(
+            self._hass.services.has_service("notify", name) for name in {*configured, *chain(*self._reached.values())}
+        )
 
     async def _async_push(self, note: Notification) -> tuple[list[str], list[str]]:
         coordinator = self._coordinator
