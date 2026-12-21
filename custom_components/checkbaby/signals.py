@@ -71,14 +71,23 @@ class Flag:
     since: float = 0.0
     updated: float | None = None
     ever_active: bool = False
+    # It was on when its source went away, and nothing has been reported since.
+    lost: bool = False
 
     def set(self, active: bool, now: float) -> None:
         """Record the value; `since` only moves when the value changes."""
-        if self.updated is None or active != self.active:
+        if self.updated is None or active != self.active or self.lost:
             self.since = now
+        self.lost = False
         self.active = active
         self.ever_active = self.ever_active or active
         self.updated = now
+
+    def lose(self, now: float) -> None:
+        """The source is gone: the flag is no longer live, but it did not end either."""
+        if self.active:
+            self.set(False, now)
+            self.lost = True
 
     def recently_active(self, now: float, within_s: float) -> bool:
         """True if the flag is on, or went off less than `within_s` ago.
@@ -290,6 +299,14 @@ class Signals:
         crying = self.crying.active and self.crying.active_for(now) >= cry_confirm_s
         screaming = self.scream.active and self.scream.active_for(now) >= scream_confirm_s
         return crying or screaming
+
+    def distress_lost(self) -> bool:
+        """Crying or a scream was on when its source went away, with no word since."""
+        return self.crying.lost or self.scream.lost
+
+    def forget_lost_distress(self) -> None:
+        """The lost crying or scream has been dealt with."""
+        self.crying.lost = self.scream.lost = False
 
     def distress_for(self, now: float) -> float:
         """Seconds of uninterrupted crying or screaming."""

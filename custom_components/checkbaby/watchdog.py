@@ -95,6 +95,11 @@ class Watchdog:
             return not self.in_grace(now)
         return not 0 <= now - source.last_seen <= source.max_age_s
 
+    def undecided(self, name: str, now: float) -> bool:
+        """True while a source has not reported anything since the start and may still do so."""
+        source = self._sources.get(name)
+        return source is not None and source.last_seen is None and self.in_grace(now)
+
     def problems(self, now: float) -> list[str]:
         """Names of all sources that are unhealthy, stale or missing."""
         return sorted(name for name, source in self._sources.items() if self._is_problem(source, now))

@@ -6,7 +6,9 @@ monitor raises those and clears rule-based alerts that are no longer listed.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
+import math
 from typing import Any
 
 from .alerts import AlertManager
@@ -45,6 +47,11 @@ class Desired:
     level: AlertLevel
     detail: dict[str, Any] = field(default_factory=dict[str, Any])
     shadow: bool = False
+    # For an alert with several causes: those present, those nobody has
+    # acknowledged, and whether all of it has been acknowledged at this level.
+    causes: frozenset[str] = frozenset()
+    fresh: frozenset[str] = frozenset()
+    known: bool = False
 
 
 class Durations:
@@ -60,6 +67,25 @@ class Durations:
             self._since.pop(key, None)
             return 0.0
         return now - self._since.setdefault(key, now)
+
+    def each(self, group: str, names: Iterable[str], now: float) -> dict[str, float]:
+        """Return how long each named member of a group has been there without a break."""
+        present = {f"{group}:{name}": name for name in names}
+        for key in [key for key in self._since if key.startswith(f"{group}:") and key not in present]:
+            del self._since[key]
+        return {name: self.held(key, True, now) for key, name in present.items()}
+
+    def to_dict(self) -> dict[str, float]:
+        """Return what must survive a restart."""
+        return dict(self._since)
+
+    def restore(self, raw: Any, gap_s: float, now: float) -> None:
+        """Take over stored conditions. Time without observation (`gap_s`) does not count."""
+        if not isinstance(raw, dict):
+            return
+        for key, since in raw.items():
+            if isinstance(since, (int, float)) and math.isfinite(since):
+                self._since[str(key)] = min(now, since + gap_s)
 
 
 @dataclass
@@ -77,6 +103,10 @@ class RuleContext:
     minor_problems: frozenset[str]
     left_unattended: bool
     now: float
+    # Problems from before a restart whose sources have not reported yet.
+    waiting: frozenset[str] = frozenset()
+    # Crying lost its source, and quiet is not confirmed: an alert goes on, a loud room raises one.
+    crying_held: bool = False
 
 
 def no_breathing_movement(ctx: RuleContext) -> list[str] | None:
@@ -106,6 +136,48 @@ def no_breathing_movement(ctx: RuleContext) -> list[str] | None:
     return silent
 
 
+def monitoring_failure(ctx: RuleContext) -> Desired | None:
+    """One alert for everything that is wrong with the monitor itself.
+
+    It becomes critical once the monitor has been impaired long enough. After
+    somebody acknowledged it as critical, a further failure starts as a warning
+    of its own instead of a full alarm for what may be a short dropout.
+    """
+    now = ctx.now
+    alert = ctx.alerts.active.get(AlertKind.MONITORING_FAILURE)
+    serious = [name for name in ctx.problems if name not in ctx.minor_problems]
+    failing = frozenset(serious) | ctx.waiting
+    failure_for = ctx.durations.held("failure", bool(failing), now)
+    ages = ctx.durations.each("failure", failing, now)
+    if not serious:
+        if ctx.waiting and alert is not None:
+            # Before the restart it was there, and nothing says that it is over.
+            return Desired(
+                AlertKind.MONITORING_FAILURE, alert.level, alert.detail, causes=failing, known=alert.acked
+            )
+        if not ctx.problems:
+            return None
+        return Desired(AlertKind.MONITORING_FAILURE, AlertLevel.INFO, {"problems": list(ctx.problems)})
+    fresh: frozenset[str] = frozenset()
+    known = False
+    if alert is not None and alert.covered:
+        fresh = alert.uncovered(serious, now, ctx.alerts.times.cooldown_s)
+        accepted = alert.covered_critical - fresh
+        rest = [name for name in serious if name not in accepted and not alert.quiet(name, now)]
+        if accepted and rest:
+            failure_for = max(ages[name] for name in rest)
+        known = not fresh and (not rest or failure_for < FAILURE_CRITICAL_S)
+    level = AlertLevel.CRITICAL if failure_for >= FAILURE_CRITICAL_S else AlertLevel.WARNING
+    return Desired(
+        AlertKind.MONITORING_FAILURE,
+        level,
+        {"problems": list(ctx.problems)},
+        causes=failing,
+        fresh=fresh,
+        known=known,
+    )
+
+
 def evaluate(ctx: RuleContext) -> list[Desired]:
     """Return all rule-based alerts that should be active now."""
     signals, settings, now = ctx.signals, ctx.settings, ctx.now
@@ -117,17 +189,14 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
 
     if not settings.armed or settings.privacy:
         ctx.durations.held("failure", False, now)
+        ctx.durations.each("failure", (), now)
         ctx.durations.held("climate", False, now)
         ctx.durations.held("humidity", False, now)
         return desired
 
-    serious = [name for name in ctx.problems if name not in ctx.minor_problems]
-    failure_for = ctx.durations.held("failure", bool(serious), now)
-    if ctx.problems:
-        level = AlertLevel.INFO
-        if serious:
-            level = AlertLevel.CRITICAL if failure_for >= FAILURE_CRITICAL_S else AlertLevel.WARNING
-        desired.append(Desired(AlertKind.MONITORING_FAILURE, level, {"problems": list(ctx.problems)}))
+    failure = monitoring_failure(ctx)
+    if failure is not None:
+        desired.append(failure)
 
     if signals.internet is False:
         desired.append(Desired(AlertKind.INTERNET_DOWN, AlertLevel.INFO))
@@ -156,7 +225,7 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
     cried_long_enough = (signals.crying.active or signals.scream.active) and signals.distress_for(
         now
     ) >= settings.cry_warning_delay()
-    if cried_long_enough or (crying is not None and ctx.state is ChildState.CRYING):
+    if cried_long_enough or ctx.crying_held or (crying is not None and ctx.state is ChildState.CRYING):
         level = AlertLevel.WARNING
         if crying is not None:
             # Snoozing is an answer too: the clock for "nobody reacts" starts when it ends.
@@ -164,7 +233,12 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
             unanswered = not crying.acked and now - unanswered_since >= settings.cry_critical_s
             if crying.level is AlertLevel.CRITICAL or unanswered:
                 level = AlertLevel.CRITICAL
-        desired.append(Desired(AlertKind.CRYING, level, {"seconds": round(signals.distress_for(now))}))
+        seconds: Any = round(signals.distress_for(now))
+        if ctx.crying_held:
+            # No crying is reported right now: say how long it had been, or how long it has been loud.
+            loud_for = round(signals.loud.active_for(now))
+            seconds = crying.detail.get("seconds", loud_for) if crying is not None else loud_for
+        desired.append(Desired(AlertKind.CRYING, level, {"seconds": seconds}))
 
     silent = no_breathing_movement(ctx)
     if silent is not None:

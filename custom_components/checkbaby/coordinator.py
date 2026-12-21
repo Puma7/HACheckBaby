@@ -678,9 +678,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.monitor.set_motion(False, now)
         self._screams.clear()
         self._pets.clear()
-        for flag in (signals.crying, signals.scream, signals.pet_in_bed):
-            if flag.active:
-                flag.set(False, now)
+        # An unanswered crying alert outlives this until quiet is confirmed.
+        signals.crying.lose(now)
+        signals.scream.lose(now)
+        if signals.pet_in_bed.active:
+            signals.pet_in_bed.set(False, now)
         self.monitor.set_cough(False, now)
 
     def _motion_edge(self, active: bool, now: float) -> None:
@@ -833,7 +835,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 crying = self._is_on(place.cry_entity)
                 # An unavailable sensor is no evidence of crying: keeping its
                 # last ON would veto the breathing-movement hint indefinitely.
-                signals.crying.set(crying is True, now)
+                # It is no evidence of quiet either, so an unanswered alert stays.
+                if crying is None:
+                    signals.crying.lose(now)
+                else:
+                    signals.crying.set(crying, now)
                 self._health(SOURCE_CRY_SENSOR, crying is not None, now)
             if place.motion_entity:
                 self._motion_edge(self._is_on(place.motion_entity) is True, now)
