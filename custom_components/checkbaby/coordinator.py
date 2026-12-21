@@ -129,6 +129,8 @@ _REFRESH_SECONDS = 60.0
 _NIGHT_CLOSES_HOUR = 12.0
 # The night is named after its evening: from this hour on a new night runs.
 _EVENING_HOUR = 18.0
+# A stored clock offset beyond this is not a clock step but corrupt data.
+_MAX_CLOCK_OFFSET_S = 366 * 86400.0
 # A morning report later than this many hours after its time is not sent (Home Assistant was down).
 _MORNING_REPORT_LATE_H = 2.0
 _SAVE_DELAY_SECONDS = 15
@@ -159,7 +161,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         """Prepare the monitor; nothing is subscribed until async_start."""
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN} {child_name}")
         # Runtime clock is epoch-shaped for logs, but deadlines advance only
-        # with elapsed time. Never reuse the offset across process lifetimes.
+        # with elapsed time. A wall clock step during a run is carried over
+        # to the next run (clock_offset), so stored times stay comparable.
         self._epoch = dt_util.utcnow().timestamp() - time.monotonic()
         self._context = 0
         self.child_name = child_name
@@ -212,6 +215,23 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     def _now(self) -> float:
         return self._epoch + time.monotonic()
 
+    def _wall_offset(self) -> float:
+        """Seconds the wall clock is ahead of the runtime clock.
+
+        Zero until the wall clock is stepped (NTP sync after start, a manual
+        correction, a resumed VM). Deadlines keep the runtime clock; anything
+        compared with the calendar or shown converts with this.
+        """
+        return dt_util.utcnow().timestamp() - self._now()
+
+    def runtime_now(self) -> float:
+        """The clock deadlines and logs use, for readers outside the coordinator."""
+        return self._now()
+
+    def to_wall(self, at: float | None) -> float | None:
+        """A runtime-clock time as a wall-clock timestamp, for display."""
+        return None if at is None else at + self._wall_offset()
+
     @property
     def profile(self) -> AgeProfile:
         """The age profile for today."""
@@ -235,9 +255,15 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def async_start(self) -> None:
         """Load stored state, subscribe to the sources and start the clock."""
-        now = self._now()
         raw: object = await self._store.async_load()
         stored: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        offset = stored.get("clock_offset")
+        if isinstance(offset, (int, float)) and not isinstance(offset, bool) and abs(offset) < _MAX_CLOCK_OFFSET_S:
+            # Continue the clock the stored times were taken with: a wall clock
+            # stepped in the last run must not show up as an outage or shift
+            # restored alerts. Shown times convert with _wall_offset().
+            self._epoch -= float(offset)
+        now = self._now()
         if raw is not None:
             self.settings, self._settings_review = Settings.restore_checked(
                 stored.get("settings"), full_snapshot="last_observation" in stored
@@ -291,7 +317,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         now = self._now()
         self._last_saved = now
         return {
-            **self.monitor.to_dict(), "last_alive": now, "local_alarm_on": self.notifier.local_on,
+            **self.monitor.to_dict(), "last_alive": now, "clock_offset": self._wall_offset(),
+            "local_alarm_on": self.notifier.local_on,
             "pending_outputs": self.notifier.pending_outputs(),
             "settings_review": sorted(self._settings_review),
         }
@@ -1140,11 +1167,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         Only the radar's rates are averaged; a video rate is a different
         measurement and is left out.
         """
-        _, night_start = self._day_and_night_start()
+        _, night_start = self._wall_day_and_night()
+        offset = self._wall_offset()
         history = self.monitor.night_history
         previous = history.open_night
         if previous is not None and previous < night_start and not history.closed(previous):
-            missed = night_report(self.monitor.sleep_log, previous, night_start, self.monitor.vital_log)
+            missed = night_report(
+                self.monitor.sleep_log, previous - offset, night_start - offset, self.monitor.vital_log
+            )
             history.close(previous, coughs=missed["coughs"], slept_s=missed["slept_seconds"], wakeups=missed["wakeups"])
         if snapshot.state in (ChildState.ASLEEP, ChildState.RESTLESS):
             radar = self.monitor.signals.vitals.get(VITAL_RADAR)
@@ -1173,7 +1203,17 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             history.close(night_start, coughs=report["coughs"], slept_s=report["slept_seconds"], wakeups=report["wakeups"])
 
     def _day_and_night_start(self) -> tuple[float, float]:
-        """Local midnight, and the most recent 18:00."""
+        """Local midnight and the most recent 18:00, on the runtime clock the logs use."""
+        day_start, evening = self._wall_day_and_night()
+        offset = self._wall_offset()
+        return day_start - offset, evening - offset
+
+    def _wall_day_and_night(self) -> tuple[float, float]:
+        """Local midnight and the most recent 18:00 as wall-clock timestamps.
+
+        The evening also names the night in the night history, so a later
+        wall clock step does not turn the running night into a new one.
+        """
         local = dt_util.now()
         day_start = dt_util.start_of_local_day(local)
         evening = day_start + timedelta(hours=_EVENING_HOUR)
@@ -1514,8 +1554,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     def night_report(self) -> dict[str, Any]:
         """Numbers and a sentence for the night so far."""
         now = self._now()
-        _, night_start = self._day_and_night_start()
-        report = night_report(self.monitor.sleep_log, night_start, now, self.monitor.vital_log)
-        report["breath_rate_mean"], report["heart_rate_mean"] = self.monitor.night_history.means(night_start)
+        _, night = self._wall_day_and_night()
+        report = night_report(self.monitor.sleep_log, night - self._wall_offset(), now, self.monitor.vital_log)
+        report["breath_rate_mean"], report["heart_rate_mean"] = self.monitor.night_history.means(night)
         report["summary"] = night_report_text(self.language, self.child_name, report)
         return report
