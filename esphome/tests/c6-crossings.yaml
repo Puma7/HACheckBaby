@@ -1,0 +1,25 @@
+# Compile/link probe only. Never upload. No live radar or Home Assistant path.
+esphome:
+  name: checkbaby-c6-crossings
+  includes:
+    - c6_crossings.h
+  on_boot:
+    then:
+      - lambda: |-
+          static checkbaby_diagnostics::Sample samples[121];
+          for (int i = 0; i <= 120; ++i) {
+            double t = i / 10.0;
+            samples[i] = {t, static_cast<float>(0.35 + 0.035*t + 0.32*std::sin(5.026548245743669*t + 0.5))};
+          }
+          volatile double prior = 48;
+          volatile double result = checkbaby_diagnostics::line_crossings(samples, 121, prior);
+          (void) result;
+
+esp32:
+  board: esp32-c6-devkitc-1
+  variant: esp32c6
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+    advanced:
+      loop_task_stack_size: 16384

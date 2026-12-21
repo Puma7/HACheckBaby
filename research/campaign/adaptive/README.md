@@ -2,6 +2,8 @@
 
 [Deutsch](README.de.md) · [Protocol](PLAN.md) · [Frozen candidate](https://github.com/Puma7/HACheckBaby/commit/f4c03664aa10c468169b102b127534ff9d0f08c7) · [Results](summary.csv) · [Two-source bench](../../../hardware/source-metrics.md)
 
+[R3 repeats this comparison with and without the two strongest scenes](../r3/README.md).
+
 **The adaptive method gained 415 hits over E on 3,840 synthetic target windows.** Most of the gain came from following a frequency change. A change just 0.4 s before the end still defeated every method. At low amplitude E alone was better. No algorithm was enabled on the controller or in Home Assistant.
 
 ## Held-out comparison

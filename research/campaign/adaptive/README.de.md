@@ -2,6 +2,8 @@
 
 [English](README.md) · [Versuchsplan](PLAN.de.md) · [Festgelegter Kandidat](https://github.com/Puma7/HACheckBaby/commit/f4c03664aa10c468169b102b127534ff9d0f08c7) · [Ergebnisse](summary.csv) · [Prüfstand mit zwei Quellen](../../../hardware/source-metrics.de.md)
 
+[R3 wiederholt den Vergleich mit und ohne die zwei stärksten Szenen](../r3/README.de.md).
+
 **Bei 3.840 synthetischen Zielfenstern erzielte die adaptive Methode 415 Treffer mehr als E.** Sie folgte vor allem Frequenzänderungen besser. Bei einem Sprung nur 0,4 s vor Messende versagten weiterhin alle Verfahren. Bei schwacher Bewegung war E allein besser. Auf dem Controller und in Home Assistant wurde kein Verfahren aktiviert.
 
 ## Getrennte Prüfdaten
