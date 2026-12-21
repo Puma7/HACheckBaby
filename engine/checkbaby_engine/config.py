@@ -239,6 +239,11 @@ def _validate(config: Config) -> None:
     require(0.0 < signal.peak_halfwidth_hz < signal.band_high_hz - signal.band_low_hz, "invalid peak_halfwidth_hz")
     require(0.0 <= signal.min_amplitude <= 100.0, "min_amplitude must be 0..100")
     require(0.0 <= signal.gross_motion_threshold <= 100.0, "gross_motion_threshold must be 0..100")
+    require(0.0 <= signal.max_breathing_motion <= 100.0, "max_breathing_motion must be 0..100")
+    require(
+        0.0 < signal.below_band_low_hz <= signal.band_low_hz,
+        "below_band_low_hz must be above 0 and not exceed band_low_hz",
+    )
     require(0.0 <= signal.dark_level < signal.saturated_level <= 255.0, "invalid dark_level or saturated_level")
     require(0.0 <= signal.max_saturated_fraction <= 1.0, "max_saturated_fraction must be 0..1")
     require(0.0 <= signal.min_contrast <= 100.0, "min_contrast must be 0..100")
