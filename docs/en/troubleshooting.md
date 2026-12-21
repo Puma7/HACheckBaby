@@ -28,18 +28,22 @@ The names are the ones in the attribute `problems`. In a notification they appea
 | `caregiver_stale` / `motion_stale` / `crying_stale` | confirmation needed | Continuous caregiver presence, motion, or crying/screaming for 30 minutes. `crying_stale` is a hint; the stuck crying no longer rules out the breathing-movement hint. | Check in person and verify that the detector clears when activity ends. |
 | `radar_disagreement` | inconsistent occupancy | The radar status and configured bed detector disagree or lack confirmation for at least four seconds. | Check the presence detector and range settings. CheckBaby excludes contradictory readings. |
 | `vital_sensor` | radar sensor unavailable | Rate or status unusable or over 15 seconds old. With a configured heartbeat the counter must advance within eight seconds. | Check the device and Wi-Fi. Select the matching heartbeat and verify that it advances regularly. |
+| `breathing_unjudged` | breathing movement cannot be judged | The breathing-movement alert is on and the vital sources are healthy, but for 10 minutes of sleep none of them saw breathing. | Check the region of the camera or the position of the radar: something else may be moving in it, or the breathing is too weak to be seen. Until it is solved, do not count on this alert. |
+| `presence_sensor` / `motion_sensor` / `distance_sensor` / `door_sensor` | the sensor is unavailable | The entity is missing, `unavailable` or `unknown`. | Check the device, its battery and its integration, and the entity chosen for the sleep place. |
+| `temperature_sensor` / `humidity_sensor` | room temperature or humidity unavailable | The entity is missing or has no numeric value. | As above. Until then the room is not checked against your ranges. |
+| `smoke_sensor` / `internet_sensor` | smoke detector or internet sensor unavailable | At least one chosen entity is missing, `unavailable` or `unknown`. | Check the device and the options page "Other devices and settings". |
 | `notify` | a notification target is missing | A configured phone's notify service does not exist; or no phone is configured and no local alarm device is set or reachable. | See [No notification arrives on the phone](#no-notification-arrives-on-the-phone). |
 | `local_alarm` | local alarm unreachable | An entity chosen under "Local alarm" is missing or `unavailable` in Home Assistant, for example a smart lamp that is switched off at the wall switch. | Give the device power and check its integration. The delivery report of "Test alert" names the device. A lamp used as an alarm must stay switched on at the wall. |
 | `sleep_place` | no sleep place is active | The entry has no sleep place. | Add one with "Add sleep place". |
 
 The problems have two grades:
 
-- **Minor** problems include `camera`, `local_alarm` and `engine_simulated`. With an audio source, `engine` and `vital_sensor` are also minor while the breathing-movement alert is off. These show as hints on the dashboard.
+- **Minor** problems include `camera`, `local_alarm`, `engine_simulated`, `crying_stale` and the sensors for bed, movement, door, room, smoke and internet. With an audio source, `engine` and `vital_sensor` are also minor while the breathing-movement alert is off. These show as hints on the dashboard.
 - **Serious** problems include the remaining failures. While monitoring is armed, these trigger a warning and become critical after five minutes. The child state shows “Unknown” when a core input is missing.
 
 If you use an outage buzzer (dead-man buzzer): its sign of life stops only while a serious problem exists. A minor problem does not make the buzzer sound.
 
-In the first two minutes after a start, a source that has simply not reported yet is not a problem.
+In the first two minutes after a start, a source that has simply not reported yet, or is still `unknown`, is not a problem.
 
 ## Repair issues
 

@@ -89,6 +89,11 @@ class Flag:
             self.set(False, now)
             self.lost = True
 
+    def forget(self, now: float) -> None:
+        """The source is gone: neither on nor off is known until it reports again."""
+        self.set(False, now)
+        self.lost = True
+
     def recently_active(self, now: float, within_s: float) -> bool:
         """True if the flag is on, or went off less than `within_s` ago.
 
@@ -165,6 +170,9 @@ class Signals:
     internet: bool | None = None
     temperature: float | None = None
     humidity: float | None = None
+    # A configured sensor has no value: that is not the same as a room in range.
+    temperature_lost: bool = False
+    humidity_lost: bool = False
     level_db: float | None = None
     level_updated: float | None = None
     level_changed: float | None = None
@@ -316,14 +324,44 @@ class Signals:
         """Seconds since both crying and screaming stopped."""
         return min(self.crying.inactive_for(now), self.scream.inactive_for(now))
 
-    def activity(self) -> bool:
+    def activity(self, now: float) -> bool:
         """Movement or noise right now."""
-        return self.motion.active or self.loud.active
+        return self.motion.active or (self.loud.active and not self.sound_masked(now))
+
+    def rest_unknown(self, now: float) -> bool:
+        """True while nothing can tell a resting child from an active one.
+
+        The movement source is gone, or there is only the microphone and it
+        hears the soothing sound.
+        """
+        return self.motion.lost or (self.sound_masked(now) and self.motion.updated is None)
 
     def calm_for(self, now: float) -> float:
-        """Seconds without movement and without noise."""
-        return min(self.motion.inactive_for(now), self.loud.inactive_for(now))
+        """Seconds without movement and without noise, as far as anybody could tell."""
+        if self.rest_unknown(now):
+            return 0.0
+        still = self.motion.inactive_for(now)
+        if self.sound_masked(now):
+            return still
+        return min(still, self.loud.inactive_for(now), self._unmasked_for(now))
 
     def activity_for(self, now: float) -> float:
         """Seconds of uninterrupted movement or noise."""
-        return max(self.motion.active_for(now), self.loud.active_for(now))
+        return max(self.motion.active_for(now), 0.0 if self.sound_masked(now) else self.loud.active_for(now))
+
+    def _unmasked_for(self, now: float) -> float:
+        """Seconds since the soothing sound stopped covering the room; infinite if it never did."""
+        if self.soothing_since is None:
+            return math.inf
+        if self.soothing_ended is None:
+            return max(0.0, now - self.soothing_since - SOOTHING_MAX_S)
+        return max(0.0, now - self.soothing_ended - SOOTHING_TAIL_S)
+
+    def breathing_unjudged(self, now: float) -> bool:
+        """True while vital sources report, but none of them could notice that breathing stopped.
+
+        A source that sees nothing but large movement, or has not seen any
+        breathing since the last one, is healthy and still says nothing.
+        """
+        usable = [reading for reading in self.vitals.values() if reading.usable(now)]
+        return bool(usable) and all(reading.quiet_for(now, self.last_gross) is None for reading in usable)

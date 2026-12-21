@@ -53,6 +53,8 @@ from custom_components.checkbaby.const import (
     DOMAIN,
 )
 
+from custom_components.checkbaby.types import AlertKind
+
 from .conftest import (
     CAMERA,
     PARENT_A,
@@ -359,7 +361,9 @@ async def test_radar_and_engine_feed_the_breathing_hint(
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "off"
     assert any(alert.shadow for alert in monitor.alerts.active.values())
     assert _real(pushes[PARENT_A]) == []
-    assert state_of(hass, entry, "sensor", "alert_level") == "none"
+    # Only the hint about the humidity sensor, which has no usable value.
+    assert monitor.problems == ["humidity_sensor"]
+    assert state_of(hass, entry, "sensor", "alert_level") == "info"
 
     await turn_on(hass, entry, "breathing_alert")
     await engine("no_motion", 4)
@@ -373,7 +377,7 @@ async def test_radar_and_engine_feed_the_breathing_hint(
     assert state_of(hass, entry, "binary_sensor", "breathing_movement") == "unknown"
     async_fire_mqtt_message(hass, "checkbaby/engine/crib/availability", "offline")
     await _sound(hass, freezer, 2)
-    assert set(monitor.problems) == {"engine", "vital_sensor"}
+    assert set(monitor.problems) == {"engine", "vital_sensor", "humidity_sensor"}
 
 
 async def test_smoke_is_passed_through_even_when_monitoring_is_off(
@@ -1069,7 +1073,7 @@ async def test_radar_rate_of_zero_means_nobody_in_range(
 
 
 async def test_radar_distance_window_is_the_bed(
-    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes, local_alarm: Pushes
 ) -> None:
     entry = make_entry(
         place={
@@ -1106,6 +1110,8 @@ async def test_radar_distance_window_is_the_bed(
     await _sound(hass, freezer, 130)
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "unknown"
     assert sorted(monitor.problems) == ["distance_sensor", "vital_sensor"]
+    # Nobody has answered the empty bed, and losing the radar is no answer.
+    assert AlertKind.BED_EMPTY_UNSEEN in monitor.alerts.active
 
     # Back in bed, in centimetres this time.
     hass.states.async_set("sensor.radar_breath", "38")
@@ -1399,7 +1405,7 @@ async def test_unavailable_door_smoke_and_motion_fail_safe(
     assert state_of(hass, entry, "binary_sensor", "motion") == "off"
     prob_state = hass.states.get(entity_id(hass, entry, "sensor", "monitoring_problems"))
     assert prob_state is not None
-    assert {"door_sensor", "smoke_sensor"} <= set(prob_state.attributes["problems"])
+    assert {"door_sensor", "smoke_sensor", "motion_sensor"} <= set(prob_state.attributes["problems"])
 
 
 async def test_bed_presence_conflict_stays_unknown_and_heart_rate_is_filtered(

@@ -178,6 +178,26 @@ def monitoring_failure(ctx: RuleContext) -> Desired | None:
     )
 
 
+def room_for(ctx: RuleContext, key: str, outside: bool) -> float:
+    """Return how long a room value has been outside its range; a short gap in it does not start anew."""
+    ctx.durations.held(f"{key}_lost", False, ctx.now)
+    return ctx.durations.held(key, outside, ctx.now)
+
+
+def without_value(ctx: RuleContext, key: str, kind: AlertKind) -> list[Desired]:
+    """Keep what is known about the room while its sensor has no value.
+
+    A hot room does not cool down because the thermometer dropped out: the alert
+    stays. Without one, a long gap ends what was measured before it.
+    """
+    alert = ctx.alerts.active.get(kind)
+    if alert is not None:
+        return [Desired(kind, alert.level, alert.detail)]
+    if ctx.durations.held(f"{key}_lost", True, ctx.now) >= CLIMATE_HOLD_S:
+        ctx.durations.held(key, False, ctx.now)
+    return []
+
+
 def evaluate(ctx: RuleContext) -> list[Desired]:
     """Return all rule-based alerts that should be active now."""
     signals, settings, now = ctx.signals, ctx.settings, ctx.now
@@ -190,8 +210,8 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
     if not settings.armed or settings.privacy:
         ctx.durations.held("failure", False, now)
         ctx.durations.each("failure", (), now)
-        ctx.durations.held("climate", False, now)
-        ctx.durations.held("humidity", False, now)
+        for key in ("climate", "climate_lost", "humidity", "humidity_lost"):
+            ctx.durations.held(key, False, now)
         return desired
 
     failure = monitoring_failure(ctx)
@@ -202,15 +222,18 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
         desired.append(Desired(AlertKind.INTERNET_DOWN, AlertLevel.INFO))
 
     room = climate_level(signals.temperature, settings.temp_min, settings.temp_max)
-    climate_for = ctx.durations.held("climate", room is not AlertLevel.NONE, now)
-    if room is not AlertLevel.NONE and climate_for >= CLIMATE_HOLD_S:
+    if signals.temperature_lost:
+        desired.extend(without_value(ctx, "climate", AlertKind.CLIMATE))
+    elif room_for(ctx, "climate", room is not AlertLevel.NONE) >= CLIMATE_HOLD_S:
         temperature = round(signals.temperature, 1) if signals.temperature is not None else None
         desired.append(Desired(AlertKind.CLIMATE, room, {"temperature": temperature}))
 
     # Humidity is only ever a hint: dry air dries the airways, damp air feeds
     # mould, neither is urgent at night.
     dry_or_damp = humidity_outside(signals.humidity, settings.humidity_min, settings.humidity_max)
-    if ctx.durations.held("humidity", dry_or_damp, now) >= CLIMATE_HOLD_S and signals.humidity is not None:
+    if signals.humidity_lost:
+        desired.extend(without_value(ctx, "humidity", AlertKind.HUMIDITY))
+    elif room_for(ctx, "humidity", dry_or_damp) >= CLIMATE_HOLD_S and signals.humidity is not None:
         # One decimal, so that 34.9 % is not shown as an in-range 35 %.
         desired.append(Desired(AlertKind.HUMIDITY, AlertLevel.INFO, {"humidity": round(signals.humidity, 1)}))
 
