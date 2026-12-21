@@ -551,7 +551,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._forget_suppressors(now)
 
         if place.frigate_camera:
-            prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip("/")
+            prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip().strip("/")
             camera = f"{prefix}/{place.frigate_camera}"
             topics[f"{prefix}/available"] = frigate_availability
             topics[f"{camera}/audio/crying"] = flag(signals.crying.set)

@@ -27,6 +27,7 @@ from custom_components.checkbaby.const import (
     CONF_DOOR_ENTITY,
     CONF_EMPTY_STATES,
     CONF_FRIGATE_CAMERA,
+    CONF_BED_ZONE,
     CONF_CAREGIVER_STATES,
     CONF_IN_BED_STATES,
     CONF_LOCAL_ALARM,
@@ -35,6 +36,7 @@ from custom_components.checkbaby.const import (
     CONF_PRESENCE_ENTITY,
     CONF_PUSH_IMAGE,
     CONF_SMOKE_ENTITIES,
+    CONF_TOPIC_PREFIX,
     CONF_VOX_PLAYER,
     DOMAIN,
     SUBENTRY_PLACE,
@@ -380,3 +382,30 @@ async def test_radar_only_sleep_place_is_accepted(hass: HomeAssistant, config_en
     assert result["type"] is FlowResultType.CREATE_ENTRY
     added = next(p for p in config_entry.runtime_data.coordinator.places.values() if p.name == "Radar Crib")
     assert added.vital_status_entity == "sensor.radar_status"
+
+
+@pytest.mark.parametrize("name", ["+", "#", "a/b", "/", "nur sery", "cam+"])
+@pytest.mark.parametrize("key", [CONF_FRIGATE_CAMERA, CONF_BED_ZONE])
+async def test_frigate_names_cannot_widen_the_subscription(hass: HomeAssistant, key: str, name: str) -> None:
+    """#101: a wildcard camera or zone would let every camera drive this child."""
+    place = {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "nursery", key: name}
+    result = await _to_step(hass, USER_INPUT, place)
+    assert (result["step_id"], result["errors"]) == ("place", {key: "bad_mqtt_name"})
+
+
+async def test_blank_frigate_camera_is_no_source(hass: HomeAssistant) -> None:
+    result = await _to_step(hass, USER_INPUT, {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "   "})
+    assert (result["step_id"], result["errors"]) == ("place", {"base": "no_sound_source"})
+
+
+@pytest.mark.parametrize("prefix", ["+", "#", "/", "  ", "", "a//b", "frigate/+", "my prefix"])
+async def test_topic_prefix_must_be_a_plain_topic(
+    hass: HomeAssistant, config_entry: MockConfigEntry, prefix: str
+) -> None:
+    await setup(hass, config_entry)
+    result = await _options_page(hass, config_entry, "devices")
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {CONF_TOPIC_PREFIX: prefix})
+    assert result["errors"] == {CONF_TOPIC_PREFIX: "bad_topic_prefix"}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {CONF_TOPIC_PREFIX: " /home/frigate/ "})
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY

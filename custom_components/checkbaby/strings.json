@@ -98,6 +98,7 @@
     "error": {
       "duplicate_place": "Choose a unique name for this place.",
       "bad_engine_id": "Use 1 to 64 letters (A-Z), digits, underscores or hyphens.",
+      "bad_mqtt_name": "Enter the name exactly as in Frigate, without spaces, \"/\", \"+\" or \"#\".",
       "name_required": "Enter a name.",
       "no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
       "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
@@ -107,6 +108,7 @@
       "no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
       "only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.",
       "ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
+      "bad_topic_prefix": "Enter a topic prefix such as \"frigate\": not empty, without spaces, \"+\", \"#\" or empty levels (\"//\").",
       "must_acknowledge": "Confirm the notice to continue."
     },
     "abort": {
@@ -179,7 +181,8 @@
     "error": {
       "no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
       "only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.",
-      "ai_consent_required": "Confirm that images may be sent, or remove the AI tasks."
+      "ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
+      "bad_topic_prefix": "Enter a topic prefix such as \"frigate\": not empty, without spaces, \"+\", \"#\" or empty levels (\"//\")."
     }
   },
   "config_subentries": {
@@ -294,6 +297,7 @@
       "error": {
         "duplicate_place": "Choose a unique name for this place.",
         "bad_engine_id": "Use 1 to 64 letters (A-Z), digits, underscores or hyphens.",
+        "bad_mqtt_name": "Enter the name exactly as in Frigate, without spaces, \"/\", \"+\" or \"#\".",
         "name_required": "Enter a name.",
         "no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
         "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
