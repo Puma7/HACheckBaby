@@ -18,6 +18,7 @@ from checkbaby_engine.signal import (
     BreathingAnalyzer,
     SignalConfig,
     Status,
+    _Sample,
     estimate_periodicity,
 )
 
@@ -175,6 +176,41 @@ def test_a_twitch_stands_out_of_strong_breathing(amplitude: float) -> None:
     assert statuses(results, start=READY, end=29.9) == {"periodic"}
     assert statuses(results, start=31.0, end=41.0) == {"gross_motion"}
     assert statuses(results, start=30.9 + CFG.min_window_s + 2.0) == {"periodic"}
+
+
+@pytest.mark.parametrize("shift", [2.0, 3.0, -2.5])
+@pytest.mark.parametrize("bpm", [25.0, 40.0, 50.0])
+def test_a_movement_no_stronger_than_the_breathing_is_still_gross_motion(bpm: float, shift: float) -> None:
+    # Lifted out right after strong breathing was recognised: what follows is no stop.
+    moved_at = 30.0
+    chest = breathing(bpm, 1.0)
+
+    def position(t: float) -> float:
+        return chest(t) if t < moved_at else chest(moved_at) + shift * min(1.0, (t - moved_at) / 0.5)
+
+    results = analyze(SyntheticSource(position, duration_s=60.0, seed=int(bpm)))
+    strongest = max(r.motion for t, r in results if t <= moved_at)
+    assert strongest > CFG.gross_motion_threshold
+    assert statuses(results, start=READY, end=moved_at) == {"periodic"}
+    assert statuses(results, start=moved_at + 1.0, end=moved_at + 10.0) == {"gross_motion"}
+
+
+def test_a_steady_shift_under_strong_breathing_is_not_excused() -> None:
+    t = np.arange(0.0, 20.0, 0.125)
+    blocks = np.random.default_rng(3)
+    base, along, across = blocks.normal(0.0, 20.0, 64), blocks.normal(0.0, 4.0, 64), blocks.normal(0.0, 1.0, 64)
+    across *= 8.0 / float(np.abs(across).mean())  # 4 % in motion_lag_s, above the threshold
+
+    def verdicts(shift: float) -> set[bool]:
+        analyzer = BreathingAnalyzer()
+        for at in t:
+            features = base + along * math.sin(2.0 * math.pi * 0.7 * at) + shift * across * at
+            analyzer._samples.append(_Sample(float(at), features, 5.0, True, CFG.gross_motion_threshold))
+        analyzer._excuse_strong_breathing()
+        return {sample.gross for sample in list(analyzer._samples)[-90:]}
+
+    assert verdicts(0.0) == {False}
+    assert verdicts(1.0) == {True}
 
 
 def test_large_regular_movement_is_not_breathing() -> None:
