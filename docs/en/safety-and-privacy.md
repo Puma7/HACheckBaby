@@ -8,7 +8,7 @@ CheckBaby is an attention and convenience system for parents. It tells you when 
 
 **CheckBaby is not a medical device.** It makes no diagnosis and it guarantees no detection.
 
-- **It cannot prevent sudden infant death.** No monitoring device has been shown to do that. The American Academy of Pediatrics advises in its 2022 recommendations against using home monitors as a strategy to reduce that risk. Using one is not harmful, but it does not replace the measures that are proven to help.
+- **It cannot prevent sudden infant death.** No monitoring device has been shown to do that. The American Academy of Pediatrics advises in its [2022 recommendations](https://www.aap.org/en/news-room/news-releases/aap/2022/american-academy-of-pediatrics-updates-safe-sleep-recommendations-back-is-best) against using home monitors as a strategy to reduce that risk: there is no evidence that commercial devices reduce these deaths, and they may give caregivers a false sense of security. CheckBaby does not replace the measures that are proven to help, nor looking in on your child.
 - **It can fail without warning.** It depends on a camera, Wi-Fi, Frigate, an MQTT broker, Home Assistant, your phone and usually the internet. The watchdog reports many failures, but not a failure of Home Assistant itself unless you build an outage buzzer (dead-man buzzer), and not a phone that is switched off.
 - **It can be wrong in both directions.** Crying can go undetected, and alerts can be false. The AI assessment can describe a picture convincingly and incorrectly.
 - **The breathing-movement hint is unvalidated on infants** and is switched off by default. See [Vital sources](vital-sources.md).
@@ -85,9 +85,9 @@ In the first months the child usually sleeps in the parents' bedroom, and so the
 - Use **privacy mode** for moments in front of the camera. While it is on, CheckBaby's detection and notifications pause and no image is sent to an AI task, not even on request. Be aware of its limit: it does not switch off the camera or Frigate's recording.
 - Set Frigate to record **nothing or only for a short time** for this camera.
 
-### Recording other people's speech
+### Recording or listening to other people's speech
 
-A camera with a microphone records everyone in the room, not only the child. In Germany, secretly recording non-public conversations is a criminal offence (§ 201 StGB). Babysitters, grandparents and visitors must know that camera and microphone are running. Tell them before they are in the room.
+A camera with a microphone picks up everyone in the room, not only the child. In Germany, recording another person's non-publicly spoken words without authorisation, and listening in to them with a listening device, can be a criminal offence (§ 201 StGB). This also concerns the [audio relay](how-it-works.md#audio-relay), which plays the room's sound live on a speaker even when nothing is recorded. Babysitters, grandparents and visitors must know that camera and microphone are running. Tell them before they are in the room.
 
 Babysitter mode changes who is notified and how fast. It does not show such a notice by itself; telling people is up to you.
 

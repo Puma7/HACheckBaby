@@ -8,7 +8,7 @@ CheckBaby ist ein Aufmerksamkeits- und Komfortsystem für Eltern. Es sagt dir, w
 
 **CheckBaby ist kein Medizinprodukt.** Es stellt keine Diagnose und garantiert keine Erkennung.
 
-- **Es kann den plötzlichen Kindstod nicht verhindern.** Für kein Überwachungsgerät ist das belegt. Die American Academy of Pediatrics rät in ihrer Empfehlung von 2022 davon ab, Heimmonitore als Strategie zur Senkung dieses Risikos einzusetzen. Sie zu nutzen ist nicht schädlich, ersetzt aber nicht die Maßnahmen, die nachweislich helfen.
+- **Es kann den plötzlichen Kindstod nicht verhindern.** Für kein Überwachungsgerät ist das belegt. Die American Academy of Pediatrics rät in ihrer [Empfehlung von 2022](https://www.aap.org/en/news-room/news-releases/aap/2022/american-academy-of-pediatrics-updates-safe-sleep-recommendations-back-is-best) davon ab, Heimmonitore als Strategie zur Senkung dieses Risikos einzusetzen: Es gibt keinen Beleg, dass handelsübliche Geräte diese Todesfälle verringern, und sie können Eltern in falscher Sicherheit wiegen. CheckBaby ersetzt weder die Maßnahmen, die nachweislich helfen, noch den Blick auf dein Kind.
 - **Es kann ohne Vorwarnung ausfallen.** Es hängt an einer Kamera, am WLAN, an Frigate, an einem MQTT-Broker, an Home Assistant, an deinem Handy und meist am Internet. Die Ausfallüberwachung meldet viele Ausfälle, aber nicht den Ausfall von Home Assistant selbst, solange du keinen Ausfall-Summer („Dead-Man-Summer") baust, und kein ausgeschaltetes Handy.
 - **Es kann sich in beide Richtungen irren.** Weinen kann unerkannt bleiben, und Alarme können falsch sein. Die KI-Bewertung kann ein Bild überzeugend und falsch beschreiben.
 - **Der Atembewegungs-Hinweis ist an Säuglingen nicht validiert** und standardmäßig ausgeschaltet. Siehe [Vitalquellen](vital-sources.md).
@@ -85,9 +85,9 @@ In den ersten Monaten schläft das Kind meist im Elternschlafzimmer, und damit h
 - Nutze den **Privatmodus** für Momente vor der Kamera. Solange er an ist, pausieren die Erkennung und die Benachrichtigungen von CheckBaby, und es wird kein Bild an eine KI-Aufgabe gesendet, auch nicht auf Anforderung. Kenne seine Grenze: Er schaltet weder die Kamera noch die Aufzeichnung von Frigate ab.
 - Stelle Frigate für diese Kamera so ein, dass es **nichts oder nur kurz** aufzeichnet.
 
-### Tonaufnahmen anderer Personen
+### Aufnehmen oder Mithören anderer Personen
 
-Eine Kamera mit Mikrofon nimmt alle im Raum auf, nicht nur das Kind. In Deutschland ist das heimliche Aufzeichnen nichtöffentlicher Gespräche strafbar (§ 201 StGB). Babysitter, Großeltern und Besuch müssen wissen, dass Kamera und Mikrofon laufen. Sag es ihnen, bevor sie im Raum sind.
+Eine Kamera mit Mikrofon erfasst alle im Raum, nicht nur das Kind. In Deutschland kann es strafbar sein, das nichtöffentlich gesprochene Wort eines anderen unbefugt aufzunehmen oder mit einem Abhörgerät mitzuhören (§ 201 StGB). Das betrifft auch die [Ton-Weiterleitung](how-it-works.md#ton-weiterleitung), die den Ton aus dem Zimmer live auf einem Lautsprecher abspielt, auch wenn nichts aufgezeichnet wird. Babysitter, Großeltern und Besuch müssen wissen, dass Kamera und Mikrofon laufen. Sag es ihnen, bevor sie im Raum sind.
 
 Der Babysitter-Modus ändert, wer benachrichtigt wird und wie schnell. Einen solchen Hinweis zeigt er nicht von selbst; das Bescheidsagen liegt bei dir.
 
