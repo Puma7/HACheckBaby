@@ -80,16 +80,20 @@ async def test_two_children_reconcile_the_same_alarm_and_heartbeat():
         assert not a.local_on and a.local_alarm_unavailable() == [SIREN]
         assert a.local_change(True) is None and not a.local_on
     call.side_effect = perform
-    await a.local_change(True)
-    assert a.local_on and call.await_count == 2
-    assert b.local_change(True) is None and b.local_on
-    assert a.local_change(False) is None and not a.local_on
-    assert states[SIREN].state == "on"
-    states[SIREN].state = "off"  # manual change during the second incident
-    await b.local_change(True)
-    assert states[SIREN].state == "on"
-    await b.local_change(False)
-    assert not b.local_on and states[SIREN].state == "off"
+    # Stay on the patched clock past ``retry_at`` (101): the host's real
+    # monotonic clock may be below that on a freshly started machine.
+    with patch("custom_components.checkbaby.notifier.time") as clock:
+        clock.monotonic.return_value = 200
+        await a.local_change(True)
+        assert a.local_on and call.await_count == 2
+        assert b.local_change(True) is None and b.local_on
+        assert a.local_change(False) is None and not a.local_on
+        assert states[SIREN].state == "on"
+        states[SIREN].state = "off"  # manual change during the second incident
+        await b.local_change(True)
+        assert states[SIREN].state == "on"
+        await b.local_change(False)
+        assert not b.local_on and states[SIREN].state == "off"
 
 
 async def test_partial_siren_group_restart_and_failed_stop():
