@@ -497,6 +497,9 @@
       },
       "tired_note": {
         "name": "Note: wake window begins"
+      },
+      "soothing": {
+        "name": "Soothing sound playing"
       }
     },
     "number": {

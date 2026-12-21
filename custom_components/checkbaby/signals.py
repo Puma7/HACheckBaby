@@ -25,6 +25,11 @@ CAREGIVER_LINGER_S = 20.0
 DOOR_ATTENDED_MAX_S = 1800.0
 # A missed OFF from an event-driven detector must not veto an entire night.
 SUPPRESSOR_MAX_S = 1800.0
+# While CheckBaby's own soothing sound plays, and this long after it stops,
+# the room level says nothing about the child. A soothing run that is never
+# reported as stopped (a restart, a broken automation) masks at most this long.
+SOOTHING_TAIL_S = 30.0
+SOOTHING_MAX_S = 3600.0
 
 
 def _wire_number(value: Any) -> float:
@@ -159,6 +164,9 @@ class Signals:
     flat_detection: bool = True
     # When the camera or a vital source last saw a large movement.
     last_gross: float | None = None
+    # When the gentle-soothing sound started and stopped (None: not playing).
+    soothing_since: float | None = None
+    soothing_ended: float | None = None
     vitals: dict[str, VitalReading] = field(default_factory=dict[str, VitalReading])
 
     def set_level(self, level_db: float, margin_db: float, now: float) -> None:
@@ -176,6 +184,12 @@ class Signals:
         if self.flat_detection and level_db == 0.0:
             self.loud.set(False, now)
             return
+        if self.sound_masked(now):
+            # The microphone hears the soothing sound, not the child: no noise,
+            # no wake-up from it, and the floor does not learn the white noise.
+            # Crying and screams come from their own detectors and still count.
+            self.loud.set(False, now)
+            return
         if self.baseline_db is None or not math.isfinite(self.baseline_db):
             self.baseline_db = level_db
         is_loud = level_db > self.baseline_db + margin_db
@@ -188,6 +202,29 @@ class Signals:
             elapsed = 1.0 if previous is None else min(60.0, max(0.0, now - previous))
             alpha = min(1.0, elapsed / BASELINE_TAU_S)
             self.baseline_db += alpha * (level_db - self.baseline_db)
+
+    def set_soothing(self, playing: bool, now: float) -> None:
+        """The gentle-soothing sound started or stopped."""
+        if playing:
+            if not self.soothing(now):
+                self.soothing_since = now
+            self.soothing_ended = None
+        elif self.soothing_since is not None and self.soothing_ended is None:
+            self.soothing_ended = now
+
+    def soothing(self, now: float) -> bool:
+        """True while the soothing sound is reported as playing, for at most SOOTHING_MAX_S."""
+        return (
+            self.soothing_since is not None
+            and self.soothing_ended is None
+            and now - self.soothing_since < SOOTHING_MAX_S
+        )
+
+    def sound_masked(self, now: float) -> bool:
+        """True while the room level is the soothing sound's, including a short tail."""
+        if self.soothing(now):
+            return True
+        return self.soothing_ended is not None and now - self.soothing_ended < SOOTHING_TAIL_S
 
     def microphone_flat(self, now: float) -> bool:
         """True when levels still arrive but have not moved for a long time."""

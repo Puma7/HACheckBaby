@@ -66,6 +66,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Audio relay | `switch.baby_audio_relay` | off | Plays the room's audio stream on the speaker while there is noise. |
 | Note: awake but calm | `switch.baby_note_awake_but_calm` | off | Sends a quiet note to the phone on duty when the child woke from sleep and stayed calm (no crying) for a minute. Not an alert. |
 | Note: wake window begins | `switch.baby_note_wake_window_begins` | off | Sends a quiet note once the usual wake window begins (see "Usually tired from"), while monitoring is on: once per wake-up, also across a restart. Switched on during a window, it still comes for that window. Not an alert, and not sent again if the phone missed it. |
+| Soothing sound playing | `switch.baby_soothing_sound_playing` | off | Set by the gentle-soothing blueprint while its white noise plays. While on, and for 30 s after, the room level does not count as noise or waking up and does not raise the learned noise floor; crying detection is unchanged. Off after a restart, and it masks for at most an hour even if nobody switches it off. |
 
 ## Numbers
 

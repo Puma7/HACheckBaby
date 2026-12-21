@@ -233,6 +233,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         return None if at is None else at + self._wall_offset()
 
     @property
+    def soothing(self) -> bool:
+        """True while the gentle-soothing sound is reported as playing."""
+        return self.monitor.signals.soothing(self._now())
+
+    def set_soothing(self, playing: bool) -> None:
+        """The soothing blueprint starts or stops its sound; not stored across restarts."""
+        self.monitor.signals.set_soothing(playing, self._now())
+        self.async_refresh_now()
+
+    @property
     def profile(self) -> AgeProfile:
         """The age profile for today."""
         return profile_for(self.birth_date, dt_util.now().date())

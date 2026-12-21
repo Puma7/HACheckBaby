@@ -497,6 +497,9 @@
       },
       "tired_note": {
         "name": "Hinweis: Wachfenster beginnt"
+      },
+      "soothing": {
+        "name": "Beruhigungsgeräusch läuft"
       }
     },
     "number": {
