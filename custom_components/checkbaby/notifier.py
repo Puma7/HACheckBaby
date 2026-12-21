@@ -37,6 +37,8 @@ _LOGGER = logging.getLogger(__name__)
 
 _PUSH_STAGES = (Stage.FIRST, Stage.UPGRADE, Stage.REPEAT, Stage.ESCALATE)
 _DELIVERY_SECONDS = 5.0
+# How long stopping or deleting an entry waits for its alarms to switch off.
+_RELEASE_SECONDS = 10.0
 
 
 def as_list(value: Any) -> list[str]:
@@ -289,8 +291,7 @@ class Notifier:
         ]
 
     def _confirmed(self, entity: str, on: bool) -> bool:
-        state = self._hass.states.get(entity)
-        return state is not None and state.state == ("on" if on else "off")
+        return _confirmed(self._hass, entity, on)
 
     def pending_outputs(self) -> list[str]:
         """Persist individual demands and pending stops, including partial success."""
@@ -352,24 +353,68 @@ class Notifier:
             )
             self._coordinator._schedule_save()
 
+    async def async_release(self) -> None:
+        """This child stops: withdraw its demand and switch off what nobody else wants.
+
+        Without this a siren sounding for an unanswered alert stays on after
+        the entry is disabled, deleted or fails to set up again (#98).
+        """
+        self._wanted = False
+        key = self._coordinator.config_entry.entry_id
+        # Only the alarm demand: the withheld heartbeat must keep vetoing a
+        # shared outage buzzer until this child runs again or is deleted.
+        for channel in self._bus.channels.values():
+            channel.owners.discard(key)
+        await async_switch_off_unwanted(self._hass, as_list(self._options.get(CONF_LOCAL_ALARM)))
+        self.local_on = False
+
     async def _switch(self, entity: str) -> None:
-        channel = self._bus.channels[entity]
-        async with channel.lock:
-            on = bool(channel.owners)
-            if self._confirmed(entity, on) or time.monotonic() < channel.retry_at:
-                return
-            try:
-                async with asyncio.timeout(5):
-                    await self._hass.services.async_call(
-                        "homeassistant", "turn_on" if on else "turn_off", {"entity_id": [entity]}, blocking=True
-                    )
-            except Exception:  # noqa: BLE001 - other devices still need to run
-                _LOGGER.exception("Switching local alarm %s failed", entity)
-            channel.failed = not self._confirmed(entity, on)
-            channel.managed = on or bool(channel.owners) or not self._confirmed(entity, False)
-            if channel.failed and on == bool(channel.owners):
-                channel.retry_at = time.monotonic() + channel.delay
-                channel.delay = min(30.0, channel.delay * 2)
-            else:
-                channel.retry_at = 0.0
-                channel.delay = 1.0
+        await _switch(self._hass, self._bus.channels[entity], entity)
+
+
+def _confirmed(hass: HomeAssistant, entity: str, on: bool) -> bool:
+    state = hass.states.get(entity)
+    return state is not None and state.state == ("on" if on else "off")
+
+
+async def async_switch_off_unwanted(hass: HomeAssistant, entities: list[str]) -> None:
+    """Switch off each alarm CheckBaby switched on and no loaded child wants any more.
+
+    Bounded, so that unloading or deleting an entry never hangs on a device.
+    A device that was on before CheckBaby touched it is left alone.
+    """
+    bus: _Outputs = hass.data.setdefault(f"{DOMAIN}_outputs", _Outputs())
+    due = [
+        entity for entity in entities
+        if (channel := bus.channels.get(entity)) is not None and channel.managed and not channel.owners
+    ]
+    for entity in due:
+        bus.channels[entity].retry_at = 0.0
+    try:
+        async with asyncio.timeout(_RELEASE_SECONDS):
+            await asyncio.gather(*(_switch(hass, bus.channels[entity], entity) for entity in due))
+    except TimeoutError:
+        _LOGGER.warning("Switching off local alarm %s timed out", ", ".join(due))
+
+
+async def _switch(hass: HomeAssistant, channel: _Channel, entity: str) -> None:
+    """Bring one device to what its owners want, with backoff after a failure."""
+    async with channel.lock:
+        on = bool(channel.owners)
+        if _confirmed(hass, entity, on) or time.monotonic() < channel.retry_at:
+            return
+        try:
+            async with asyncio.timeout(5):
+                await hass.services.async_call(
+                    "homeassistant", "turn_on" if on else "turn_off", {"entity_id": [entity]}, blocking=True
+                )
+        except Exception:  # noqa: BLE001 - other devices still need to run
+            _LOGGER.exception("Switching local alarm %s failed", entity)
+        channel.failed = not _confirmed(hass, entity, on)
+        channel.managed = on or bool(channel.owners) or not _confirmed(hass, entity, False)
+        if channel.failed and on == bool(channel.owners):
+            channel.retry_at = time.monotonic() + channel.delay
+            channel.delay = min(30.0, channel.delay * 2)
+        else:
+            channel.retry_at = 0.0
+            channel.delay = 1.0

@@ -10,10 +10,10 @@ from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_BIRTH_DATE, CONF_CHILD_NAME, DOMAIN, PLATFORMS
+from .const import CONF_BIRTH_DATE, CONF_CHILD_NAME, CONF_LOCAL_ALARM, DOMAIN, PLATFORMS
 from .coordinator import CheckBabyCoordinator
 from .models import CheckBabyConfigEntry, CheckBabyData
-from .notifier import detach_outputs
+from .notifier import as_list, async_switch_off_unwanted, detach_outputs
 from .services import async_register_services
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -58,6 +58,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: CheckBabyConfigEntry) -
 async def async_remove_entry(hass: HomeAssistant, entry: CheckBabyConfigEntry) -> None:
     """Delete what the entry stored."""
     detach_outputs(hass, entry.entry_id)
+    # Normally done on unload; repeat it for an alarm that could not be switched off then.
+    await async_switch_off_unwanted(hass, as_list(entry.options.get(CONF_LOCAL_ALARM)))
     await Store[dict[str, object]](hass, 1, f"{DOMAIN}.{entry.entry_id}").async_remove()
     for key in ("no_alert_target", "no_sleep_place", "mqtt_missing", "function_test_due"):
         ir.async_delete_issue(hass, DOMAIN, f"{key}_{entry.entry_id}")

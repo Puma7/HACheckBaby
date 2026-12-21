@@ -136,6 +136,8 @@ The field "Local alarm (siren, light, switch)" is for devices that Home Assistan
 
 The device has to be reachable in Home Assistant. A smart lamp that is switched off at the wall switch stays dark; the watchdog reports that as `local_alarm`, see [the watchdog](#the-watchdog).
 
+When a child's entry is disabled, deleted or reloaded, CheckBaby switches off each local alarm it switched on, unless another child still needs it. A device that was already on before CheckBaby switched it is left alone. After a reload the alarm comes back on if a restored alert still needs it; between the two it is silent for a few seconds.
+
 ### Wall displays and tablets
 
 A wall panel or a tablet that shows a Home Assistant dashboard can show alerts as well:
