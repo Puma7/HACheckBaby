@@ -28,18 +28,22 @@ Die Namen sind die aus dem Attribut `problems`. In einer Benachrichtigung stehen
 | `caregiver_stale` / `motion_stale` / `crying_stale` | Signal prüfen | Seit 30 Minuten durchgehend Betreuung, Bewegung oder Weinen/Schreien gemeldet. `crying_stale` ist ein Hinweis; das festhängende Weinen schließt den Atembewegungs-Hinweis nicht mehr aus. | Prüfe die Situation vor Ort, die Klassifikation und das Rücksetzsignal. |
 | `radar_disagreement` | Bettbelegung unklar | Radarstatus passt seit mindestens vier Sekunden nicht zur Belegung oder die Bestätigung fehlt. | Prüfe Präsenzsensor und Messbereich. Bis zur Klärung bleiben die widersprüchlichen Messungen unbrauchbar. |
 | `vital_sensor` | Radarsensor nicht verfügbar | Status oder Rate ist unbrauchbar oder älter als 15 Sekunden. Bei konfiguriertem Heartbeat darf der Zähler höchstens acht Sekunden stillstehen. | Prüfe Gerät und WLAN. Ordne den Zähler desselben Geräts zu und prüfe, ob er regelmäßig steigt. |
+| `breathing_unjudged` | Atembewegung nicht beurteilbar | Der Atembewegungs-Alarm ist an und die Vitalquellen melden sich, aber keine hat in 10 Minuten Schlaf eine Atmung gesehen. | Prüfe den Bildausschnitt der Kamera oder die Lage des Radars: Dort kann sich etwas anderes bewegen, oder die Atmung ist zu schwach sichtbar. Verlass dich bis zur Klärung nicht auf diesen Alarm. |
+| `presence_sensor` / `motion_sensor` / `distance_sensor` / `door_sensor` | der Sensor ist nicht verfügbar | Die Entität fehlt, ist `unavailable` oder `unknown`. | Prüfe das Gerät, seine Batterie und seine Integration sowie die beim Schlafplatz gewählte Entität. |
+| `temperature_sensor` / `humidity_sensor` | Raumtemperatur oder Luftfeuchte nicht verfügbar | Die Entität fehlt oder hat keinen Zahlenwert. | Wie oben. Bis dahin wird das Zimmer nicht mit deinen Bereichen verglichen. |
+| `smoke_sensor` / `internet_sensor` | Rauchmelder oder Internet-Sensor nicht verfügbar | Mindestens eine gewählte Entität fehlt, ist `unavailable` oder `unknown`. | Prüfe das Gerät und die Optionsseite „Weitere Geräte und Einstellungen". |
 | `notify` | ein Benachrichtigungsziel fehlt | Der Benachrichtigungsdienst eines eingerichteten Handys existiert nicht; oder es ist kein Handy eingerichtet und kein Gerät für den lokalen Alarm eingetragen oder erreichbar. | Siehe [Auf dem Handy kommt keine Benachrichtigung an](#auf-dem-handy-kommt-keine-benachrichtigung-an). |
 | `local_alarm` | lokaler Alarm nicht erreichbar | Eine unter „Lokaler Alarm" gewählte Entität fehlt oder ist in Home Assistant `unavailable` (nicht verfügbar), zum Beispiel eine smarte Lampe, die am Wandschalter aus ist. | Gib dem Gerät Strom und prüfe seine Integration. Der Zustellbericht von „Testalarm" nennt das Gerät. Eine Lampe, die als Alarm dient, muss am Wandschalter eingeschaltet bleiben. |
 | `sleep_place` | kein Schlafplatz aktiv | Der Eintrag hat keinen Schlafplatz. | Füge mit „Schlafplatz hinzufügen" einen hinzu. |
 
 Die Störungen haben zwei Grade:
 
-- **Leicht** sind `camera`, `local_alarm` und `engine_simulated`. Bei vorhandener Tonquelle gehören auch `engine` und `vital_sensor` dazu, solange der Atembewegungs-Alarm ausgeschaltet ist. Ein Hinweis erscheint auf dem Dashboard.
+- **Leicht** sind `camera`, `local_alarm`, `engine_simulated`, `crying_stale` und die Sensoren für Bett, Bewegung, Tür, Zimmer, Rauch und Internet. Bei vorhandener Tonquelle gehören auch `engine` und `vital_sensor` dazu, solange der Atembewegungs-Alarm ausgeschaltet ist. Ein Hinweis erscheint auf dem Dashboard.
 - **Ernst** sind die übrigen Ausfälle. Bei aktiver Überwachung folgt eine Warnung und nach fünf Minuten eine kritische Meldung. Bei fehlenden Kernquellen erscheint der Zustand „Unbekannt“.
 
 Falls du einen Ausfall-Summer („Dead-Man-Summer") nutzt: Sein Lebenszeichen setzt nur aus, solange eine ernste Störung besteht. Eine leichte Störung lässt den Summer nicht ertönen.
 
-In den ersten zwei Minuten nach einem Start ist eine Quelle, die sich einfach noch nicht gemeldet hat, keine Störung.
+In den ersten zwei Minuten nach einem Start ist eine Quelle, die sich einfach noch nicht gemeldet hat oder noch `unknown` ist, keine Störung.
 
 ## Reparaturhinweise
 

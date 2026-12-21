@@ -22,6 +22,8 @@ Der Sensor **Zustand** hat sieben Werte. Ein Wechsel hängt immer davon ab, wie 
 
 „Geräusch" heißt hier: Der Geräuschpegel liegt um mehr als den eingestellten Abstand (Standard 15 dB) über dem gelernten Grundpegel. „Ruhig" heißt: keine Bewegung und kein Geräusch.
 
+Was niemand beurteilen kann, gilt nicht als ruhig. Solange das Beruhigungsgeräusch läuft (Schalter „Beruhigungsgeräusch läuft"), sagt der Pegel nichts über das Kind: Dann entscheidet allein die Bewegung, und ohne Bewegungsquelle bleibt der Zustand, wie er ist, bis das Geräusch zu Ende ist, höchstens eine Stunde. Auch solange der Bewegungssensor nicht verfügbar ist und keine Vitalquelle für ihn einspringt, wird ein waches oder unruhiges Kind nicht zu „Schläft".
+
 Die Regeln werden in dieser Reihenfolge geprüft:
 
 1. **Unbekannt**, wenn eine Kernquelle gestört ist (siehe [Ausfallüberwachung](#die-ausfallüberwachung)) oder der Privatmodus an ist. Ein fehlendes Signal wird nie als „Schläft" angezeigt.
@@ -52,12 +54,12 @@ Mit den Aktionen `checkbaby.start_sleep` und `checkbaby.end_sleep` kannst du den
 | Weinen | Warnung, dann kritisch | 15 Sekunden ununterbrochen Weinen oder Schreien (einstellbar, skaliert durch Empfindlichkeit und Modus). Kritisch, sobald die Warnung 180 Sekunden unbeantwortet ist (einstellbar). Er endet, wenn der Zustand „Weint" verlässt, also etwa eine Minute nach dem Ende des Weinens, oder wenn jemand hereinkommt. |
 | Keine Atembewegung | Kritisch | Siehe [Vitalquellen](vital-sources.md). Wird nur aufgezeichnet und nicht gemeldet, solange der Schalter „Atembewegungs-Alarm" aus ist. |
 | Risiko für die Atemwege, Bauchlage, Lose Gegenstände im Bett, Kamerablick verdeckt | Hinweis bis kritisch | Nur aus der KI-Bewertung, siehe [KI-Bewertung](ai-assessment.md). |
-| Bett verlassen | Warnung | Nur im Profil Kleinkind: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. |
+| Bett verlassen | Warnung | Nur im Profil Kleinkind: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. Für diesen und den nächsten Alarm zählt nur, was bei eingeschalteter Überwachung und ausgeschaltetem Privatmodus geschieht. Fällt der Bett-Sensor danach aus, beendet das sie nicht. |
 | Bett leer, niemand gesehen | Warnung | Profile Neugeborenes und Säugling: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. Ein jüngeres Kind kann nicht herausklettern; entweder ist etwas Ernstes passiert oder der Bett-Sensor irrt, und ein falsches „leer“ pausiert die Alarme, die das Kind betreffen. Endet, wenn jemand hereinkommt oder das Bett das Kind wieder meldet. |
 | Haustier im Bett | Warnung | Frigate sieht eine Katze oder einen Hund in der Bett-Zone. |
-| Raumklima | Hinweis oder Warnung | Die Raumtemperatur liegt seit 10 Minuten außerhalb des eingestellten Bereichs. Warnung bei mehr als 3 °C Abweichung, sonst Hinweis. |
+| Raumklima | Hinweis oder Warnung | Die Raumtemperatur liegt seit 10 Minuten außerhalb des eingestellten Bereichs. Warnung bei mehr als 3 °C Abweichung, sonst Hinweis. Der Alarm bleibt, solange der Sensor keinen Wert hat, denn ein Zimmer kühlt nicht ab, weil das Thermometer ausfällt. Dasselbe gilt für die Luftfeuchte. |
 | Luftfeuchte | Hinweis | Die Luftfeuchte liegt seit 10 Minuten außerhalb des eingestellten Bereichs (Standard 35–60 %). Nie mehr als ein Hinweis: Trockene Luft trocknet die Atemwege aus, feuchte Luft fördert Schimmel, beides ist nachts nicht dringend. |
-| Rauch oder CO | Kritisch | Einer der eingerichteten Melder ist an. Wird durchgereicht, auch wenn die Überwachung aus oder der Privatmodus an ist. |
+| Rauch oder CO | Kritisch | Einer der eingerichteten Melder ist an. Wird durchgereicht, auch wenn die Überwachung aus oder der Privatmodus an ist. Ein Melder, der während des Alarms ausfällt, beendet ihn nicht. |
 | Überwachung gestört | Hinweis, oder Warnung, dann kritisch | Es gibt mindestens eine Störung der Überwachung. Eine leichte Störung ist ein Hinweis. Jede andere Störung ist eine Warnung und wird nach 5 Minuten kritisch. Siehe [Ausfallüberwachung](#die-ausfallüberwachung). |
 | Kein Internet | Hinweis | Der Sensor für die Internetverbindung ist aus. |
 | Überwachung war unterbrochen | Warnung | Nach einem Start: Die Überwachung war an, und CheckBaby lief zwei Minuten oder länger nicht. |
@@ -196,8 +198,15 @@ Ein Babyphone, das still ausfällt, ist schlimmer als keins. Jede Quelle, die de
 | `microphone` | Frigate-Kamera | Der Pegel aus Frigate hat sich 10 Minuten lang überhaupt nicht verändert. Ein Geräuschpegel aus einer Sensor-Entität ist ausgenommen, weil ein solcher Wert zu Recht gleich bleiben kann. |
 | `cry_sensor` | Wein-Sensor ohne Frigate | Der Wein-Sensor ist nicht verfügbar. |
 | `camera` | Kamera-Entität gesetzt | Die Kamera-Entität fehlt oder ist nicht verfügbar. |
-| `engine` | ID der Vital-Engine gesetzt | Die Vital-Engine ist offline oder seit mehr als 30 Sekunden stumm. |
-| `vital_sensor` | Atemraten-Sensor gesetzt | Der Sensor hat keinen Zahlenwert. |
+| `engine` | ID der Vital-Engine gesetzt | Die Vital-Engine ist offline oder seit mehr als 15 Sekunden stumm. |
+| `vital_sensor` | Atemraten-Sensor oder Radarstatus gesetzt | Der Sensor hat keinen brauchbaren Wert, oder seit mehr als 15 Sekunden keinen neuen. |
+| `breathing_unjudged` | Vitalquelle gesetzt und Schalter „Atembewegungs-Alarm" an | Seit 10 Minuten gilt das Kind als schlafend und die Vitalquellen melden sich, aber keine hätte ein Ausbleiben der Atembewegung bemerken können: Sie sehen nur große Bewegungen oder haben seither keine Atmung gesehen. |
+| `presence_sensor`, `distance_sensor` | Präsenzsensor oder Radar-Abstand gesetzt | Die Entität fehlt oder hat keinen brauchbaren Wert. Das Bett gilt als unbekannt. |
+| `motion_sensor` | Bewegungssensor ohne Frigate | Die Entität fehlt oder hat keinen brauchbaren Wert. |
+| `door_sensor` | Türkontakt gesetzt | Die Entität fehlt oder hat keinen brauchbaren Wert. |
+| `temperature_sensor`, `humidity_sensor` | Raumtemperatur oder Luftfeuchte gesetzt | Die Entität fehlt oder hat keinen Zahlenwert. |
+| `smoke_sensor` | Rauch- oder CO-Melder gesetzt | Mindestens ein Melder fehlt oder hat keinen brauchbaren Wert. |
+| `internet_sensor` | Sensor für die Internetverbindung gesetzt | Die Entität fehlt oder hat keinen brauchbaren Wert. |
 | `notify` | Immer | Ein eingerichteter Benachrichtigungsdienst existiert nicht, oder es könnte überhaupt niemand alarmiert werden: Es ist kein Handy eingerichtet, und kein Gerät für den lokalen Alarm ist eingetragen oder erreichbar. |
 | `local_alarm` | Lokaler Alarm eingetragen | Eine Entität des lokalen Alarms fehlt oder ist in Home Assistant `unavailable` (nicht verfügbar), zum Beispiel eine smarte Lampe, die am Wandschalter aus ist. |
 | `sleep_place` | Immer | Kein Schlafplatz ist aktiv. |
@@ -208,6 +217,7 @@ Jede Störung wird angezeigt: Der Binärsensor **Störung der Überwachung** geh
 
 - `camera`: Das Bild in Benachrichtigungen und die KI-Bewertung fehlen. Weinen wird weiter erkannt.
 - `engine` und `vital_sensor`, solange der Schalter „Atembewegungs-Alarm" aus ist: Dann hängt kein Alarm an diesen Quellen.
+- `presence_sensor`, `distance_sensor`, `motion_sensor`, `door_sensor`, `temperature_sensor`, `humidity_sensor`, `smoke_sensor` und `internet_sensor`: Der Beitrag dieses einen Sensors fehlt. Seine letzte Meldung wird nicht zurückgenommen: Ein Alarm, den er ausgelöst hat, bleibt bis zu einem neuen Wert.
 - `local_alarm`: Ein Gerät des lokalen Alarms bliebe stumm. Die Handys werden weiter benachrichtigt. Ist kein Handy eingerichtet und keines der Geräte des lokalen Alarms erreichbar, könnte niemand alarmiert werden; das wird als `notify` gemeldet und ist ernst.
 
 Eine leichte Störung sendet keine Benachrichtigung und ändert den Zustand des Kindes nicht. Bei eingeschalteter Überwachung zeigt die Alarmstufe „Hinweis" mit dem Alarmgrund „Überwachung gestört".
@@ -219,14 +229,14 @@ Eine leichte Störung sendet keine Benachrichtigung und ändert den Zustand des 
 
 Falls du einen Ausfall-Summer nutzt (siehe unten): Sein Lebenszeichen setzt nur aus, solange eine ernste Störung besteht. Eine leichte Störung, zum Beispiel ein ausgefallenes Kamerabild, lässt den Summer nicht ertönen.
 
-Nach einem Start und nach dem Wechsel des Schlafplatzes gilt eine Schonfrist von zwei Minuten, in der eine Quelle, die sich noch nicht gemeldet hat, keine Störung ist. Eine Quelle, die ausdrücklich „offline" oder „nicht verfügbar" meldet, zählt sofort.
+Nach einem Start und nach dem Wechsel des Schlafplatzes gilt eine Schonfrist von zwei Minuten, in der eine Quelle, die sich noch nicht gemeldet hat oder noch „unbekannt" ist, keine Störung ist. Eine Quelle, die ausdrücklich „offline" oder „nicht verfügbar" meldet, zählt sofort.
 
 Zwei weitere Dinge schützen vor einem stillen Ausfall:
 
 - **Wenn Home Assistant herunterfährt**, während die Überwachung an ist, bekommt das Handy im Dienst „Home Assistant wird beendet. (Name) wird nicht überwacht, bis es wieder läuft." Eine Warnung vor einem Update ist geplant, aber nicht umgesetzt.
 - **Ein Ausfall-Summer** (auch „Dead-Man-Summer" genannt) ist ein optionales kleines eigenes Gerät, das piept, sobald Home Assistant verstummt: nach einem Absturz oder wenn Strom oder WLAN ausfallen. Ein Beispiel mit einem ESP32 liegt in [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml). Ein solches Gerät braucht ein regelmäßiges Lebenszeichen. Wähle seine Taste unter „Lebenszeichen für einen Ausfall-Summer (optional)" auf der Optionsseite „Wer benachrichtigt wird": CheckBaby drückt sie alle 30 Sekunden, solange die Überwachung an ist und keine ernste Störung besteht. Bleibt das Drücken aus, ertönt der Summer. Hast du kein solches Gerät, lass das Feld leer.
 
-Wenn du einen Sensor für die Internetverbindung eingerichtet hast, löst sein „aus" den Hinweis „Kein Internet" aus und lässt den lokalen Alarm sofort statt nach einer Minute auslösen, weil die Push-Nachrichten normalerweise vom Internet abhängen.
+Wenn du einen Sensor für die Internetverbindung eingerichtet hast, löst sein „aus" den Hinweis „Kein Internet" aus und lässt den lokalen Alarm sofort statt nach einer Minute auslösen, weil die Push-Nachrichten normalerweise vom Internet abhängen. Beides gilt, bis der Sensor wieder „an" meldet, auch solange er nicht verfügbar ist.
 
 ## Der gelernte Grundpegel
 

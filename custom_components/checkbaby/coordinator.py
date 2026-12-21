@@ -59,12 +59,17 @@ from .const import (
     SOURCE_DOOR,
     SOURCE_ENGINE,
     SOURCE_FRIGATE,
+    SOURCE_HUMIDITY,
+    SOURCE_INTERNET,
     SOURCE_LOCAL_ALARM,
+    SOURCE_MOTION,
     SOURCE_MQTT,
     SOURCE_NOTIFY,
     SOURCE_PLACE,
+    SOURCE_PRESENCE,
     SOURCE_DISTANCE_SENSOR,
     SOURCE_SMOKE,
+    SOURCE_TEMPERATURE,
     SOURCE_VITAL_SENSOR,
     SUBENTRY_PLACE,
     TICK_SECONDS,
@@ -118,6 +123,11 @@ _SOURCES = (
     SOURCE_VITAL_SENSOR,
     SOURCE_DISTANCE_SENSOR,
     SOURCE_LOCAL_ALARM,
+    SOURCE_PRESENCE,
+    SOURCE_MOTION,
+    SOURCE_TEMPERATURE,
+    SOURCE_HUMIDITY,
+    SOURCE_INTERNET,
 )
 _PRIORITY_AI_REASONS = frozenset({"recheck", "no_breathing"})
 _LANGUAGE_NAMES = {"de": "German", "en": "English"}
@@ -201,6 +211,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         # The last value of each Frigate scream label and bed-zone animal, so a
         # lost connection can forget them together with the flags they feed.
         self._screams: dict[str, bool] = {}
+        # The detectors behind the smoke alarm; None until they were read for the first time.
+        self._smoke_from: set[str] | None = None
         self._pets: dict[str, bool] = {}
         self._save_scheduled = False
         self._last_saved = 0.0
@@ -429,6 +441,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             watchdog.expect(SOURCE_LOCAL_ALARM, minor=True)
         if self._options(CONF_SMOKE_ENTITIES):
             watchdog.expect(SOURCE_SMOKE, minor=True)
+        if self._options(CONF_INTERNET_ENTITY):
+            watchdog.expect(SOURCE_INTERNET, minor=True)
         self._mqtt_expected = False
         self._mqtt_subscribed = False
         self._screams.clear()
@@ -464,8 +478,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.monitor.crying_expected = bool(place.frigate_camera or place.cry_entity)
         if place.camera_entity:
             watchdog.expect(SOURCE_CAMERA, minor=True)
-        if place.door_entity:
-            watchdog.expect(SOURCE_DOOR, minor=True)
+        for source, entity_id in (
+            (SOURCE_DOOR, place.door_entity),
+            (SOURCE_PRESENCE, place.presence_entity),
+            # With a Frigate camera, movement comes from Frigate.
+            (SOURCE_MOTION, None if place.frigate_camera else place.motion_entity),
+            (SOURCE_TEMPERATURE, place.temperature_entity),
+            (SOURCE_HUMIDITY, place.humidity_entity),
+        ):
+            if entity_id:
+                watchdog.expect(source, minor=True)
         if has_radar:
             watchdog.expect(SOURCE_VITAL_SENSOR, core=not has_audio, minor=has_audio)
         if place.distance_entity:
@@ -696,7 +718,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     def _motion_edge(self, active: bool, now: float) -> None:
         """Polling an unchanged binary state cannot supply a new movement time."""
         motion = self.monitor.signals.motion
-        if motion.updated is None or motion.active != active:
+        if motion.updated is None or motion.lost or motion.active != active:
             self.monitor.set_motion(active, now)
 
     def _is_on(self, entity_id: str | None) -> bool | None:
@@ -787,6 +809,26 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if healthy or self.hass.state is CoreState.running:
             self.monitor.watchdog.set_healthy(source, healthy, now, pending=pending)
 
+    def _entity_health(self, source: str, entity_id: str, healthy: bool, now: float) -> None:
+        """Like `_health`, but an entity may stay unknown until its first report after a start."""
+        state = self.hass.states.get(entity_id)
+        waiting = state is not None and state.state == STATE_UNKNOWN and self.monitor.watchdog.undecided(source, now)
+        if healthy or not waiting:
+            self._health(source, healthy, now)
+
+    def _smoke_active(self, reports: dict[str, bool | None]) -> bool:
+        """Whether a detector reports smoke, or did when it was last heard.
+
+        A detector that goes silent during an alarm has not reported the end of
+        it. After a restart it is not known which one raised the stored alarm.
+        """
+        if self._smoke_from is None:
+            self._smoke_from = set(reports) if AlertKind.SMOKE in self.monitor.alerts.active else set()
+        self._smoke_from = {
+            entity_id for entity_id, on in reports.items() if on or (on is None and entity_id in self._smoke_from)
+        }
+        return bool(self._smoke_from)
+
     def _poll_entities(self, now: float) -> None:
         """Read the mapped entities into the monitor."""
         monitor = self.monitor
@@ -795,11 +837,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
         smoke_entities = self._options(CONF_SMOKE_ENTITIES, [])
         smoke = [self._is_on(entity_id) for entity_id in smoke_entities]
-        signals.smoke.set(any(value is True for value in smoke), now)
+        signals.smoke.set(self._smoke_active(dict(zip(smoke_entities, smoke, strict=True))), now)
         if smoke_entities:
             self._health(SOURCE_SMOKE, all(value is not None for value in smoke), now)
         internet_entity = self._options(CONF_INTERNET_ENTITY)
-        signals.internet = self._is_on(internet_entity) if internet_entity else None
+        internet = self._is_on(internet_entity) if internet_entity else None
+        if internet_entity:
+            self._entity_health(SOURCE_INTERNET, internet_entity, internet is not None, now)
+        # A connection that was down is not back because its sensor is gone too.
+        if internet is not None or not internet_entity or signals.internet is not False:
+            signals.internet = internet
         notifier = self.notifier
         local, local_down = self._options(CONF_LOCAL_ALARM, []), notifier.local_alarm_unavailable()
         # Someone must be reachable: every chosen phone exists, and without a phone the local alarm works.
@@ -849,8 +896,6 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 else:
                     signals.crying.set(crying, now)
                 self._health(SOURCE_CRY_SENSOR, crying is not None, now)
-            if place.motion_entity:
-                self._motion_edge(self._is_on(place.motion_entity) is True, now)
             if place.level_entity:
                 signals.flat_detection = False
                 stamp = self._sample_time(place.level_entity, now, 60.0)
@@ -863,12 +908,20 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         # Crying no longer vetoes the breathing-movement hint once it is stuck; say so.
         self._problem("crying_stale", signals.crying.stuck(now) or signals.scream.stuck(now), now, minor=True)
         signals.temperature = self._celsius(place.temperature_entity)
+        signals.temperature_lost = bool(place.temperature_entity) and signals.temperature is None
+        if place.temperature_entity:
+            self._entity_health(SOURCE_TEMPERATURE, place.temperature_entity, not signals.temperature_lost, now)
         signals.humidity = self._number(place.humidity_entity)
+        signals.humidity_lost = bool(place.humidity_entity) and signals.humidity is None
+        if place.humidity_entity:
+            self._entity_health(SOURCE_HUMIDITY, place.humidity_entity, not signals.humidity_lost, now)
         show_heart = not external or (someone_in_bed and in_bed is True)
         if place.vital_status_entity:
             show_heart = self._poll_status(place, now, in_bed, someone_in_bed)
         elif external:
             monitor.set_presence(in_bed, now, delay_s=LEAVE_S if place.distance_entity else 0.0)
+        else:
+            monitor.forget_presence()
         if not place.vital_status_entity and place.breath_rate_entity:
             stamp = self._radar_sample_time(place.breath_rate_entity, now)
             raw = self._number(place.breath_rate_entity) if stamp is not None else None
@@ -972,10 +1025,22 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             reading.last_breathing = None
 
     def _sync_vital_motion(self, place: SleepPlace, now: float) -> None:
-        """Drive the child-state motion flag from fresh vital readings when no dedicated motion source exists."""
-        if not place.frigate_camera and not place.motion_entity and (place.vital_status_entity or place.engine_id):
-            moving = any(reading.usable(now) and reading.moving for reading in self.monitor.signals.vitals.values())
-            self._motion_edge(moving, now)
+        """Drive the child-state motion flag: the movement sensor first, then fresh vital readings."""
+        if place.frigate_camera:
+            return
+        if place.motion_entity:
+            moving = self._is_on(place.motion_entity)
+            self._entity_health(SOURCE_MOTION, place.motion_entity, moving is not None, now)
+            if moving is not None:
+                self._motion_edge(moving, now)
+                return
+        if place.vital_status_entity or place.engine_id:
+            usable = [reading for reading in self.monitor.signals.vitals.values() if reading.usable(now)]
+            if usable or not place.motion_entity:
+                self._motion_edge(any(reading.moving for reading in usable), now)
+                return
+        if place.motion_entity and self.hass.state is CoreState.running:
+            self.monitor.lose_motion(now)
 
     def _bed_presence(self, place: SleepPlace, now: float) -> tuple[bool | None, bool]:
         """Whether the child is in bed, and whether every bed source says so right now.
@@ -999,6 +1064,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         unsure = False
         if place.presence_entity:
             on = self._bed_state(place, place.presence_entity)
+            state = self.hass.states.get(place.presence_entity)
+            # A state in none of the lists is an answer too, only not about the child.
+            reports = state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+            self._entity_health(SOURCE_PRESENCE, place.presence_entity, reports, now)
             answers.append(on)
             now_answers.append(on)
             unsure = on is None and self._named_states(place, place.presence_entity)

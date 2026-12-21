@@ -22,6 +22,8 @@ The sensor **State** has seven values. A change always depends on how long somet
 
 "Noise" here means that the sound level is above the learned noise floor by more than the margin you set (15 dB by default). "Calm" means no movement and no noise.
 
+What nobody can tell is not calm. While the soothing sound plays (switch "Soothing sound playing"), the level says nothing about the child: movement alone decides then, and without a movement source the state stays as it is until the sound has ended, for an hour at most. While the movement sensor is unavailable and no vital source stands in for it, a child that is awake or restless does not become "Asleep" either.
+
 The rules are checked in this order:
 
 1. **Unknown** if a core source has a problem (see [the watchdog](#the-watchdog)) or privacy mode is on. A missing signal is never shown as "Asleep".
@@ -52,12 +54,12 @@ With the actions `checkbaby.start_sleep` and `checkbaby.end_sleep` you can set t
 | Crying | Warning, then critical | Crying or screaming without a break for 15 seconds (adjustable, scaled by sensitivity and mode). Critical once the warning has been unanswered for 180 seconds (adjustable). It ends when the state leaves "Crying", that is about a minute after the crying stopped, or when someone enters. |
 | No breathing movement | Critical | See [Vital sources](vital-sources.md). Only recorded, not announced, while the switch "Breathing-movement alert" is off. |
 | Airway risk, Prone position, Loose objects in bed, Camera view blocked | Hint to critical | From the AI assessment only, see [AI assessment](ai-assessment.md). |
-| Left the bed | Warning | Toddler profile only: the presence sensor switches from on to off while nobody is with the child. |
+| Left the bed | Warning | Toddler profile only: the presence sensor switches from on to off while nobody is with the child. This and the next alert only count what happens while Monitoring is on and privacy mode is off. A bed sensor that drops out afterwards does not end them. |
 | Bed empty, nobody seen | Warning | Newborn and infant profiles: the presence sensor switches from on to off while nobody is with the child. A younger child cannot climb out, so either something is seriously wrong or the bed sensor is; a wrong "empty" pauses the alerts about the child. Ends when someone comes in or the bed reports the child again. |
 | Pet in bed | Warning | Frigate sees a cat or dog in the bed zone. |
-| Room climate | Hint or warning | The room temperature has been outside the range you set for 10 minutes. A warning if it is off by more than 3 °C, otherwise a hint. |
+| Room climate | Hint or warning | The room temperature has been outside the range you set for 10 minutes. A warning if it is off by more than 3 °C, otherwise a hint. It stays while the sensor has no value, because a room does not cool down when the thermometer fails. The same holds for the humidity. |
 | Humidity | Hint | The humidity has been outside the range you set (default 35–60 %) for 10 minutes. Never more than a hint: dry air dries the airways, damp air feeds mould, neither is urgent at night. |
-| Smoke or CO | Critical | One of the configured detectors is on. Passed through even while Monitoring is off or privacy mode is on. |
+| Smoke or CO | Critical | One of the configured detectors is on. Passed through even while Monitoring is off or privacy mode is on. A detector that becomes unavailable during the alarm does not end it. |
 | Monitoring failure | Hint, or warning, then critical | At least one monitoring problem exists. A minor problem is a hint. Any other problem is a warning and becomes critical after 5 minutes. See [the watchdog](#the-watchdog). |
 | No internet | Hint | The internet connectivity sensor is off. |
 | Monitoring was interrupted | Warning | After a start: Monitoring was on and CheckBaby was not running for two minutes or longer. |
@@ -196,8 +198,15 @@ A monitor that fails silently is worse than none. Every source that the active s
 | `microphone` | Frigate camera | The level from Frigate has not changed at all for 10 minutes. A sound level read from a sensor entity is exempt, because such a value may legitimately stay constant. |
 | `cry_sensor` | Crying sensor without Frigate | The crying sensor is unavailable. |
 | `camera` | Camera entity set | The camera entity is missing or unavailable. |
-| `engine` | Vital engine ID set | The vital engine is offline or silent for more than 30 seconds. |
-| `vital_sensor` | Breathing rate sensor set | The sensor has no numeric value. |
+| `engine` | Vital engine ID set | The vital engine is offline or silent for more than 15 seconds. |
+| `vital_sensor` | Breathing rate sensor or radar status set | The sensor has no usable value, or none for more than 15 seconds. |
+| `breathing_unjudged` | Vital source set and the switch "Breathing-movement alert" on | For 10 minutes, the child is taken to be asleep and the vital sources report, but none of them could have noticed that breathing stopped: they see nothing but large movement, or have not seen any breathing since. |
+| `presence_sensor`, `distance_sensor` | Presence sensor or radar distance set | The entity is missing or has no usable value. The bed counts as unknown. |
+| `motion_sensor` | Movement sensor without Frigate | The entity is missing or has no usable value. |
+| `door_sensor` | Door contact set | The entity is missing or has no usable value. |
+| `temperature_sensor`, `humidity_sensor` | Room temperature or humidity set | The entity is missing or has no numeric value. |
+| `smoke_sensor` | Smoke or CO detectors set | At least one detector is missing or has no usable value. |
+| `internet_sensor` | Internet connectivity sensor set | The entity is missing or has no usable value. |
 | `notify` | Always | A configured notify service does not exist, or nobody could be alerted at all: no phone is configured, and no local alarm device is set or reachable. |
 | `local_alarm` | Local alarm set | A local alarm entity is missing or `unavailable` in Home Assistant, for example a smart lamp that is switched off at the wall switch. |
 | `sleep_place` | Always | No sleep place is active. |
@@ -208,6 +217,7 @@ Every problem is shown: the binary sensor **Monitoring problem** turns on and th
 
 - `camera`: the picture in notifications and the AI assessment are missing. Crying is still detected.
 - `engine` and `vital_sensor`, as long as the switch "Breathing-movement alert" is off: no alert depends on these sources then.
+- `presence_sensor`, `distance_sensor`, `motion_sensor`, `door_sensor`, `temperature_sensor`, `humidity_sensor`, `smoke_sensor` and `internet_sensor`: what this one sensor contributes is missing. What it reported last is not taken back: an alert that it raised stays until there is a new value.
 - `local_alarm`: a local alarm device would stay silent. The phones are still told. If no phone is configured and none of the local alarm devices can be reached, nobody could be alerted; that is reported as `notify`, which is serious.
 
 A minor problem sends no notification and does not change the child's state. While Monitoring is on, the alert level shows "Hint" with the reason "Monitoring failure".
@@ -219,14 +229,14 @@ A minor problem sends no notification and does not change the child's state. Whi
 
 If you use an outage buzzer (see below): its sign of life stops only while a serious problem exists. A minor problem, for example a lost camera picture, does not make the buzzer sound.
 
-After a start and after switching the sleep place there is a grace period of two minutes in which a source that has not reported yet is not a problem. A source that actively reports "offline" or "unavailable" counts at once.
+After a start and after switching the sleep place there is a grace period of two minutes in which a source that has not reported yet, or is still "unknown", is not a problem. A source that actively reports "offline" or "unavailable" counts at once.
 
 Two more things guard against a silent failure:
 
 - **When Home Assistant shuts down** while Monitoring is on, the phone on duty receives "Home Assistant is stopping. (name) is not monitored until it is back." A warning before an update is planned, but not implemented.
 - **An outage buzzer** (also called a dead-man buzzer) is an optional small device of your own that beeps when Home Assistant falls silent: after a crash, or when the power or the Wi-Fi fails. An example with an ESP32 is in [`esphome-deadman-buzzer.yaml`](../examples/esphome-deadman-buzzer.yaml). Such a device needs a regular sign of life. Choose its button under "Sign of life for an outage buzzer (optional)" on the options page "Who is told": CheckBaby presses it every 30 seconds while Monitoring is on and no serious problem exists. When the presses stop, the buzzer sounds. If you have no such device, leave the field empty.
 
-If you configured an internet connectivity sensor, its "off" raises the hint "No internet" and makes the local alarm fire at once instead of after a minute, because the push notifications normally depend on the internet.
+If you configured an internet connectivity sensor, its "off" raises the hint "No internet" and makes the local alarm fire at once instead of after a minute, because the push notifications normally depend on the internet. Both last until the sensor reports "on" again, also while it is unavailable.
 
 ## The learned noise floor
 

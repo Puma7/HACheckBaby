@@ -64,11 +64,12 @@ def next_state(
         return ChildState.ASLEEP if calm >= times.awake_calm_s else ChildState.AWAKE
     if previous in (ChildState.ATTENDED, ChildState.EMPTY, ChildState.UNKNOWN):
         # Just put down or just visible again: assume awake until it stays calm.
-        if previous is ChildState.UNKNOWN and not signals.activity() and not signals.distress_lost():
+        quiet = not (signals.activity(now) or signals.distress_lost() or signals.rest_unknown(now))
+        if previous is ChildState.UNKNOWN and quiet:
             return ChildState.ASLEEP
         return ChildState.AWAKE
     if previous is ChildState.RESTLESS:
-        if signals.activity() and now - state_since >= times.awake_after_s:
+        if signals.activity(now) and now - state_since >= times.awake_after_s:
             return ChildState.AWAKE
         return ChildState.ASLEEP if calm >= times.restless_calm_s else ChildState.RESTLESS
 

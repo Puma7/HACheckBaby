@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Home Assistant integration: what is lost is not over
+
+- **A dropout no longer ends an alert.** Crying, room climate, smoke, an empty bed and the internet hint stay until their source reports something new. Crying that lost its source needs an answer, a visit or a quiet minute, and a room that simply stays loud raises the alert ([#116](https://github.com/Puma7/HACheckBaby/issues/116), [#119](https://github.com/Puma7/HACheckBaby/issues/119)).
+- **A further failure after "Seen" notifies again**, first as a warning and after its own five minutes critically. Time and acknowledgements survive a restart ([#117](https://github.com/Puma7/HACheckBaby/issues/117), [#126](https://github.com/Puma7/HACheckBaby/issues/126)).
+- **Every configured entity is watched.** New minor problems: `presence_sensor`, `motion_sensor`, `temperature_sensor`, `humidity_sensor` and `internet_sensor`. If one of your sensors has been missing, a hint appears after this update and the function test does not pass ([#119](https://github.com/Puma7/HACheckBaby/issues/119)).
+- **New serious problem `breathing_unjudged`.** With the breathing-movement alert on, it reports vital sources that are healthy but could not have noticed a stop for ten minutes of sleep ([#120](https://github.com/Puma7/HACheckBaby/issues/120)).
+- Silence is not read into missing data: neither a lost movement sensor nor the soothing sound lets the child fall asleep on the dashboard ([#119](https://github.com/Puma7/HACheckBaby/issues/119), [#125](https://github.com/Puma7/HACheckBaby/issues/125)). Only a child that leaves the bed while Monitoring is on has "left the bed" ([#122](https://github.com/Puma7/HACheckBaby/issues/122)).
+- The audio relay ends with the incident, a reload and a shutdown, also after a crash ([#123](https://github.com/Puma7/HACheckBaby/issues/123)). Every phone that received a notification gets it cleared ([#127](https://github.com/Puma7/HACheckBaby/issues/127)). Critical pushes offer "Seen" and "Live" only, because Snooze never applied to them ([#128](https://github.com/Puma7/HACheckBaby/issues/128)).
+
+### Video engine 0.2.1
+
+- Strong, regular breathing close to the camera is no longer discarded as `gross_motion`. The new option `max_breathing_motion` limits how strong it may be ([#120](https://github.com/Puma7/HACheckBaby/issues/120)).
+- Slow regular movement below the breathing band, from 6 per minute up, is now `unusable` instead of `no_motion`, which could raise a critical alert while the child breathed ([#121](https://github.com/Puma7/HACheckBaby/issues/121)).
+- Both were measured on the synthetic scene only. Keep the breathing-movement alert off.
+
 ### MR60BHA2 controller 0.1.0-alpha.4 · bench only
 
 - **A stop is no longer lost while it happens.** Breathing that fades out of the window used to erase the evidence that it had been there, so `vital_status` stayed `unusable` instead of `no_motion`. In a synthetic sweep that was the case after every stop with sensor noise from 0.01 rad or a residual heartbeat. The evidence now survives up to one 12 s window without a clear answer, and only movement inside the breathing band speaks against `no_motion` ([#115](https://github.com/Puma7/HACheckBaby/issues/115)). Shallow breathing from 0.03 rad stays `unusable`. The limits come from synthetic signals and still need the bench.

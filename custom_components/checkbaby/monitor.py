@@ -42,7 +42,9 @@ AUDIO = "audio_level"
 CRY_SENSOR = "cry_sensor"
 # Watchdog names of the sources behind the breathing-movement hint.
 VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
-
+# The vital sources report, but for UNJUDGED_S none could have noticed that breathing stopped.
+BREATHING_UNJUDGED = "breathing_unjudged"
+UNJUDGED_S = 600.0
 
 # Awake after sleep and calm this long: the child woke without crying.
 AWAKE_CALM_S = 60.0
@@ -127,6 +129,8 @@ class Monitor:
         self.ai_available: bool | None = None
         self._was_in_bed = False
         self.left_unattended = False
+        # Since when the monitor has been on and out of privacy mode without a break.
+        self._watching_since: float | None = None
         self.last_motion: float | None = None
         self.events: deque[dict[str, Any]] = deque(maxlen=MAX_EVENTS)
         self._state_times = state_times
@@ -155,18 +159,35 @@ class Monitor:
         `delay_s` is how late the reading can be: the radar distance window
         confirms an empty bed only after a while, and a caregiver who lifted
         the child out may be gone by then.
+
+        Only a child that left while the monitor was watching has left
+        unattended. An unknown bed neither starts nor ends that.
         """
+        self._follow_watching(now)
         if in_bed is True:
-            self._was_in_bed = True
+            self._was_in_bed = self._watching_since is not None
             self.left_unattended = False
         elif in_bed is False:
             self.signals.forget_breathing()
-            if self._was_in_bed and not self.signals.caregiver_present(now, extra_s=delay_s):
+            # A late reading may tell of a time before the monitor was switched on.
+            watched = self._watching_since is not None and now - self._watching_since >= delay_s
+            if self._was_in_bed and watched and not self.signals.caregiver_present(now, extra_s=delay_s):
                 self.left_unattended = True
             self._was_in_bed = False
-        else:
-            self.left_unattended = False
         self.signals.presence = in_bed
+
+    def forget_presence(self) -> None:
+        """No source of this sleep place tells whether the bed is occupied."""
+        self._was_in_bed = False
+        self.left_unattended = False
+
+    def _follow_watching(self, now: float) -> None:
+        """Switching on, or the end of privacy mode, starts with a clean slate."""
+        if not self.settings.armed or self.settings.privacy:
+            self._watching_since = None
+            self.forget_presence()
+        elif self._watching_since is None:
+            self._watching_since = now
 
     def set_cough(self, active: bool, now: float) -> None:
         """Frigate heard coughing, or stopped hearing it. Counted, never alerted on."""
@@ -188,6 +209,12 @@ class Monitor:
         if active:
             self.last_motion = now
 
+    def lose_motion(self, now: float) -> None:
+        """The movement source is gone: no movement is known, and no calm either."""
+        if self.signals.motion.active:
+            self.set_motion(False, now)
+        self.signals.motion.forget(now)
+
     def change_place(self, now: float) -> None:
         """A different sleep place is active: forget what the old one reported."""
         self._enter(ChildState.UNKNOWN, now)
@@ -201,8 +228,7 @@ class Monitor:
             self.alerts.clear(kind, now)
         self.signals = Signals()
         self.durations = Durations()
-        self._was_in_bed = False
-        self.left_unattended = False
+        self.forget_presence()
         self._cough_on_at = None
         self._restored_rules.clear()
         self._restored_at = None
@@ -219,6 +245,7 @@ class Monitor:
         self._last_observation = now
         settings = self.settings
         active = settings.armed and not settings.privacy
+        self._follow_watching(now)
         self.alerts.everyone = settings.mode.value == "babysitter"
         self.alerts.local_immediately = self.local_only or self.signals.internet is False
         self.alerts.snooze_until = settings.snooze_until
@@ -228,6 +255,8 @@ class Monitor:
         problems = self.watchdog.problems(now)
         if self.signals.microphone_flat(now):
             problems.append(MICROPHONE)
+        if self._breathing_unjudged(now):
+            problems.append(BREATHING_UNJUDGED)
         if problems != self.problems:
             self._log("problems", now, problems=list(problems))
         self.problems = problems
@@ -368,6 +397,17 @@ class Monitor:
                 self._ai_request = "routine"
         else:
             self._ai_request = None
+
+    def _breathing_unjudged(self, now: float) -> bool:
+        """True when the breathing-movement alert is on, but could not have been raised for a while.
+
+        A child that is awake moves all the time, so it only counts while the
+        child is taken to be asleep.
+        """
+        depends = self.settings.armed and not self.settings.privacy and self.settings.breathing_alert
+        resting = self.state in (ChildState.ASLEEP, ChildState.RESTLESS)
+        blind = depends and resting and self.signals.breathing_unjudged(now)
+        return self.durations.held(BREATHING_UNJUDGED, blind, now) >= UNJUDGED_S
 
     def _minor_problems(self) -> frozenset[str]:
         """Problems that are shown but do not notify.
@@ -752,6 +792,10 @@ class Monitor:
         failure = self.alerts.active.get(AlertKind.MONITORING_FAILURE)
         if failure is not None:
             self._restored_problems = {str(name) for name in failure.detail.get("problems", ())}
+        # Nobody has seen the child come back: an empty bed is still an empty bed.
+        self.left_unattended = any(
+            kind in self.alerts.active for kind in (AlertKind.LEFT_BED, AlertKind.BED_EMPTY_UNSEEN)
+        )
         # The ON behind an unanswered crying alert is not repeated after a restart.
         self._crying_unconfirmed = AlertKind.CRYING in self.alerts.active
         self.sleep_log.restore(raw.get("sleep_log"))
