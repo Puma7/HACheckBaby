@@ -904,3 +904,18 @@ def test_snapshot_reports_the_night() -> None:
     assert snap.cried_today_s == pytest.approx(22, abs=2)
     assert snap.alerts[0]["kind"] == "crying"
     assert snap.level_db == pytest.approx(-50.0, abs=0.3)
+
+
+@pytest.mark.parametrize("flag", ["crying", "scream"])
+def test_crying_whose_off_was_lost_stops_vetoing_the_breathing_alert(flag: str) -> None:
+    """#96: a stuck crying or scream ON is no sign of life after SUPPRESSOR_MAX_S."""
+    night = Night(breathing_alert=True)
+    getattr(night.monitor.signals, flag).set(True, night.now)  # never OFF again
+    night.advance(60)
+    night.monitor.acknowledge(night.now)
+    _run_vital(night, 30, breathing=True)
+    _run_vital(night, 1600, breathing=False)
+    assert AlertKind.NO_BREATHING not in night.monitor.alerts.active  # still plausibly a live cry
+    _run_vital(night, 120, breathing=False)
+    assert night.pushes(AlertKind.NO_BREATHING)
+    assert night.monitor.alerts.active[AlertKind.NO_BREATHING].level is AlertLevel.CRITICAL

@@ -90,7 +90,9 @@ def no_breathing_movement(ctx: RuleContext) -> list[str] | None:
     signals = ctx.signals
     if signals.presence is False or ctx.state in (ChildState.ATTENDED, ChildState.EMPTY):
         return None
-    if (signals.motion.active and not signals.motion.stuck(ctx.now)) or signals.crying.active or signals.scream.active:
+    # A sign of life vetoes the hint only while it is plausibly live: an ON whose
+    # OFF was lost must not silence it for the rest of the night.
+    if any(flag.active and not flag.stuck(ctx.now) for flag in (signals.motion, signals.crying, signals.scream)):
         return None
     quiet = {name: reading.quiet_for(ctx.now, signals.last_gross) for name, reading in signals.vitals.items()}
     usable = {name: seconds for name, seconds in quiet.items() if seconds is not None}

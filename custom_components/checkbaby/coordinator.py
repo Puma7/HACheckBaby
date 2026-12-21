@@ -103,6 +103,7 @@ _SOURCES = (
     "radar_disagreement",
     "motion_stale",
     "caregiver_stale",
+    "crying_stale",
     "engine_simulated",
     SOURCE_MQTT,
     SOURCE_FRIGATE,
@@ -191,6 +192,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._unsubs: list[CALLBACK_TYPE] = []
         self._mqtt_expected = False
         self._mqtt_subscribed = False
+        # The last value of each Frigate scream label and bed-zone animal, so a
+        # lost connection can forget them together with the flags they feed.
+        self._screams: dict[str, bool] = {}
+        self._pets: dict[str, bool] = {}
         self._save_scheduled = False
         self._last_saved = 0.0
         self._saved_key: tuple[Any, ...] | None = None
@@ -377,6 +382,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             watchdog.expect(SOURCE_SMOKE, minor=True)
         self._mqtt_expected = False
         self._mqtt_subscribed = False
+        self._screams.clear()
+        self._pets.clear()
         place = self.active_place
         self.monitor.expected_vitals = set()
         self.monitor.crying_expected = False
@@ -557,7 +564,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             topics[f"{camera}/audio/crying"] = flag(signals.crying.set)
             # Frigate's audio label map uses "yell" for screaming/shrieking/wailing;
             # keep listening to "scream" too for custom maps and existing setups.
-            screams: dict[str, bool] = {}
+            screams = self._screams
 
             def scream(label: str) -> Callable[[bool, float], None]:
                 def _set(active: bool, now: float) -> None:
@@ -591,7 +598,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if place.person_is_caregiver:
                 topics[f"{camera}/person"] = count(lambda active, now: signals.person.set(active, now))
             if place.bed_zone:
-                pets: dict[str, bool] = {}
+                pets = self._pets
 
                 def pet(animal: str) -> Callable[[bool, float], None]:
                     def _set(present: bool, now: float) -> None:
@@ -619,9 +626,21 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             dog.forget(name)
 
     def _forget_suppressors(self, now: float) -> None:
-        """Never carry an unconfirmed ON across broker or Frigate outages."""
-        self.monitor.signals.person = Flag()
+        """Never carry an unconfirmed ON across broker or Frigate outages.
+
+        The OFF that ends crying, a scream, a pet or a cough bout may have been
+        lost with the connection. An ON that outlives its source would veto
+        the breathing-movement hint for the rest of the night.
+        """
+        signals = self.monitor.signals
+        signals.person = Flag()
         self.monitor.set_motion(False, now)
+        self._screams.clear()
+        self._pets.clear()
+        for flag in (signals.crying, signals.scream, signals.pet_in_bed):
+            if flag.active:
+                flag.set(False, now)
+        self.monitor.set_cough(False, now)
 
     def _motion_edge(self, active: bool, now: float) -> None:
         """Polling an unchanged binary state cannot supply a new movement time."""
@@ -771,8 +790,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # With a Frigate camera these come over MQTT; entities would overwrite them.
             if place.cry_entity:
                 crying = self._is_on(place.cry_entity)
-                if crying is not None:
-                    signals.crying.set(crying, now)
+                # An unavailable sensor is no evidence of crying: keeping its
+                # last ON would veto the breathing-movement hint indefinitely.
+                signals.crying.set(crying is True, now)
                 self._health(SOURCE_CRY_SENSOR, crying is not None, now)
             if place.motion_entity:
                 self._motion_edge(self._is_on(place.motion_entity) is True, now)
@@ -785,6 +805,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._health(SOURCE_AUDIO, value is not None and stamp is not None, now)
         self._problem("caregiver_stale", signals.person.stuck(now) or signals.adult_at_bed.stuck(now), now)
         self._problem("motion_stale", signals.motion.stuck(now), now)
+        # Crying no longer vetoes the breathing-movement hint once it is stuck; say so.
+        self._problem("crying_stale", signals.crying.stuck(now) or signals.scream.stuck(now), now, minor=True)
         signals.temperature = self._celsius(place.temperature_entity)
         signals.humidity = self._number(place.humidity_entity)
         show_heart = not external or (someone_in_bed and in_bed is True)
