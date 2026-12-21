@@ -30,8 +30,10 @@ from .types import AlertKind, AlertLevel, ChildState
 type Value = str | int | float | datetime | None
 
 
-def _time(epoch: float | None) -> datetime | None:
-    return None if epoch is None else dt_util.utc_from_timestamp(epoch)
+def _time(epoch: float | None, coordinator: CheckBabyCoordinator) -> datetime | None:
+    """A runtime-clock time on the wall clock, also after the wall clock was stepped."""
+    wall = coordinator.to_wall(epoch)
+    return None if wall is None else dt_util.utc_from_timestamp(wall)
 
 
 def _rounded(value: float | None, digits: int = 1) -> float | None:
@@ -57,7 +59,7 @@ def _assessment_attributes(snapshot: Snapshot, coordinator: CheckBabyCoordinator
         "face_visible": assessment.face_visible,
         "hazards": list(assessment.hazards),
         "confidence": assessment.confidence,
-        "assessed_at": _time(assessment.at),
+        "assessed_at": _time(assessment.at, coordinator),
     }
 
 
@@ -67,7 +69,7 @@ SENSORS: tuple[CheckBabySensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=[state.value for state in ChildState],
         value_fn=lambda snap, _: snap.state.value,
-        attributes_fn=lambda snap, _: {"since": _time(snap.state_since)},
+        attributes_fn=lambda snap, coordinator: {"since": _time(snap.state_since, coordinator)},
     ),
     CheckBabySensorDescription(
         key="alert_level",
@@ -101,18 +103,18 @@ SENSORS: tuple[CheckBabySensorDescription, ...] = (
     CheckBabySensorDescription(
         key="last_motion",
         device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda snap, _: _time(snap.last_motion),
+        value_fn=lambda snap, coordinator: _time(snap.last_motion, coordinator),
     ),
     CheckBabySensorDescription(
         key="asleep_since",
         device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda snap, _: _time(snap.asleep_since),
+        value_fn=lambda snap, coordinator: _time(snap.asleep_since, coordinator),
     ),
     CheckBabySensorDescription(
         key="tired_window",
         device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda snap, _: _time(snap.tired_from),
-        attributes_fn=lambda snap, _: {"window_end": _time(snap.tired_until)},
+        value_fn=lambda snap, coordinator: _time(snap.tired_from, coordinator),
+        attributes_fn=lambda snap, coordinator: {"window_end": _time(snap.tired_until, coordinator)},
     ),
     CheckBabySensorDescription(
         key="last_sleep_duration",
@@ -190,15 +192,15 @@ SENSORS: tuple[CheckBabySensorDescription, ...] = (
         key="ai_calls_last_hour",
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda _, coordinator: coordinator.budget.used(dt_util.utcnow().timestamp()),
+        value_fn=lambda _, coordinator: coordinator.budget.used(coordinator.runtime_now()),
     ),
     CheckBabySensorDescription(
         key="last_function_test",
         device_class=SensorDeviceClass.TIMESTAMP,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda _, coordinator: _time(coordinator.monitor.function_test.last_passed),
+        value_fn=lambda _, coordinator: _time(coordinator.monitor.function_test.last_passed, coordinator),
         attributes_fn=lambda _, coordinator: {
-            "last_run": _time(coordinator.monitor.function_test.last_run),
+            "last_run": _time(coordinator.monitor.function_test.last_run, coordinator),
             "steps": dict(coordinator.monitor.function_test.last_steps),
             "running": coordinator.monitor.function_test.running,
         },

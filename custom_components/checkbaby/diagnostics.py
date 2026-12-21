@@ -8,7 +8,6 @@ from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
-from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AI_ENTITIES,
@@ -116,7 +115,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: CheckBa
         "snapshot": snapshot,
         "problems": list(monitor.problems),
         "events": list(monitor.events),
-        "ai_calls_last_hour": coordinator.budget.used(dt_util.utcnow().timestamp()),
+        "ai_calls_last_hour": coordinator.budget.used(coordinator.runtime_now()),
     }
     redacted: dict[str, Any] = async_redact_data(payload, TO_REDACT)
     return redacted

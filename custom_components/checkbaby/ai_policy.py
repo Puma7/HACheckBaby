@@ -137,6 +137,5 @@ class Budget:
             self._last_priority[priority_reason] = now
 
     def used(self, now: float) -> int:
-        """Calls in the last hour."""
-        self._trim(now)
-        return len(self._calls)
+        """Calls in the last hour. Only reads: a reader must never free budget."""
+        return sum(1 for at in self._calls if 0 <= now - at < 3600.0)
