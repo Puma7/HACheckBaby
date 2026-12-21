@@ -1,0 +1,310 @@
+"""What CheckBaby started ends with the incident: the audio relay and the notifications."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_mqtt_message,
+    async_mock_service,
+)
+from pytest_homeassistant_custom_component.typing import MqttMockHAClient
+
+from custom_components.checkbaby import relay as relay_module
+from custom_components.checkbaby.const import (
+    CONF_AUDIO_URL,
+    CONF_BABYSITTER_SERVICE,
+    CONF_FRIGATE_CAMERA,
+    CONF_NOTIFY_SERVICES,
+    CONF_VOX_PLAYER,
+    DOMAIN,
+)
+from custom_components.checkbaby.types import AlertLevel
+
+from .conftest import CAMERA, PARENT_A, PARENT_B, advance, make_entry, notices, setup, state_of, turn_on
+from .test_actions import _call
+from .test_monitoring import _sound, _start
+
+type Pushes = dict[str, list[ServiceCall]]
+
+PLAYER = "media_player.bedroom"
+URL = "http://go2rtc.local/stream.mp3"
+
+
+def _relay_entry(**options: Any) -> MockConfigEntry:
+    return make_entry(
+        place={CONF_FRIGATE_CAMERA: CAMERA, CONF_AUDIO_URL: URL},
+        options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_VOX_PLAYER: PLAYER, **options},
+    )
+
+
+async def _relaying(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> MockConfigEntry:
+    entry = _relay_entry()
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "audio_relay_enabled")
+    await _sound(hass, freezer, 6, level=-15.0)
+    assert state_of(hass, entry, "binary_sensor", "audio_relay") == "on"
+    return entry
+
+
+# -- the audio relay (#123) ------------------------------------------------
+
+
+@pytest.mark.parametrize("level", [-50.0, -15.0], ids=["quiet afterwards", "still loud"])
+async def test_reload_stops_the_relay_and_starts_it_again_only_if_wanted(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes, level: float
+) -> None:
+    play = async_mock_service(hass, "media_player", "play_media")
+    stop = async_mock_service(hass, "media_player", "media_stop")
+    entry = await _relaying(hass, freezer)
+    assert len(play) == 1
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [call.data["entity_id"] for call in stop] == [PLAYER]
+    await _sound(hass, freezer, 30, level=level)
+    assert len(play) == (1 if level < -40 else 2)
+    assert len(stop) == 1
+
+
+@pytest.mark.parametrize("remove", [False, True])
+async def test_unload_stops_the_relay(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes, remove: bool
+) -> None:
+    async_mock_service(hass, "media_player", "play_media")
+    stop = async_mock_service(hass, "media_player", "media_stop")
+    entry = await _relaying(hass, freezer)
+    if remove:
+        await hass.config_entries.async_remove(entry.entry_id)
+    else:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(stop) == 1
+
+
+async def test_a_speaker_the_entry_did_not_start_is_left_alone(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    stop = async_mock_service(hass, "media_player", "media_stop")
+
+    async def refuse(call: ServiceCall) -> None:
+        raise HomeAssistantError("in use")
+
+    entry = _relay_entry()
+    await _start(hass, entry, freezer)
+    await turn_on(hass, entry, "audio_relay_enabled")
+    await _sound(hass, freezer, 30)
+    # Nothing was playing yet; then the speaker refuses to start.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    hass.services.async_register("media_player", "play_media", refuse)
+    await _sound(hass, freezer, 6, level=-15.0)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert not stop
+
+
+def _stored(hass_storage: dict[str, Any], entry: MockConfigEntry, **data: Any) -> None:
+    key = f"{DOMAIN}.{entry.entry_id}"
+    hass_storage[key] = {"version": 1, "minor_version": 1, "key": key, "data": data}
+
+
+async def test_a_relay_left_on_by_a_crash_is_stopped_once_it_can_be_reached(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes,
+    hass_storage: dict[str, Any],
+) -> None:
+    calls: list[ServiceCall] = []
+
+    async def media_stop(call: ServiceCall) -> None:
+        calls.append(call)
+        if len(calls) == 1:
+            raise HomeAssistantError("not yet")
+
+    entry = _relay_entry()
+    _stored(hass_storage, entry, relay_player=PLAYER)
+    hass.states.async_set(PLAYER, "unavailable")
+    await setup(hass, entry)
+    hass.services.async_register("media_player", "media_stop", media_stop)
+    await _sound(hass, freezer, 40)
+    assert not calls
+    hass.states.async_set(PLAYER, "playing")
+    await _sound(hass, freezer, 10)
+    assert len(calls) == 1
+    await _sound(hass, freezer, 120)
+    assert len(calls) == 2
+    assert state_of(hass, entry, "binary_sensor", "audio_relay") == "off"
+
+
+async def test_a_speaker_that_stays_away_is_given_up(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes,
+    hass_storage: dict[str, Any],
+) -> None:
+    stop = async_mock_service(hass, "media_player", "media_stop")
+    entry = _relay_entry()
+    _stored(hass_storage, entry, relay_player=PLAYER)
+    hass.states.async_set(PLAYER, "unavailable")
+    await setup(hass, entry)
+    await _sound(hass, freezer, 620)
+    # Whoever uses it now keeps the music.
+    hass.states.async_set(PLAYER, "playing")
+    await _sound(hass, freezer, 60)
+    assert not stop
+
+
+async def test_an_entry_removed_while_not_loaded_stops_its_relay(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    stop = async_mock_service(hass, "media_player", "media_stop")
+    entry = _relay_entry()
+    entry.add_to_hass(hass)
+    _stored(hass_storage, entry, relay_player=PLAYER)
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(stop) == 1
+
+
+async def test_a_hanging_speaker_does_not_block(hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(relay_module, "_CALL_SECONDS", 0.01)
+    forever = asyncio.Event()
+
+    async def hang(call: ServiceCall) -> None:
+        await forever.wait()
+
+    for service in ("play_media", "media_stop"):
+        hass.services.async_register("media_player", service, hang)
+    relay = relay_module.AudioRelay(hass, lambda: None)
+    await relay.async_start(PLAYER, URL)
+    # It may play all the same, so it is remembered until a stop succeeds.
+    assert relay.player == PLAYER
+    async with relay._lock:
+        await relay.async_release()
+    await relay.async_release()
+    assert relay.player == PLAYER
+    await relay.async_start(PLAYER, URL)
+    assert relay.player == PLAYER
+    forever.set()
+
+
+async def test_a_start_overtakes_a_stop_that_was_not_carried_out(hass: HomeAssistant) -> None:
+    async_mock_service(hass, "media_player", "play_media")
+    stop = async_mock_service(hass, "media_player", "media_stop")
+    relay = relay_module.AudioRelay(hass, lambda: None)
+    relay.request_stop()
+    assert relay.due() is None
+    await relay.async_start(PLAYER, URL)
+    relay.request_stop()
+    pending = relay.due()
+    assert pending is not None
+    await relay.async_start(PLAYER, URL)
+    await pending
+    assert not stop and relay.player == PLAYER
+
+
+# -- notifications (#127, #128) ----------------------------------------------
+
+
+def _messages(calls: list[ServiceCall]) -> list[str]:
+    return [call.data["message"] for call in calls]
+
+
+async def _mode(hass: HomeAssistant, entry: MockConfigEntry, mode: str) -> None:
+    entry.runtime_data.coordinator.settings.mode = type(entry.runtime_data.coordinator.settings.mode)(mode)
+    entry.runtime_data.coordinator.async_refresh_now()
+    await hass.async_block_till_done()
+
+
+async def _cry(hass: HomeAssistant, freezer: FrozenDateTimeFactory, on: bool = True) -> None:
+    async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "ON" if on else "OFF")
+    await _sound(hass, freezer, 18 if on else 64)
+
+
+@pytest.mark.parametrize("reload", [False, True])
+async def test_the_babysitter_is_told_that_it_is_over_after_the_mode_ended(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes, reload: bool
+) -> None:
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_BABYSITTER_SERVICE: PARENT_B})
+    await _start(hass, entry, freezer)
+    await _mode(hass, entry, "babysitter")
+    await _cry(hass, freezer)
+    assert len(pushes[PARENT_B]) == 1
+    await _mode(hass, entry, "night")
+    if reload:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        async_fire_mqtt_message(hass, "frigate/available", "online")
+    await _cry(hass, freezer, False)
+    assert _messages(pushes[PARENT_B])[1:] == ["clear_notification"]
+    assert _messages(pushes[PARENT_A])[-1] == "clear_notification"
+    # Nothing new goes there, and the next end is none of its business.
+    await advance(hass, freezer, 130)
+    await _cry(hass, freezer)
+    assert "crying" in _messages(pushes[PARENT_A])[-1]
+    await _cry(hass, freezer, False)
+    assert _messages(pushes[PARENT_A])[-1] == "clear_notification"
+    assert len(pushes[PARENT_B]) == 2
+
+
+async def test_a_phone_removed_from_the_options_is_cleared(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    await _cry(hass, freezer)
+    count = len(pushes[PARENT_B])
+    hass.config_entries.async_update_entry(entry, options={CONF_NOTIFY_SERVICES: [PARENT_A]})
+    await hass.async_block_till_done()
+    async_fire_mqtt_message(hass, "frigate/available", "online")
+    await _cry(hass, freezer, False)
+    assert _messages(pushes[PARENT_B])[count:] == ["clear_notification"]
+
+
+async def test_a_test_alert_that_ends_with_the_restart_leaves_no_notification(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+    await _call(hass, "test_alert", {"level": "critical"})
+    await _sound(hass, freezer, 2)
+    assert "test" in notices(hass)["test"].lower()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await _sound(hass, freezer, 2)
+    for phone in pushes.values():
+        assert _messages(phone)[-1] == "clear_notification"
+    assert "test" not in notices(hass)
+
+
+async def test_malformed_record_of_reached_phones_is_ignored(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    entry = make_entry()
+    _stored(hass_storage, entry, reached={"test": 3, "crying": [PARENT_B]}, relay_player=5)
+    await setup(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.notifier.reached() == {"crying": [PARENT_B]}
+    assert coordinator.relay.player is None
+
+
+async def test_only_a_warning_offers_to_be_held_back(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry()
+    await _start(hass, entry, freezer)
+
+    def actions() -> list[str]:
+        return [action["title"] for action in pushes[PARENT_A][-1].data["data"]["actions"]]
+
+    await _call(hass, "test_alert", {"level": "warning"})
+    await _sound(hass, freezer, 2)
+    assert actions() == ["Seen", "Quiet for 5 min", "Live"]
+    old = pushes[PARENT_A][-1].data["data"]["actions"][1]["action"]
+    await _call(hass, "test_alert", {"level": "critical"})
+    await _sound(hass, freezer, 2)
+    assert actions() == ["Seen", "Live"]
+    hass.bus.async_fire("mobile_app_notification_action", {"action": old})
+    await hass.async_block_till_done()
+    assert entry.runtime_data.coordinator.monitor.alerts.level is AlertLevel.CRITICAL
+    assert entry.runtime_data.coordinator.monitor.alerts.needs_attention()

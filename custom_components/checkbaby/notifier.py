@@ -95,6 +95,8 @@ class Notifier:
         self._sending: dict[tuple[str, str], _Delivery] = {}
         self._switching = False
         self._wanted = False
+        # Where each alert is showing. Mode and phones may change before it ends.
+        self._reached: dict[str, set[str]] = {}
 
     def detach(self) -> None:
         """Forget a removed owner. An unloaded armed entry withholds heartbeat until reload."""
@@ -173,8 +175,20 @@ class Notifier:
                     active.local_fired = True
                     self._coordinator.async_refresh_now()
         elif note.stage is not Stage.LOCAL:
-            persistent_notification.async_dismiss(self._hass, tag)
-            await self._async_notify(self.all_services(), build_clear(entry_id, note.kind))
+            await self._async_clear(note.kind)
+
+    async def _async_clear(self, kind: AlertKind) -> None:
+        entry_id = self._coordinator.config_entry.entry_id
+        persistent_notification.async_dismiss(self._hass, notification_tag(entry_id, kind))
+        services = self.all_services()
+        services += sorted(self._reached.pop(kind.value, set()).difference(services))
+        await self._async_notify(services, build_clear(entry_id, kind))
+
+    async def async_clear_leftovers(self) -> None:
+        """Remove what is still showing from before a restart although it is over."""
+        active = self._coordinator.monitor.alerts.active
+        for kind in [kind for kind in AlertKind if kind.value in self._reached and kind not in active]:
+            await self._async_clear(kind)
 
     async def _async_push(self, note: Notification) -> tuple[list[str], list[str]]:
         coordinator = self._coordinator
@@ -193,6 +207,7 @@ class Notifier:
             include_image=bool(self._options.get(CONF_PUSH_IMAGE, True)),
         )
         services = self.services_for(note.audience)
+        self._reached.setdefault(note.kind.value, set()).update(services)
         _LOGGER.debug(
             "Alert %s (%s, %s) goes to %s", note.kind.value, note.level.name.lower(), note.stage.value, services or "no phone"
         )
@@ -302,8 +317,18 @@ class Notifier:
             and channel.managed and (not channel.owners or key in channel.owners)
         ]
 
+    def reached(self) -> dict[str, list[str]]:
+        """The phones that still show an alert, by kind."""
+        return {kind: sorted(services) for kind, services in self._reached.items()}
+
     def restore_outputs(self, saved: dict[str, Any]) -> None:
         """Recover responsibility for reconciliation, never assume a device is on."""
+        reached = saved.get("reached")
+        if isinstance(reached, dict):
+            self._reached = {
+                str(kind): {str(name) for name in services} for kind, services in reached.items()
+                if isinstance(services, list)
+            }
         configured = as_list(self._options.get(CONF_LOCAL_ALARM))
         managed = saved.get("pending_outputs", configured if saved.get("local_alarm_on") is True else [])
         for entity in configured:
