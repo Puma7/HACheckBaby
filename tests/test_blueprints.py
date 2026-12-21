@@ -1441,3 +1441,21 @@ async def test_quiet_house_restart_into_quiet_time_runs_no_end(hass, freezer, ca
     hass.states.async_set(QUIET, "on")
     await advance(hass, freezer, 70)
     assert unmuted == []
+
+
+@pytest.mark.parametrize("flip", ["on_then_off", "unavailable_then_off"])
+async def test_quiet_house_start_needs_the_full_delay_off(hass, freezer, calls, flip):
+    """Review of #93: no end actions after less than the delay off."""
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(QUIET, "on" if flip == "on_then_off" else "off")
+    _, unmuted = await _quiet_house(hass)
+    await hass.async_start()
+    await advance(hass, freezer, 20)
+    if flip == "unavailable_then_off":
+        hass.states.async_set(QUIET, "unavailable")
+        await advance(hass, freezer, 20)
+    hass.states.async_set(QUIET, "off")
+    await advance(hass, freezer, 30)
+    assert unmuted == []  # only 30 s off of 60
+    await advance(hass, freezer, 40)
+    assert len(unmuted) == 1

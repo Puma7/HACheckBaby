@@ -114,8 +114,16 @@ actions:
           - condition: trigger
             id: started
         sequence:
-          - delay: !input end_delay
+          # Off at start and off without a break for the whole delay.
           - condition: state
             entity_id: !input quiet_time
             state: "off"
+          - wait_for_trigger:
+              - trigger: state
+                entity_id: !input quiet_time
+                not_to: "off"
+            timeout: !input end_delay
+            continue_on_timeout: true
+          - condition: template
+            value_template: "{{ wait.trigger is none }}"
           - sequence: !input end_actions
