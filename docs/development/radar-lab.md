@@ -2,7 +2,7 @@
 
 [Deutsch](radar-lab.de.md) · [Installation and OTA](ota-and-runtime.md) · [Bench checks](radar-validation.md) · [Compiled estimator replay](../../research/embedded/README.md) · [14 offline methods](../../research/README.md)
 
-**Controller 0.1.0-alpha.2 for bench use.** Use a mechanical motion simulator with an independent reference, away from children. Disconnect the device from active alarms. Several methods can agree on the wrong source. Neither a reading nor a missing value establishes a child's safety.
+**Controller 0.1.0-alpha.3 for bench use.** Use a mechanical motion simulator with an independent reference, away from children. Disconnect the device from active alarms. Several methods can agree on the wrong source. Neither a reading nor a missing value establishes a child's safety.
 
 ## Change methods without reflashing
 

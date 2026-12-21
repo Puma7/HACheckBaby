@@ -4,8 +4,10 @@ import math
 
 import esphome.codegen as cg
 from esphome.components import uart
+from esphome.components.safe_mode import SafeModeComponent
 import esphome.config_validation as cv
 from esphome.const import CONF_ID
+import esphome.final_validate as fv
 
 DEPENDENCIES = ["uart"]
 AUTO_LOAD = ["binary_sensor", "sensor", "text_sensor"]
@@ -24,6 +26,12 @@ CONF_BED_DISTANCE_MAX_CM = "bed_distance_max_cm"
 CONF_ENTER_DELAY = "enter_delay"
 CONF_LEAVE_DELAY = "leave_delay"
 CONF_PUBLISH_INTERVAL = "publish_interval"
+CONF_UPDATE_GUARD = "update_guard"
+CONF_SAFE_MODE_ID = "safe_mode_id"
+CONF_MIN_UPTIME = "min_uptime"
+CONF_DEADLINE = "deadline"
+CONF_MIN_RADAR_FRAMES = "min_radar_frames"
+CONF_API_HOLD = "api_hold"
 
 checkbaby_mr60bha2_ns = cg.esphome_ns.namespace("checkbaby_mr60bha2")
 CheckBabyMR60BHA2Component = checkbaby_mr60bha2_ns.class_(
@@ -50,6 +58,37 @@ def validate_calibration(config):
     return config
 
 
+def validate_update_guard(config):
+    """The deadline must leave room for the uptime and the Home Assistant hold."""
+    min_uptime = config[CONF_MIN_UPTIME].total_milliseconds
+    api_hold = config[CONF_API_HOLD].total_milliseconds
+    if config[CONF_DEADLINE].total_milliseconds < min_uptime + api_hold + 60_000:
+        raise cv.Invalid(
+            "deadline must be at least one minute longer than min_uptime plus api_hold", path=[CONF_DEADLINE]
+        )
+    return config
+
+
+UPDATE_GUARD_SCHEMA = cv.All(
+    cv.Schema(
+        {
+            cv.GenerateID(CONF_SAFE_MODE_ID): cv.use_id(SafeModeComponent),
+            cv.Optional(CONF_MIN_UPTIME, default="60s"): cv.All(
+                cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=30))
+            ),
+            cv.Optional(CONF_API_HOLD, default="30s"): cv.All(
+                cv.positive_time_period_milliseconds, cv.Range(min=cv.TimePeriod(seconds=10))
+            ),
+            cv.Optional(CONF_MIN_RADAR_FRAMES, default=20): cv.int_range(min=1, max=100000),
+            cv.Optional(CONF_DEADLINE, default="10min"): cv.All(
+                cv.positive_time_period_milliseconds, cv.Range(max=cv.TimePeriod(minutes=60))
+            ),
+        }
+    ),
+    validate_update_guard,
+)
+
+
 CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
@@ -66,6 +105,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ENTER_DELAY, default="10s"): cv.positive_time_period_seconds,
             cv.Optional(CONF_LEAVE_DELAY, default="60s"): cv.positive_time_period_seconds,
             cv.Optional(CONF_PUBLISH_INTERVAL, default="2s"): cv.positive_time_period_milliseconds,
+            cv.Optional(CONF_UPDATE_GUARD): UPDATE_GUARD_SCHEMA,
         }
     )
     .extend(cv.COMPONENT_SCHEMA)
@@ -73,7 +113,7 @@ CONFIG_SCHEMA = cv.All(
     validate_calibration,
 )
 
-FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
+_UART_FINAL_VALIDATE = uart.final_validate_device_schema(
     "checkbaby_mr60bha2",
     require_tx=True,
     require_rx=True,
@@ -81,6 +121,46 @@ FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
     parity="NONE",
     stop_bits=1,
 )
+
+
+def _final_validate_update_guard(config):
+    """Refuse a guard that cannot hold back a bad image.
+
+    The guard only works when the bootloader can roll back, nothing else
+    confirms the image first, and an orderly restart does not count as success.
+    """
+    guard = config.get(CONF_UPDATE_GUARD)
+    if guard is None:
+        return config
+    full = fv.full_config.get()
+    for component in ("ota", "api", "safe_mode"):
+        if component not in full:
+            raise cv.Invalid(f"update_guard needs the '{component}' component", path=[CONF_UPDATE_GUARD])
+    advanced = full.get("esp32", {}).get("framework", {}).get("advanced", {})
+    if not advanced.get("enable_ota_rollback", False):
+        raise cv.Invalid(
+            "update_guard needs esp32: framework: advanced: enable_ota_rollback: true", path=[CONF_UPDATE_GUARD]
+        )
+    safe_mode = full["safe_mode"]
+    if safe_mode.get("disabled", False):
+        raise cv.Invalid("update_guard needs safe_mode enabled", path=[CONF_UPDATE_GUARD])
+    if safe_mode.get("boot_is_good_on_shutdown", True):
+        raise cv.Invalid(
+            "update_guard needs safe_mode: boot_is_good_on_shutdown: false, otherwise a restart keeps a bad image",
+            path=[CONF_UPDATE_GUARD],
+        )
+    if safe_mode["boot_is_good_after"].total_milliseconds <= guard[CONF_DEADLINE].total_milliseconds:
+        raise cv.Invalid(
+            "safe_mode: boot_is_good_after must be longer than the update_guard deadline, "
+            "otherwise safe_mode keeps a bad image first",
+            path=[CONF_UPDATE_GUARD, CONF_DEADLINE],
+        )
+    return config
+
+
+def FINAL_VALIDATE_SCHEMA(config):
+    config = _UART_FINAL_VALIDATE(config)
+    return _final_validate_update_guard(config)
 
 
 async def to_code(config):
@@ -99,3 +179,15 @@ async def to_code(config):
     cg.add(var.set_enter_delay_s(config[CONF_ENTER_DELAY].total_seconds))
     cg.add(var.set_leave_delay_s(config[CONF_LEAVE_DELAY].total_seconds))
     cg.add(var.set_publish_interval_ms(config[CONF_PUBLISH_INTERVAL].total_milliseconds))
+    if guard := config.get(CONF_UPDATE_GUARD):
+        cg.add_define("USE_CHECKBABY_UPDATE_GUARD")
+        safe_mode = await cg.get_variable(guard[CONF_SAFE_MODE_ID])
+        cg.add(
+            var.set_update_guard(
+                safe_mode,
+                guard[CONF_MIN_UPTIME].total_milliseconds,
+                guard[CONF_DEADLINE].total_milliseconds,
+                guard[CONF_MIN_RADAR_FRAMES],
+                guard[CONF_API_HOLD].total_milliseconds,
+            )
+        )

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### MR60BHA2 controller 0.1.0-alpha.3 · bench only
+
+- **Fail-safe wireless updates.** A new controller image starts on probation. The radar hub keeps it only after 60 s uptime, 20 valid radar frames and 30 s of uninterrupted Home Assistant connection. Otherwise, or after any reset before that, the bootloader returns to the previous image within 10 minutes. The new **Firmware Update Status** entity shows `Checking new firmware`, `Update confirmed` or `Last update rolled back`. A restart during the check counts as a failure.
+- **Install 0.1.0-alpha.3 once over USB.** OTA never replaces the bootloader, and an older one may be unable to roll back (`Updated without rollback protection`). Back up the whole flash with `esptool` first and run the rollback drill once. See [Update safely](docs/development/ota-and-runtime.md#update-safely).
+- `safe_mode` now waits 15 minutes, does not count an orderly restart as success and enters after 5 failed boots. The component refuses an `update_guard` that safe_mode, a restart or missing rollback support could overrule. The build check fails when the image uses more than 90 % of an OTA slot or when the template enables an eFuse option that could end USB recovery.
+- The OTA guide names the ESPHome 2027.3.0 removal of the plaintext fallback and documents the single-install migration to encrypted OTA ([#91](https://github.com/Puma7/HACheckBaby/issues/91)).
+- The radar module's own firmware is not covered by the rollback. The guide now explains why to leave it unchanged.
+
 ### MR60BHA2 controller 0.1.0-alpha.2 · bench only
 
 - Both processors invalidate motion evidence after a target swap across a brief range fallback. The two planar position streams must agree in the existing sensor coordinate system. Verify that convention on the actual module, especially for the alternate position frame.

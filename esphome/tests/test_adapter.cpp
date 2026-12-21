@@ -301,7 +301,19 @@ void test_changes_and_deadlines() {
 
 }  // namespace
 
+// Without update_guard in the YAML the hub reports a plain status and never
+// touches the boot partition.
+void test_update_status_without_guard() {
+  CheckBabyMR60BHA2Component hub;
+  esphome::text_sensor::TextSensor status;
+  hub.set_update_status_text_sensor(&status);
+  hub.setup();
+  CHECK(status.publications == 1 && status.state == "Ready");
+  CHECK(std::strcmp(hub.update_status(), "Ready") == 0);
+}
+
 int main() {
+  test_update_status_without_guard();
   test_controls();
   test_lab_number_steps_and_record();
   test_paired_results_and_discard();

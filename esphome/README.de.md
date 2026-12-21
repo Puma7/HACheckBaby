@@ -10,11 +10,14 @@ ESPHome auf dem XIAO ESP32-C6 wertet den UART-Datenstrom des MR60BHA2 aus. Das F
 
 Die Auswertung prüft unter anderem die zeitliche Verteilung der Phasendaten, spektrale Eindeutigkeit und Positionskonflikte. Bei unklarer Zuordnung oder ungeeigneter Signalqualität kann der Status `unusable` sein. `periodic` bezeichnet periodische Bewegung. `no_motion` ist kein medizinischer Befund. Das Verhalten bei Rohwerten und Ausfällen beschreibt der [Leitfaden](../docs/de/vital-sources.md).
 
-## Controller 0.1.0-alpha.2
+## Controller 0.1.0-alpha.3
+
+Updates per WLAN schlagen jetzt sicher fehl. Eine neue Controller-Firmware bleibt nur, wenn sie das Radar gelesen und eine Verbindung zu Home Assistant gehalten hat. Andernfalls kehrt nach höchstens 10 Minuten die vorherige Firmware zurück. **Firmware Update Status** zeigt das Ergebnis. Installiere diese Version nach einer vollständigen Flash-Sicherung einmal per USB, damit der Bootloader zurückrollen kann. Siehe [Sicher aktualisieren](../docs/development/ota-and-runtime.de.md#sicher-aktualisieren).
+
 
 Bei widersprüchlichen Positionen oder einer auch im zweiten Kanal stark vertretenen Primärschwingung kann der Controller Werte zurückhalten. Nach einem Zielwechsel verwirft er alte Bewegungsnachweise. Die zusätzliche Prüfung gilt auch bei ausgeschaltetem Labor. Sie kann echte, überlagerte Signale verwerfen. Ein gleichzeitiges Vielfaches der Grundfrequenz im zweiten Kanal bleibt mehrdeutig.
 
-Die [OTA-Anleitung](../docs/development/ota-and-runtime.de.md) erklärt Installation und USB-Wiederherstellung. Wähle auf der ESPHome-Geräteseite in HA **Lab Algorithms → All** für einen paarweisen Vergleich am Prüfstand. Der [Versuchsleitfaden](../docs/development/radar-lab.de.md) beschreibt die fünf Verfahren, Schalter, Parameter und Messprotokolle. Nach jedem Neustart steht die Auswahl auf **Off**. Verwende keine Lab-Entität als CheckBaby-Eingang.
+Die [OTA-Anleitung](../docs/development/ota-and-runtime.de.md) erklärt Sicherung, Installation, Rollback-Probe und USB-Wiederherstellung. Wähle auf der ESPHome-Geräteseite in HA **Lab Algorithms → All** für einen paarweisen Vergleich am Prüfstand. Der [Versuchsleitfaden](../docs/development/radar-lab.de.md) beschreibt die fünf Verfahren, Schalter, Parameter und Messprotokolle. Nach jedem Neustart steht die Auswahl auf **Off**. Verwende keine Lab-Entität als CheckBaby-Eingang.
 
 ## Suchbereiche und beobachtete Grenzen
 
@@ -32,7 +35,7 @@ Die Ergebnisse hängen von Abtastrate, Fensterlänge und Eingangssignal ab. Das 
 1. Im **ESPHome Builder** in Home Assistant (oder per lokaler ESPHome-CLI):
    - Kopiere den Ordner `esphome/components/checkbaby_mr60bha2/` in dein ESPHome-Konfigurationsverzeichnis unter `components/checkbaby_mr60bha2/` (oder aktiviere alternativ den auskommentierten GitHub-`external_components:`-Block in der YAML).
    - Kopiere `esphome/mr60bha2-checkbaby.yaml` in dein ESPHome-Konfigurationsverzeichnis und stelle sicher, dass `secrets.yaml` `wifi_ssid`, `wifi_password`, `api_encryption_key` (z. B. per `openssl rand -base64 32`), `ota_password` und `fallback_ap_password` enthält. Auf ESPHome `< 2026.9` ersetze `channel_colors: GRB` durch `rgb_order: GRB`.
-2. Verbinde das MR60BHA2-Kit per USB-C und installiere die Controller-Firmware. Spätere WLAN-Updates benötigen einen erreichbaren Controller und passende Zugangsdaten. Bewahre ein funktionierendes USB-Abbild auf.
+2. Verbinde das MR60BHA2-Kit per USB-C, [sichere den ganzen Flash](../docs/development/ota-and-runtime.de.md#einmalig-per-usb-am-prüfstand) und installiere die Controller-Firmware per USB. Spätere WLAN-Updates benötigen einen erreichbaren Controller und passende Zugangsdaten und werden automatisch zurückgerollt, wenn die neue Firmware ihre Prüfung nicht besteht.
 3. Füge das Gerät in Home Assistant unter **Einstellungen → Geräte & Dienste → ESPHome** hinzu.
 
 ## Verbindung am Prüfstand prüfen

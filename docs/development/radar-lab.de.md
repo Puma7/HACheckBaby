@@ -2,7 +2,7 @@
 
 [English](radar-lab.md) · [Installation und OTA](ota-and-runtime.de.md) · [Abnahmeprotokoll](radar-validation.de.md) · [Simulation der Firmware](../../research/embedded/README.de.md) · [14 Offline-Verfahren](../../research/README.de.md)
 
-**Controller 0.1.0-alpha.2 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
+**Controller 0.1.0-alpha.3 für den Prüfstand.** Nutze einen mechanischen Bewegungssimulator mit unabhängiger Referenz, fern von Kindern. Trenne dieses Gerät von aktiven Alarmen. Eine gemeinsam erkannte Schwingung kann von einer ganz anderen Quelle kommen. Weder ein Wert noch ein fehlender Wert erlaubt eine Aussage zur Sicherheit eines Kindes.
 
 ## Ohne erneutes Flashen umschalten
 

@@ -10,7 +10,7 @@
 substitutions:
   name: checkbaby-radar-crib
   friendly_name: CheckBaby Radar Crib
-  lab_version: "0.1.0-alpha.2"
+  lab_version: "0.1.0-alpha.3"
 
 esphome:
   name: ${name}
@@ -31,6 +31,10 @@ esp32:
     type: esp-idf
     advanced:
       loop_task_stack_size: 16384
+      # A/B update slots: an unconfirmed new image is replaced by the previous
+      # one at the next reset. The bootloader only gets this ability from a USB
+      # installation. See docs/development/ota-and-runtime.md.
+      enable_ota_rollback: true
 
 logger:
   hardware_uart: USB_SERIAL_JTAG
@@ -44,7 +48,18 @@ api:
 ota:
   - platform: esphome
     password: !secret ota_password
-    # Migrate in two stages on 2026.9+. See docs/development/ota-and-runtime.md.
+    # Encrypted OTA: two installs work on ESPHome 2026.9 up to 2027.3.0, which
+    # removes the plaintext fallback; after that use the single install with
+    # allow_plaintext_upload. See docs/development/ota-and-runtime.md.
+
+# The radar hub's update_guard confirms a new image, not a timer. Keep these
+# three values: check_build.py and the component refuse anything weaker.
+safe_mode:
+  # Longer than update_guard.deadline, so only the guard can keep a new image.
+  boot_is_good_after: 15min
+  # A restart before the check finished must return to the previous image.
+  boot_is_good_on_shutdown: false
+  num_attempts: 5
 
 wifi:
   ssid: !secret wifi_ssid
@@ -116,6 +131,15 @@ checkbaby_mr60bha2:
   enter_delay: 10s
   leave_delay: 60s
   publish_interval: 2s
+  # After an OTA update, keep the new image only once it has run for
+  # min_uptime, read min_radar_frames valid radar frames and held a Home
+  # Assistant connection for api_hold. Otherwise return to the previous image
+  # at the deadline. Ordinary restarts are unaffected.
+  update_guard:
+    min_uptime: 60s
+    api_hold: 30s
+    min_radar_frames: 20
+    deadline: 10min
 
 # Wire these entities directly into your CheckBaby Sleep Place:
 #   - Vital status sensor    -> sensor.<name>_vital_status
@@ -141,6 +165,8 @@ text_sensor:
       name: "Vital Quality"
     research_record:
       name: "Lab Record"
+    update_status:
+      name: "Firmware Update Status"
   - platform: template
     name: "Controller Firmware"
     entity_category: diagnostic

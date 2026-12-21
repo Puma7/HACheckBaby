@@ -23,3 +23,6 @@ esp32:
     type: esp-idf
     advanced:
       loop_task_stack_size: 16384
+      # Kept identical to the production target. Without ota and safe_mode
+      # ESPHome turns rollback off again for this probe.
+      enable_ota_rollback: true

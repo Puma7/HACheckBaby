@@ -95,6 +95,15 @@ jobs:
           g++ "${flags[@]}" -I esphome/tests/stubs -I "$src" esphome/tests/test_adapter.cpp \
             "$src/checkbaby_mr60bha2.cpp" -o /tmp/test_adapter
           /tmp/test_adapter
+      - name: Test the update guard (keep or roll back a new controller image)
+        run: |
+          src=esphome/components/checkbaby_mr60bha2
+          flags=(-std=c++17 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined -fno-omit-frame-pointer)
+          g++ "${flags[@]}" -I "$src" esphome/tests/test_update_guard.cpp -o /tmp/test_update_guard
+          /tmp/test_update_guard
+          g++ "${flags[@]}" -I esphome/tests/stubs_guard -I esphome/tests/stubs -I "$src" \
+            esphome/tests/test_update_guard_adapter.cpp "$src/checkbaby_mr60bha2.cpp" -o /tmp/test_update_guard_adapter
+          /tmp/test_update_guard_adapter
   radar-research:
     runs-on: ubuntu-latest
     steps:
