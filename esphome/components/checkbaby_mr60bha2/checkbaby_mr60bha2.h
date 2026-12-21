@@ -16,6 +16,10 @@
 #include <string>
 #include "mr60bha2_dsp.h"
 #include "research.h"
+#include "update_guard.h"
+#ifdef USE_CHECKBABY_UPDATE_GUARD
+#include "esphome/components/safe_mode/safe_mode.h"
+#endif
 
 namespace esphome {
 namespace checkbaby_mr60bha2 {
@@ -23,6 +27,7 @@ namespace checkbaby_mr60bha2 {
 class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
  public:
   float get_setup_priority() const override { return setup_priority::LATE; }
+  void setup() override;
   void dump_config() override;
   void loop() override;
 
@@ -42,6 +47,15 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   void set_enter_delay_s(float v) { this->processor_.config().enter_delay_s = v; }
   void set_leave_delay_s(float v) { this->processor_.config().leave_delay_s = v; }
   void set_publish_interval_ms(uint32_t ms) { this->publish_interval_ms_ = ms; }
+#ifdef USE_CHECKBABY_UPDATE_GUARD
+  // Confirms a new OTA image only after it reached Home Assistant and read the radar.
+  void set_update_guard(safe_mode::SafeModeComponent *safe_mode, uint32_t min_uptime_ms, uint32_t deadline_ms,
+                        uint32_t min_radar_frames, uint32_t api_hold_ms) {
+    this->safe_mode_ = safe_mode;
+    this->guard_config_ = {min_uptime_ms, deadline_ms, min_radar_frames, api_hold_ms};
+  }
+#endif
+  const char *update_status() const { return this->guard_.status(); }
 
   // The generated setters above run once, before setup. Live controls read back
   // the effective calibration and only install a complete, validated candidate.
@@ -114,9 +128,18 @@ class CheckBabyMR60BHA2Component : public Component, public uart::UARTDevice {
   SUB_TEXT_SENSOR(position_source)
   SUB_TEXT_SENSOR(quality)
   SUB_TEXT_SENSOR(research_record)
+  SUB_TEXT_SENSOR(update_status)
 #endif
 
  protected:
+  void step_update_guard_(uint32_t now_ms);
+  void publish_update_status_();
+  checkbaby_mr60bha2_update::UpdateGuard guard_;
+  checkbaby_mr60bha2_update::GuardConfig guard_config_{};
+#ifdef USE_CHECKBABY_UPDATE_GUARD
+  safe_mode::SafeModeComponent *safe_mode_{nullptr};
+#endif
+  uint32_t radar_frames_{0};
   void clear_research_();
   void advance_research_(double now_s);
   void publish_research_(bool ready);

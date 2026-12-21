@@ -11,30 +11,89 @@ Check the markings on both boards before choosing an image. The enclosure alone 
 | Layer | How it changes | What to record |
 | --- | --- | --- |
 | Seeed MR60BHA2 radar | Separate, closed firmware. Seeed documents a wired USB procedure using its own tool. | Hardware revision and actual module firmware version, or unknown |
-| XIAO ESP32-C6 | ESPHome reads radar messages over UART and runs the CheckBaby calculations. USB installation and subsequent wireless updates target this controller. | Project `checkbaby.mr60bha2`, version `0.1.0-alpha.2`, source commit, ESPHome build version |
+| XIAO ESP32-C6 | ESPHome reads radar messages over UART and runs the CheckBaby calculations. USB installation and subsequent wireless updates target this controller. | Project `checkbaby.mr60bha2`, version `0.1.0-alpha.3`, source commit, ESPHome build version |
 | Home Assistant | The ESPHome integration exposes controls and diagnostics. ESPHome Device Builder or the ESPHome CLI builds and uploads images. | Integration versions and effective settings for each run |
 
 Keep the radar firmware fixed during comparisons. Seeed's [Home Assistant guide](https://wiki.seeedstudio.com/ha_with_mr60bha2/) and [kit FAQ](https://wiki.seeedstudio.com/getting_started_with_mr60bha2_mmwave_kit/) describe the two update paths. A separate radar update can require reinstalling the XIAO application.
 
-## Install and recover
+## Update safely
 
-1. Save a known working USB installation image, matching YAML, local component directory, build version and private settings before updating. Confirm how to restore the previous installation. Keep binaries and secrets private. Images can contain credentials.
-2. Use `esphome/mr60bha2-checkbaby.yaml` and `esphome/components/` from the same commit. Follow the setup guide for `secrets.yaml`. Preserve the existing device name, [native API encryption key](https://esphome.io/components/api/) and separate OTA password for a paired device. The [build check](radar-validation.md) uses disposable credentials. Never install its test image.
-3. Use a USB-C data cable for a new installation or when the current OTA configuration is unknown. From `esphome/`, run `esphome run mr60bha2-checkbaby.yaml` and select the serial port. A device already running compatible ESPHome with known credentials can receive the update wirelessly.
-4. For subsequent builds choose wireless installation in Device Builder, or use the [CLI](https://esphome.io/guides/cli/) with the verified device address in place of `DEVICE_IP`.
+Updates of the XIAO controller are built to fail safe: a failed or bad update leaves the previous firmware running. Each layer below covers what the one before it cannot.
+
+| Layer | Protects against | How |
+| --- | --- | --- |
+| Two app slots | Interrupted upload, power loss during the upload, wrong or damaged file | The upload goes into the inactive slot. ESP-IDF checks the image (chip type, checksum) before it switches. Until then the running firmware stays untouched. |
+| Bootloader rollback | Crash, watchdog reset or boot loop of the new image | A new image starts as "pending". Any reset before it is confirmed returns to the previous image. |
+| CheckBaby update guard | New image runs but is useless: wrong Wi-Fi or API key, no Home Assistant, radar not read | The hub confirms a new image only after 60 s uptime, 20 valid radar frames and 30 s of uninterrupted Home Assistant connection. Otherwise it returns to the previous image after 10 minutes. Ordinary restarts are unaffected. |
+| Safe mode | Even the previous image keeps failing | After 5 boots without success the controller starts only Wi-Fi and OTA for a repair upload. |
+| Full flash backup over USB | Everything above failed | The ESP32-C6 serial bootloader is in ROM. No firmware can overwrite it, so a USB restore always works as long as no eFuse security option is burned. The template never enables secure boot, flash encryption or signed OTA, and `esphome/check_build.py` refuses them. |
+
+None of this detects an image that runs, reaches Home Assistant and reads the radar but computes wrong values. Repeat the [bench checks](radar-validation.md) after every update. The radar module's own firmware is a separate matter, see [below](#radar-module-firmware).
+
+### Once, over USB, at the bench
+
+1. **Back up the whole flash.** Connect the kit with a USB-C data cable. Use the `esptool` that comes with ESPHome and replace `PORT` (for example `/dev/ttyACM0` or `COM5`):
+
+   ```sh
+   esptool --chip esp32c6 --port PORT read-flash 0 ALL checkbaby-backup.bin
+   esptool --chip esp32c6 --port PORT verify-flash 0 checkbaby-backup.bin
+   ```
+
+   The file must be 4 MB (4194304 bytes) and `verify-flash` must report a match. It holds the firmware and all settings, including Wi-Fi password and keys. Keep it private and keep two copies. If the port does not appear, hold the XIAO's BOOT button while plugging in.
+2. **Install this release once over USB.** Use `esphome/mr60bha2-checkbaby.yaml` and `esphome/components/` from the same commit, with your existing device name, API key and OTA password in `secrets.yaml`. From `esphome/` run `esphome run mr60bha2-checkbaby.yaml` and pick the serial port. Only a USB installation writes the bootloader. OTA never replaces it, and a bootloader from an older build may be unable to roll back. The [build check](radar-validation.md) uses disposable credentials. Never install its test image.
+3. **Run the rollback drill** below once, so you have seen the protection work on your own device.
+
+### Every update
+
+1. Check that **Firmware Update Status** shows `Ready` or `Update confirmed`, Home Assistant is running and the power supply is stable. Keep USB reachable.
+2. Build from one commit. CI compiles the template with ESPHome 2026.11.3 and fails if the image uses more than 90 % of an OTA slot. With another ESPHome version, read the size line of your own build.
+3. Install wirelessly from Device Builder, or with the [CLI](https://esphome.io/guides/cli/) and the verified address in place of `DEVICE_IP`. Watching the log shows the guard's decision:
 
    ```sh
    esphome run mr60bha2-checkbaby.yaml --device DEVICE_IP
    ```
 
-   Keep power stable. A networked build host can stay elsewhere. The XIAO needs power and Wi-Fi, with USB still accessible for recovery.
-5. After reboot, verify the project version, API connection, effective calibration and fresh UART data. If startup fails repeatedly, [safe mode](https://esphome.io/components/safe_mode/) may allow a repair upload. It suspends measurements and offers no guarantee of rollback. If unreachable, restore the known working build over USB and repeat the bench checks.
+4. **Firmware Update Status** shows `Checking new firmware`, then `Update confirmed` after one to two minutes. Do not restart the device meanwhile: an unconfirmed restart counts as a failure and returns to the previous firmware.
+5. Check **Controller Firmware**, the API connection, the effective calibration and fresh UART data.
+
+| Firmware Update Status | Meaning | What to do |
+| --- | --- | --- |
+| `Ready` | Normal start, nothing to check | Nothing |
+| `Checking new firmware` | New image is on probation, at most 10 minutes | Wait. Do not restart. |
+| `Update confirmed` | New image passed and stays | Bench checks |
+| `Rolling back` / `Last update rolled back` | New image failed, previous one runs again | Read the log line `New firmware failed its check (...)`, fix the cause, try again |
+| `Updated without rollback protection` | The bootloader is too old to roll back | Install once over USB (step 2 above) |
+
+### Rollback drill
+
+Copy your YAML, set `lab_version: "rollback-drill"` and under `update_guard:` set `min_radar_frames: 100000`. The radar cannot deliver that many frames within 10 minutes, so this image always fails its check without any change to wiring. Install it wirelessly. The status shows `Checking new firmware`, the device restarts after about 10 minutes and then shows `Last update rolled back`, with **Controller Firmware** back at the previous version. Delete the drill copy afterwards.
+
+### Recovery
+
+1. **Automatic.** A failed update returns to the previous image by itself.
+2. **Safe mode.** Press **Safe Mode** in Home Assistant, or wait for 5 failed boots. Measurements pause. Upload a working build within 5 minutes, otherwise the device restarts normally.
+3. **USB.** Restore the backup, which brings back firmware and settings exactly:
+
+   ```sh
+   esptool --chip esp32c6 --port PORT write-flash 0 checkbaby-backup.bin
+   ```
+
+   Alternatively install a known working build with `esphome run` over USB. Repeat the bench checks afterwards.
+
+### Radar module firmware
+
+The rollback above covers only the XIAO. The MR60BHA2 module has its own closed firmware. Seeed's [kit guide](https://wiki.seeedstudio.com/getting_started_with_mr60bha2_mmwave_kit/) updates it over a pass-through sketch on the XIAO, calls this risky, warns that the module can become unusable, offers only a J-Link recovery and no support for that case. The procedure also replaces the XIAO firmware, so restore your backup afterwards. Leave the radar firmware alone unless a Seeed release fixes a problem you actually have, and record the **Radar Firmware** value before and after.
 
 ### Optional encrypted OTA migration
 
 The template keeps `password: !secret ota_password` for compatibility. Password authentication alone allows unencrypted uploads. Use a trusted network. The encrypted Home Assistant API and OTA are separate connections.
 
-For a paired device, follow [ESPHome's migration guide](https://esphome.io/components/ota/esphome/#encryption). First install with ESPHome 2026.9.0 or later, keeping the password and existing `api.encryption.key`. Wait for the device log to show `Encryption: offered, plaintext accepted`. Only then replace the OTA `password:` line with `encryption:` at the same indentation. Reinstall and verify `Encryption: required`. Retain that setting in future builds. If support is uncertain, use USB.
+For a paired device, follow [ESPHome's migration guide](https://esphome.io/components/ota/esphome/#encryption). Either route needs ESPHome 2026.9.0 or later and keeps the existing `api.encryption.key`.
+
+- **Two installs** (until ESPHome 2027.3.0). Install once keeping the password. Wait for the device log to show `Encryption: offered, plaintext accepted`. Then replace the OTA `password:` line with `encryption:` at the same indentation, reinstall and verify `Encryption: required`. **ESPHome 2027.3.0 removes the plaintext fallback that the first install relies on.**
+- **One install** (also after 2027.3.0). Add `encryption:` with `allow_plaintext_upload: true` below it and keep `password:` for this single install. Install, verify `Encryption: required`, then remove both `allow_plaintext_upload` and `password:` from the YAML.
+
+Retain `encryption:` in future builds. If unsure, use USB. The update guard and rollback work the same with either setting.
 
 ## Compare without reflashing
 

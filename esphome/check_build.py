@@ -15,6 +15,31 @@ HERE = Path(__file__).resolve().parent
 CUSTOM = HERE / "mr60bha2-checkbaby.yaml"
 STOCK = HERE.parent / "docs/examples/esphome-mr60bha2.yaml"
 PROBE = HERE / "tests/c6-crossings.yaml"
+# Keep at least this share of each OTA slot free, so a later fix still fits.
+OTA_SLOT_MARGIN = 0.10
+# Options that burn eFuses. Each can end USB recovery for good. Never in a template.
+IRREVERSIBLE = ("secure_boot", "flash_encryption", "signed_ota_verification")
+
+
+def check_update_safety(config: dict) -> None:
+    """A new image must prove itself before it replaces the previous one."""
+    advanced = config["esp32"]["framework"]["advanced"]
+    if advanced.get("enable_ota_rollback") != "true":
+        raise ValueError("The controller must keep OTA rollback on")
+    for key in IRREVERSIBLE:
+        if key in str(config["esp32"]):
+            raise ValueError(f"{key} burns eFuses and can block USB recovery for good")
+    safe_mode = config.get("safe_mode") or {}
+    if safe_mode.get("boot_is_good_on_shutdown") != "false":
+        raise ValueError("A restart before the update check must not confirm a new image")
+    guard = config["checkbaby_mr60bha2"].get("update_guard")
+    if not guard:
+        raise ValueError("The radar hub must confirm new images with update_guard")
+    if "update_status" not in config["text_sensor"][0]:
+        raise ValueError("Missing Firmware Update Status")
+    restart = [b for b in config["button"] if b.get("platform") == "safe_mode"]
+    if not restart:
+        raise ValueError("Keep the Safe Mode button for repair uploads")
 
 
 def check_templates() -> None:
@@ -73,6 +98,7 @@ def check_templates() -> None:
     for key in ("quality", "source", "position_source", "research_record"):
         if key not in config["text_sensor"][0]:
             raise ValueError(f"Missing diagnostic {key}")
+    check_update_safety(config)
 
 
 def compile_c6(folder: Path) -> None:
@@ -100,11 +126,54 @@ def compile_c6(folder: Path) -> None:
         result = subprocess.run([*command, "config", "invalid.yaml"], cwd=folder, capture_output=True, text=True)
         if not result.returncode or "Expected finite bounds" not in result.stdout + result.stderr:
             raise ValueError(f"Failed to reject invalid {axis} bounds as expected")
+    # A guard that safe_mode or an orderly restart could overrule must not build.
+    for bad, message in (
+        ("  boot_is_good_on_shutdown: false", "boot_is_good_on_shutdown: false"),
+        ("  boot_is_good_after: 15min", "boot_is_good_after must be longer"),
+        ("      enable_ota_rollback: true", "enable_ota_rollback: true"),
+    ):
+        replacement = {
+            "  boot_is_good_on_shutdown: false": "  boot_is_good_on_shutdown: true",
+            "  boot_is_good_after: 15min": "  boot_is_good_after: 5min",
+            "      enable_ota_rollback: true": "      enable_ota_rollback: false",
+        }[bad]
+        text = CUSTOM.read_text(encoding="utf-8")
+        if bad not in text:
+            raise ValueError(f"Template no longer contains {bad!r}")
+        (folder / "weak.yaml").write_text(text.replace(bad, replacement), encoding="utf-8")
+        result = subprocess.run([*command, "config", "weak.yaml"], cwd=folder, capture_output=True, text=True)
+        if not result.returncode or message not in result.stdout + result.stderr:
+            raise ValueError(f"Failed to reject a weakened update guard ({bad.strip()})")
     subprocess.run([*command, "compile", CUSTOM.name], cwd=folder, check=True)
+    check_image_fits(folder)
     # Separate synthetic link probe. Nothing is injected into the live image.
     shutil.copyfile(PROBE, folder / PROBE.name)
     shutil.copyfile(PROBE.with_name("c6_crossings.h"), folder / "c6_crossings.h")
     subprocess.run([*command, "compile", PROBE.name], cwd=folder, check=True)
+
+
+def check_image_fits(folder: Path) -> None:
+    """Both OTA slots must hold the image with room to spare, or OTA fails midway."""
+    config = yaml.load(CUSTOM.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    build = folder / ".esphome" / "build" / config["substitutions"]["name"]
+    table = build / "partitions.csv"  # Written by ESPHome's esp32 component.
+    if not table.is_file():
+        raise ValueError(f"No partition table at {table}")
+    slots = []
+    for line in table.read_text(encoding="utf-8").splitlines():
+        fields = [f.strip() for f in line.split("#", 1)[0].split(",")]
+        if len(fields) >= 5 and fields[1] == "app":
+            slots.append((fields[0], int(fields[4], 0)))
+    if len(slots) < 2 or any(name.startswith("factory") for name, _ in slots):
+        raise ValueError(f"Expected two OTA app slots, found {slots}")
+    images = sorted(build.rglob("firmware.ota.bin")) or sorted(build.rglob("firmware.bin"))
+    if len(images) != 1:
+        raise ValueError(f"Expected one firmware image under {build}, found {images}")
+    size = images[0].stat().st_size
+    smallest = min(capacity for _, capacity in slots)
+    print(f"Controller image {size} bytes, OTA slots {slots}, {100 * size / smallest:.1f}% used", flush=True)
+    if size > smallest * (1 - OTA_SLOT_MARGIN):
+        raise ValueError(f"Image uses more than {100 * (1 - OTA_SLOT_MARGIN):.0f}% of an OTA slot")
 
 
 if __name__ == "__main__":

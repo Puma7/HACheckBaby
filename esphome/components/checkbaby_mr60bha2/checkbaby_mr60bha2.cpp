@@ -7,11 +7,77 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #endif
+#ifdef USE_CHECKBABY_UPDATE_GUARD
+#ifndef USE_OTA_ROLLBACK
+#error "The CheckBaby update guard needs esp32: framework: advanced: enable_ota_rollback: true and safe_mode"
+#endif
+#include <esp_ota_ops.h>
+#include "esphome/core/application.h"
+#include "esphome/components/api/api_server.h"
+#endif
 
 namespace esphome {
 namespace checkbaby_mr60bha2 {
 
 static const char *const TAG = "checkbaby_mr60bha2";
+
+using checkbaby_mr60bha2_update::Action;
+using checkbaby_mr60bha2_update::Boot;
+
+void CheckBabyMR60BHA2Component::setup() {
+  Boot boot = Boot::NORMAL;
+#ifdef USE_CHECKBABY_UPDATE_GUARD
+  // Read before anything confirms the image. ESPHome leaves a pending image
+  // unconfirmed when OTA rollback is built in and safe_mode waits long enough.
+  esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
+  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK) {
+    if (state == ESP_OTA_IMG_PENDING_VERIFY) {
+      boot = Boot::PENDING;
+    } else if (state == ESP_OTA_IMG_NEW) {
+      // The bootloader would have moved a new image to "pending verify" if it could roll back.
+      boot = Boot::NO_ROLLBACK;
+    }
+  }
+  if (boot == Boot::NORMAL && esp_ota_get_last_invalid_partition() != nullptr) boot = Boot::ROLLED_BACK;
+  if (!this->guard_config_.valid()) this->guard_config_ = {};
+#endif
+  this->guard_.begin(boot, this->guard_config_);
+  this->publish_update_status_();
+}
+
+void CheckBabyMR60BHA2Component::publish_update_status_() {
+#ifdef USE_TEXT_SENSOR
+  if (this->update_status_text_sensor_ != nullptr) this->update_status_text_sensor_->publish_state(this->guard_.status());
+#endif
+}
+
+void CheckBabyMR60BHA2Component::step_update_guard_(uint32_t now_ms) {
+#ifdef USE_CHECKBABY_UPDATE_GUARD
+  if (this->guard_.done()) return;
+  const bool api = api::global_api_server != nullptr && api::global_api_server->is_connected_with_state_subscription();
+  const Action action = this->guard_.step(now_ms, api, this->radar_frames_);
+  if (action == Action::CONFIRM) {
+    if (this->guard_.boot() == Boot::PENDING) {
+      ESP_LOGI(TAG, "New firmware reached Home Assistant and read %u radar frames; keeping it",
+               static_cast<unsigned>(this->radar_frames_));
+    }
+    // Resets the boot-loop counter and, after an update, confirms the image.
+    if (this->safe_mode_ != nullptr) this->safe_mode_->mark_successful();
+    this->publish_update_status_();
+  } else if (action == Action::ROLL_BACK) {
+    ESP_LOGE(TAG, "New firmware failed its check (%s); returning to the previous firmware", this->guard_.failure());
+    this->publish_update_status_();
+    // Give the log and the status a moment to leave, then let the bootloader
+    // restore the previous image. Any other reset before confirmation does the same.
+    this->set_timeout("update_guard", 2000, []() {
+      esp_ota_mark_app_invalid_rollback_and_reboot();
+      App.reboot();
+    });
+  }
+#else
+  (void) now_ms;
+#endif
+}
 
 void CheckBabyMR60BHA2Component::dump_config() {
   [[maybe_unused]] const auto &cfg = this->processor_.config();
@@ -24,6 +90,14 @@ void CheckBabyMR60BHA2Component::dump_config() {
   ESP_LOGCONFIG(TAG, "  Distance Window: %.0f..%.0f cm (enter %.0f s, leave %.0f s)",
                 cfg.bed_distance_min_cm, cfg.bed_distance_max_cm, cfg.enter_delay_s, cfg.leave_delay_s);
   ESP_LOGCONFIG(TAG, "  Publish interval: %u ms", static_cast<unsigned>(this->publish_interval_ms_));
+#ifdef USE_CHECKBABY_UPDATE_GUARD
+  ESP_LOGCONFIG(TAG, "  Update guard: %s (confirm after %u s with %u radar frames and %u s of Home Assistant, "
+                "roll back after %u s)",
+                this->guard_.status(), static_cast<unsigned>(this->guard_config_.min_uptime_ms / 1000),
+                static_cast<unsigned>(this->guard_config_.min_radar_frames),
+                static_cast<unsigned>(this->guard_config_.api_hold_ms / 1000),
+                static_cast<unsigned>(this->guard_config_.deadline_ms / 1000));
+#endif
 #ifdef USE_BINARY_SENSOR
   LOG_BINARY_SENSOR("  ", "In Bed", this->in_bed_binary_sensor_);
   LOG_BINARY_SENSOR("  ", "Motion", this->motion_binary_sensor_);
@@ -214,6 +288,8 @@ void CheckBabyMR60BHA2Component::loop() {
   [[maybe_unused]] const auto out = this->processor_.evaluate(now_s);
   const uint32_t elapsed_us = micros() - start_us;
   this->max_eval_us_ = std::max(this->max_eval_us_, elapsed_us);
+  this->radar_frames_ = out.frames_ok;
+  this->step_update_guard_(now_ms);
   this->heartbeat_counter_ = (this->heartbeat_counter_ + 1U) % 1000000U;
 
   // Publish every interval: Home Assistant's ESPHome integration drops identical

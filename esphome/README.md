@@ -10,11 +10,14 @@ ESPHome on the XIAO ESP32-C6 processes the MR60BHA2 UART stream. Flashing the XI
 
 Checks include phase timing, spectral ambiguity and position conflicts. Uncertain attribution or poor signal quality can produce `unusable`. The `periodic` status denotes periodic movement. The `no_motion` status has no diagnostic meaning. See the [source guide](../docs/en/vital-sources.md) for raw values and outages.
 
-## Controller 0.1.0-alpha.2
+## Controller 0.1.0-alpha.3
+
+Wireless updates now fail safe. A new controller image stays only after it has read the radar and held a Home Assistant connection. Otherwise the previous image returns after at most 10 minutes. **Firmware Update Status** shows the result. Install this release once over USB, after a full flash backup, so the bootloader can roll back. See [Update safely](../docs/development/ota-and-runtime.md#update-safely).
+
 
 The controller can withhold readings when positions disagree or the secondary channel strongly supports the same primary oscillation. A target swap invalidates earlier motion evidence. These checks also apply with the lab off and can discard real overlapping signals. Harmonics in the secondary channel remain ambiguous.
 
-The [OTA guide](../docs/development/ota-and-runtime.md) covers installation and USB recovery. In the ESPHome device page in HA, select **Lab Algorithms → All** for a paired comparison on a test fixture. The [experiment guide](../docs/development/radar-lab.md) explains the five methods, switches, parameters and exported records. Restarting returns the lab to **Off**. Keep Lab entities out of CheckBaby inputs.
+The [OTA guide](../docs/development/ota-and-runtime.md) covers backup, installation, the rollback drill and USB recovery. In the ESPHome device page in HA, select **Lab Algorithms → All** for a paired comparison on a test fixture. The [experiment guide](../docs/development/radar-lab.md) explains the five methods, switches, parameters and exported records. Restarting returns the lab to **Off**. Keep Lab entities out of CheckBaby inputs.
 
 ## Scan bands and observed limits
 
@@ -32,7 +35,7 @@ These observations depend on sampling, window length and input signal. The secon
 1. In Home Assistant's **ESPHome Builder** (or local ESPHome CLI):
    - Copy the folder `esphome/components/checkbaby_mr60bha2/` into your ESPHome config directory under `components/checkbaby_mr60bha2/` (or uncomment the GitHub `external_components:` block in the YAML).
    - Copy `esphome/mr60bha2-checkbaby.yaml` into your ESPHome config directory and ensure `secrets.yaml` defines `wifi_ssid`, `wifi_password`, `api_encryption_key` (generate with `openssl rand -base64 32`), `ota_password`, and `fallback_ap_password`. On ESPHome `< 2026.9`, replace `channel_colors: GRB` with `rgb_order: GRB`.
-2. Connect the MR60BHA2 kit via USB-C and install the controller firmware. Later OTA updates require a reachable controller and compatible credentials. Keep a working USB image.
+2. Connect the MR60BHA2 kit via USB-C, [back up the whole flash](../docs/development/ota-and-runtime.md#once-over-usb-at-the-bench) and install the controller firmware over USB. Later OTA updates require a reachable controller and compatible credentials and are rolled back automatically if the new image fails its check.
 3. Add the ESPHome device in Home Assistant (**Settings → Devices & services → ESPHome**).
 
 ## Bench connectivity check
