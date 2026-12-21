@@ -1270,6 +1270,11 @@ async def test_buzzer_reconnect_and_physical_hold(hass, freezer, calls):
     hass.states.async_set(monitoring, "on")
     await advance(hass, freezer, 1)
     assert noticed and not presses
+    # #95: one language, and the three states are still listed.
+    message = noticed[0].data["message"]
+    assert message.startswith("Buzzer state unconfirmed. Check the buzzer's Armed and Manual Hold switches.")
+    assert "prüfen" not in message
+    assert f"{armed} = unavailable" in message and f"{hold} = unavailable" in message and monitoring in message
     hass.states.async_set(armed, "off")
     hass.states.async_set(hold, "off")
     await advance(hass, freezer, 1)
@@ -1329,3 +1334,128 @@ async def test_equal_packets_through_esphome_adapter(hass, freezer):
             RuntimeEntryData.async_update_state(data, report)
             assert hass.states.get(RATE).last_reported == dt_util.utcnow()
             freezer.tick(2)
+
+
+async def _alert_light(hass: HomeAssistant, unanswered: str) -> tuple[list[ServiceCall], list[ServiceCall]]:
+    turn_on = async_mock_service(hass, "light", "turn_on")
+    turn_off = async_mock_service(hass, "light", "turn_off")
+    await use(hass, "alert_light.yaml", {"light": ["light.nursery", "light.reading"], "unanswered_alert": unanswered})
+    return turn_on, turn_off
+
+
+async def test_light_goes_off_when_the_alert_ended_during_a_reload(hass, freezer, calls):
+    """#92: on -> unavailable -> off must turn the light off."""
+    unanswered = "binary_sensor.test_unanswered"
+    hass.states.async_set(unanswered, "off")
+    turn_on, turn_off = await _alert_light(hass, unanswered)
+    hass.states.async_set(unanswered, "on", {"level": "critical"})
+    await advance(hass, freezer, 2)
+    assert turn_on
+    hass.states.async_set(unanswered, "unavailable")
+    await advance(hass, freezer, 2)
+    assert not turn_off
+    hass.states.async_set(unanswered, "off", {"level": "none"})
+    await advance(hass, freezer, 2)
+    assert len(turn_off) == 1 and turn_off[0].data["entity_id"] == ["light.nursery", "light.reading"]
+
+
+@pytest.mark.parametrize("trigger", ["start", "reload"])
+async def test_light_left_in_an_alert_colour_is_turned_off_on_start(hass, freezer, calls, trigger):
+    """#92: after a restart with no alert, a light still showing an alert colour goes off."""
+    unanswered = "binary_sensor.test_unanswered"
+    hass.states.async_set(unanswered, "off")
+    hass.states.async_set("light.nursery", "on", {"rgb_color": [254, 2, 0]})  # rounded by the lamp
+    hass.states.async_set("light.reading", "on", {"rgb_color": [255, 230, 200]})  # someone reads
+    if trigger == "start":
+        hass.set_state(CoreState.not_running)
+    _, turn_off = await _alert_light(hass, unanswered)
+    if trigger == "start":
+        await hass.async_start()
+    else:
+        hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 2)
+    assert [call.data["entity_id"] for call in turn_off] == [["light.nursery"]]
+
+    turn_off.clear()
+    hass.states.async_set("light.nursery", "off")
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 2)
+    assert turn_off == []
+
+
+QUIET = "binary_sensor.test_quiet_time"
+
+
+async def _quiet_house(hass: HomeAssistant, delay_s: int = 60) -> tuple[list[ServiceCall], list[ServiceCall]]:
+    muted = async_mock_service(hass, "switch", "turn_off")
+    unmuted = async_mock_service(hass, "switch", "turn_on")
+    await use(hass, "quiet_house.yaml", {
+        "quiet_time": QUIET,
+        "start_actions": [{"action": "switch.turn_off", "target": {"entity_id": "switch.doorbell"}}],
+        "end_actions": [{"action": "switch.turn_on", "target": {"entity_id": "switch.doorbell"}}],
+        "end_delay": {"seconds": delay_s},
+    })
+    return muted, unmuted
+
+
+async def test_quiet_house_undoes_its_actions_after_a_reload(hass, freezer, calls):
+    """#93: quiet time on, CheckBaby reloads, the child is awake afterwards."""
+    hass.states.async_set(QUIET, "off")
+    muted, unmuted = await _quiet_house(hass)
+    hass.states.async_set(QUIET, "on")
+    await advance(hass, freezer, 2)
+    assert len(muted) == 1
+    hass.states.async_set(QUIET, "unavailable")
+    await advance(hass, freezer, 5)
+    hass.states.async_set(QUIET, "off")
+    await advance(hass, freezer, 30)
+    assert unmuted == []  # still within the delay
+    await advance(hass, freezer, 40)
+    assert len(unmuted) == 1
+    # A short look-in during quiet time still waits for the delay.
+    hass.states.async_set(QUIET, "on")
+    await advance(hass, freezer, 2)
+    hass.states.async_set(QUIET, "off")
+    await advance(hass, freezer, 10)
+    hass.states.async_set(QUIET, "on")
+    await advance(hass, freezer, 70)
+    assert len(unmuted) == 1
+
+
+async def test_quiet_house_undoes_its_actions_after_a_restart(hass, freezer, calls):
+    """#93: Home Assistant restarts during quiet time and the sensor comes up off."""
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(QUIET, "off")
+    _, unmuted = await _quiet_house(hass)
+    await hass.async_start()
+    await advance(hass, freezer, 70)
+    assert len(unmuted) == 1
+
+
+async def test_quiet_house_restart_into_quiet_time_runs_no_end(hass, freezer, calls):
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(QUIET, "off")
+    _, unmuted = await _quiet_house(hass)
+    await hass.async_start()
+    await advance(hass, freezer, 10)
+    hass.states.async_set(QUIET, "on")
+    await advance(hass, freezer, 70)
+    assert unmuted == []
+
+
+@pytest.mark.parametrize("flip", ["on_then_off", "unavailable_then_off"])
+async def test_quiet_house_start_needs_the_full_delay_off(hass, freezer, calls, flip):
+    """Review of #93: no end actions after less than the delay off."""
+    hass.set_state(CoreState.not_running)
+    hass.states.async_set(QUIET, "on" if flip == "on_then_off" else "off")
+    _, unmuted = await _quiet_house(hass)
+    await hass.async_start()
+    await advance(hass, freezer, 20)
+    if flip == "unavailable_then_off":
+        hass.states.async_set(QUIET, "unavailable")
+        await advance(hass, freezer, 20)
+    hass.states.async_set(QUIET, "off")
+    await advance(hass, freezer, 30)
+    assert unmuted == []  # only 30 s off of 60
+    await advance(hass, freezer, 40)
+    assert len(unmuted) == 1

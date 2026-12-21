@@ -29,6 +29,13 @@ blueprint:
     are safe to repeat.
 
 
+    The end actions also run when "Quiet time" comes back "off" after a
+    restart of Home Assistant or a reload of CheckBaby, even if quiet time had
+    not been on before. Otherwise a doorbell muted before the restart would
+    stay muted until the next quiet time ends. Choose end actions that are
+    safe to repeat, too.
+
+
     This blueprint has not run on a real installation. CheckBaby is not a
     medical device.
   domain: automation
@@ -80,14 +87,18 @@ triggers:
     from: "off"
     to: "on"
     id: start
-  # Only a change from "on" counts as an end. That keeps a restart of Home
-  # Assistant (unavailable -> off) from running the end actions.
+  # An end after a restart or reload counts too (unavailable -> off): the
+  # start actions may have run before it, and nothing else would undo them.
   - trigger: state
     entity_id: !input quiet_time
-    from: "on"
+    from: ["on", "unavailable", "unknown"]
     to: "off"
     for: !input end_delay
     id: end
+  # The sensor can also come up "off" with no state change to see.
+  - trigger: homeassistant
+    event: start
+    id: started
 
 actions:
   - choose:
@@ -99,3 +110,20 @@ actions:
           - condition: trigger
             id: end
         sequence: !input end_actions
+      - conditions:
+          - condition: trigger
+            id: started
+        sequence:
+          # Off at start and off without a break for the whole delay.
+          - condition: state
+            entity_id: !input quiet_time
+            state: "off"
+          - wait_for_trigger:
+              - trigger: state
+                entity_id: !input quiet_time
+                not_to: "off"
+            timeout: !input end_delay
+            continue_on_timeout: true
+          - condition: template
+            value_template: "{{ wait.trigger is none }}"
+          - sequence: !input end_actions
