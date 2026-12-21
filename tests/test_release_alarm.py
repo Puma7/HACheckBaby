@@ -22,11 +22,16 @@ from .conftest import PARENT_A, SIREN, make_entry
 from .test_monitoring import Pushes, _sound, _start
 
 
+def _siren(hass: HomeAssistant) -> str | None:
+    state = hass.states.get(SIREN)
+    return state.state if state is not None else None
+
+
 async def _sounding(hass: HomeAssistant, entry: MockConfigEntry, freezer: FrozenDateTimeFactory) -> None:
     await _start(hass, entry, freezer)
     entry.runtime_data.coordinator.test_alert()
     await _sound(hass, freezer, 80)
-    assert hass.states.get(SIREN).state == "on"
+    assert _siren(hass) == "on"
 
 
 async def test_disabling_the_child_switches_the_alarm_off(
@@ -36,7 +41,7 @@ async def test_disabling_the_child_switches_the_alarm_off(
     await _sounding(hass, config_entry, freezer)
     assert await hass.config_entries.async_set_disabled_by(config_entry.entry_id, ConfigEntryDisabler.USER)
     await hass.async_block_till_done()
-    assert hass.states.get(SIREN).state == "off"
+    assert _siren(hass) == "off"
     assert hass_storage[f"{DOMAIN}.{config_entry.entry_id}"]["data"]["pending_outputs"] == []
 
 
@@ -47,7 +52,7 @@ async def test_deleting_the_child_switches_the_alarm_off(
     await _sounding(hass, config_entry, freezer)
     await hass.config_entries.async_remove(config_entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get(SIREN).state == "off"
+    assert _siren(hass) == "off"
 
 
 async def test_a_reload_that_fails_leaves_no_alarm_on(
@@ -59,7 +64,7 @@ async def test_a_reload_that_fails_leaves_no_alarm_on(
         await hass.config_entries.async_reload(config_entry.entry_id)
         await hass.async_block_till_done()
     assert config_entry.state is ConfigEntryState.SETUP_ERROR
-    assert hass.states.get(SIREN).state == "off"
+    assert _siren(hass) == "off"
 
 
 async def test_an_alarm_that_could_not_be_switched_off_is_retried(
@@ -73,7 +78,7 @@ async def test_an_alarm_that_could_not_be_switched_off_is_retried(
 
     hass.services.async_register("homeassistant", "turn_off", broken)
     assert await hass.config_entries.async_unload(config_entry.entry_id)
-    assert hass.states.get(SIREN).state == "on"
+    assert _siren(hass) == "on"
     # Remembered, so that the next start or the deletion can still switch it off.
     assert hass_storage[f"{DOMAIN}.{config_entry.entry_id}"]["data"]["pending_outputs"] == [SIREN]
 
@@ -83,7 +88,7 @@ async def test_an_alarm_that_could_not_be_switched_off_is_retried(
     hass.services.async_register("homeassistant", "turn_off", works)
     await hass.config_entries.async_remove(config_entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get(SIREN).state == "off"
+    assert _siren(hass) == "off"
 
 
 async def test_a_siren_another_child_still_wants_stays_on(
@@ -104,16 +109,16 @@ async def test_a_siren_another_child_still_wants_stays_on(
     first.runtime_data.coordinator.test_alert()
     second.runtime_data.coordinator.test_alert()
     await _sound(hass, freezer, 80)
-    assert hass.states.get(SIREN).state == "on"
+    assert _siren(hass) == "on"
 
     await hass.config_entries.async_remove(first.entry_id)
     await hass.async_block_till_done()
     await _sound(hass, freezer, 4)
-    assert hass.states.get(SIREN).state == "on"
+    assert _siren(hass) == "on"
 
     second.runtime_data.coordinator.acknowledge()
     await _sound(hass, freezer, 4)
-    assert hass.states.get(SIREN).state == "off"
+    assert _siren(hass) == "off"
 
 
 async def test_switching_off_never_hangs_the_unload() -> None:
