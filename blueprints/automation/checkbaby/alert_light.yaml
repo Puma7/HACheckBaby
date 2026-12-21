@@ -24,9 +24,17 @@ blueprint:
 
 
     The light is turned off when the binary sensor "Unanswered alert" turns
-    off, that is after "Seen" or when the cause has ended. It is turned off
-    even if it was on before the alert. "Quiet for 5 min" does not turn it
-    off, because the alert is still unanswered.
+    off, that is after "Seen" or when the cause has ended, also when it comes
+    back "off" after a reload of CheckBaby ("unavailable" in between). It is
+    turned off even if it was on before the alert. "Quiet for 5 min" does not
+    turn it off, because the alert is still unanswered.
+
+
+    After a restart of Home Assistant or a reload of automations with no
+    alert unanswered, a light that is on in one of the two alert colours is
+    turned off, because the alert it showed is gone. A light that is on in
+    another colour is left alone; a light you set to exactly an alert colour
+    yourself is turned off too.
 
 
     The light must support colours. This blueprint has not run on a real
@@ -93,6 +101,23 @@ variables:
   brightness: !input brightness
 
   unanswered: !input unanswered_alert
+  lights: !input light
+  # Lights on in (about) one of the alert colours: they still show an alert
+  # that is gone. Lamps round colours, so allow a small difference.
+  showing_alert: >-
+    {%- set ns = namespace(found=[]) -%}
+    {%- for light in (lights if lights is list else [lights]) -%}
+      {%- set rgb = state_attr(light, 'rgb_color') -%}
+      {%- if is_state(light, 'on') and rgb is not none and rgb | length == 3 -%}
+        {%- for colour in [warning_color, critical_color] -%}
+          {%- if (rgb[0] - colour[0]) | abs + (rgb[1] - colour[1]) | abs
+                 + (rgb[2] - colour[2]) | abs <= 30 and light not in ns.found -%}
+            {%- set ns.found = ns.found + [light] -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endif -%}
+    {%- endfor -%}
+    {{ ns.found }}
 
 triggers:
   # No from/to filters: a level-only update is significant.
@@ -117,10 +142,20 @@ actions:
                 {{ warning_color if state_attr(unanswered, 'level') == 'warning'
                    else critical_color }}
               brightness_pct: "{{ brightness }}"
+      # The alert ended, also across a reload of CheckBaby (on -> unavailable -> off).
       - conditions: >-
           {{ is_state(unanswered, 'off') and trigger.platform == 'state'
-             and trigger.from_state is not none and trigger.from_state.state == 'on' }}
+             and trigger.from_state is not none
+             and trigger.from_state.state in ['on', 'unavailable', 'unknown'] }}
         sequence:
           - action: light.turn_off
             target:
               entity_id: !input light
+      # After a restart or a reload: the alert the light showed is gone.
+      - conditions: >-
+          {{ is_state(unanswered, 'off') and trigger.platform != 'state'
+             and showing_alert | length > 0 }}
+        sequence:
+          - action: light.turn_off
+            target:
+              entity_id: "{{ showing_alert }}"

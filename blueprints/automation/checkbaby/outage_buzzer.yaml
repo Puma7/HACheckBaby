@@ -84,7 +84,7 @@ actions:
           notification_id: "{{ notice }}"
           title: CheckBaby
           message: >-
-            Buzzer state unconfirmed. Summerzustand prüfen.
+            Buzzer state unconfirmed. Check the buzzer's Armed and Manual Hold switches.
             {{ monitoring }} = {{ states(monitoring) }},
             {{ armed }} = {{ states(armed) }},
             {{ hold }} = {{ states(hold) }}.
