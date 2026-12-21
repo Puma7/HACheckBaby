@@ -23,7 +23,9 @@ mode" in the integration (log only, evaluate for at least two weeks, then decide
   spectra averaged over the blocks, strongest component between 0.3 and 1.5 Hz (18 to 90
   breaths per minute). The confidence is the share of in-band power in that component that stands
   out above the noise floor.
-- Separately it measures gross motion: the mean change of the blocks over half a second.
+- Separately it measures gross motion: the mean change of the blocks over half a second. Strong,
+  regular breathing can exceed that threshold on its own. It does not count as gross motion as long
+  as one steady rhythm in the band explains it.
 - It reports one of four statuses, and it is strict about one thing: missing or bad data is
   `unusable`, never `no_motion`.
 
@@ -64,9 +66,9 @@ establish live monitoring with this contract. The live prefix is fixed at `check
 | Status | Meaning |
 |---|---|
 | `periodic` | Breathing-like periodic motion with sufficient confidence. |
-| `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. |
-| `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion in them. |
-| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular. The log names the reason on every change. |
+| `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. Regular breathing seen from close up is `periodic` instead. |
+| `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion nor a slower regular movement in them. |
+| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, or a regular movement slower than the band (`below_band`). The log names the reason on every change. |
 
 Consequences worth knowing on the consuming side:
 
@@ -122,6 +124,8 @@ least three cycles at the lower edge. Windows are limited to 60 s and `stale_aft
 | `periodic_confidence` | `0.3` | Confidence needed for `periodic`. |
 | `min_amplitude` | `0.02` | Smallest periodic component, percent of mean brightness. |
 | `gross_motion_threshold` | `3.0` | Block change over `motion_lag_s` (0.5 s), percent of mean brightness. |
+| `max_breathing_motion` | `25` | Block change above which even regular movement stays `gross_motion`, percent of mean brightness. |
+| `below_band_low_hz` | `0.08` | Slowest movement that is told apart from drift and gives `unusable` (`below_band`). |
 | `dark_level` | `16` | Mean grey level below which the picture is too dark. |
 | `saturated_level` / `max_saturated_fraction` | `250` / `0.25` | More than this share of pixels at or above the level: saturated. |
 | `min_contrast` | `3.0` | Spread of the block brightness, percent of mean. Below it nothing could show a movement. |
@@ -199,7 +203,9 @@ Known open points:
   (`frozen`), on the assumption that a live sensor always has some noise. A camera whose noise
   reduction and encoder deliver bit-identical frames of a still scene would therefore be `unusable`
   exactly when nothing moves. Not examined with real cameras.
-- **Rates outside 18 to 90 per minute** are not reported as `periodic`.
+- **Rates outside 18 to 90 per minute** are not meant to be reported as `periodic`. A regular
+  movement of 6 to 18 per minute is `unusable` (`below_band`) and never `no_motion`. Below 6 per
+  minute it cannot be told apart from drift and can be `no_motion`.
 - **Lighting changes** of the whole region (exposure steps, a lamp, day/night switch) are
   normalised out; a shadow or light moving across part of the region is not.
 - **Latency:** see "Consequences" above. With the integration's own waiting time on top, a hint can
@@ -231,7 +237,9 @@ Tested, automatically (`pytest`, synthetic data only):
   also with sensor noise, with a rate that wanders, and under 20 % lighting flicker.
 - Sensor noise alone, lighting flicker at 0.1, 0.7 and 1 Hz and movement at 0.1, 3 and 4 Hz are not
   reported as breathing.
-- Breathing that stops becomes `no_motion` within the window length plus 3 s.
+- Breathing that stops becomes `no_motion` within the window length plus 3 s, also when it was
+  strong enough to exceed the gross motion threshold (0.3 to 1.5 px at 25, 40 and 60 per minute).
+- Movement at 6 to 20 per minute is never `no_motion`. Settling after a movement is.
 - Gross motion, a single twitch and a slow turn are reported as `gross_motion`, and breathing is
   found again afterwards.
 - Too little data, dark, saturated, contrast-free and very noisy pictures, a stalled stream, low or

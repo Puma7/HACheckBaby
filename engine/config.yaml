@@ -1,6 +1,6 @@
 # Home Assistant add-on manifest. Packaging as an add-on is untested, see README.md.
 name: CheckBaby Vital Engine
-version: "0.2.0"
+version: "0.2.1"
 slug: checkbaby_engine
 description: >-
   Breathing-movement hint from a camera sub-stream, published over MQTT.
@@ -46,6 +46,7 @@ schema:
   min_window_s: float(10,60)?
   periodic_confidence: float(0,1)?
   gross_motion_threshold: float(0,100)?
+  max_breathing_motion: float(0,100)?
   min_amplitude: float(0,100)?
   dark_level: float(0,255)?
   min_contrast: float(0,100)?

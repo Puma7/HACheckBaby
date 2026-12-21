@@ -18,6 +18,7 @@ from checkbaby_engine.signal import (
     BreathingAnalyzer,
     SignalConfig,
     Status,
+    _Sample,
     estimate_periodicity,
 )
 
@@ -152,10 +153,118 @@ def test_a_slow_turn_is_gross_motion_not_breathing() -> None:
     assert "periodic" not in statuses(results)
 
 
-def test_very_strong_breathing_is_never_called_no_motion() -> None:
-    # A chest moving a whole pixel may exceed the gross threshold; either answer is fine.
-    results = analyze(SyntheticSource(breathing(40.0, amplitude=1.0), duration_s=45.0))
-    assert statuses(results, start=READY) <= {"periodic", "gross_motion"}
+@pytest.mark.parametrize("amplitude", [0.3, 0.5, 0.7, 1.0, 1.5])
+@pytest.mark.parametrize("bpm", [25.0, 40.0, 60.0])
+def test_breathing_of_any_strength_is_found_and_its_stop_too(bpm: float, amplitude: float) -> None:
+    # Close to the camera, breathing alone exceeds the gross motion threshold.
+    stop = 40.0
+    chest = breathing(bpm, amplitude)
+    results = analyze(SyntheticSource(lambda t: chest(min(t, stop)), duration_s=80.0, seed=int(bpm)))
+    before = [r for t, r in results if READY <= t <= stop]
+    assert {r.status for r in before} == {Status.PERIODIC}
+    assert all(r.rate == pytest.approx(bpm, abs=3.0) for r in before)
+    # Gross motion in between would discard the evidence that the child breathed.
+    assert statuses(results, start=stop) == {"periodic", "no_motion"}
+    assert statuses(results, start=stop + CFG.window_s + 3.0) == {"no_motion"}
+
+
+@pytest.mark.parametrize("amplitude", [0.3, 1.0])
+def test_a_twitch_stands_out_of_strong_breathing(amplitude: float) -> None:
+    chest = breathing(40.0, amplitude)
+    source = SyntheticSource(lambda t: chest(t) + (6.0 if 30.0 <= t < 30.4 else 0.0), duration_s=60.0)
+    results = analyze(source)
+    assert statuses(results, start=READY, end=29.9) == {"periodic"}
+    assert statuses(results, start=31.0, end=41.0) == {"gross_motion"}
+    assert statuses(results, start=30.9 + CFG.min_window_s + 2.0) == {"periodic"}
+
+
+@pytest.mark.parametrize("shift", [2.0, 3.0, -2.5])
+@pytest.mark.parametrize("bpm", [25.0, 40.0, 50.0])
+def test_a_movement_no_stronger_than_the_breathing_is_still_gross_motion(bpm: float, shift: float) -> None:
+    # Lifted out right after strong breathing was recognised: what follows is no stop.
+    moved_at = 30.0
+    chest = breathing(bpm, 1.0)
+
+    def position(t: float) -> float:
+        return chest(t) if t < moved_at else chest(moved_at) + shift * min(1.0, (t - moved_at) / 0.5)
+
+    results = analyze(SyntheticSource(position, duration_s=60.0, seed=int(bpm)))
+    strongest = max(r.motion for t, r in results if t <= moved_at)
+    assert strongest > CFG.gross_motion_threshold
+    assert statuses(results, start=READY, end=moved_at) == {"periodic"}
+    assert statuses(results, start=moved_at + 1.0, end=moved_at + 10.0) == {"gross_motion"}
+
+
+def test_a_steady_shift_under_strong_breathing_is_not_excused() -> None:
+    t = np.arange(0.0, 20.0, 0.125)
+    blocks = np.random.default_rng(3)
+    base, along, across = blocks.normal(0.0, 20.0, 64), blocks.normal(0.0, 4.0, 64), blocks.normal(0.0, 1.0, 64)
+    across *= 8.0 / float(np.abs(across).mean())  # 4 % in motion_lag_s, above the threshold
+
+    def verdicts(shift: float) -> set[bool]:
+        analyzer = BreathingAnalyzer()
+        for at in t:
+            features = base + along * math.sin(2.0 * math.pi * 0.7 * at) + shift * across * at
+            analyzer._samples.append(_Sample(float(at), features, 5.0, True, CFG.gross_motion_threshold))
+        analyzer._excuse_strong_breathing()
+        return {sample.gross for sample in list(analyzer._samples)[-90:]}
+
+    assert verdicts(0.0) == {False}
+    assert verdicts(1.0) == {True}
+
+
+def test_large_regular_movement_is_not_breathing() -> None:
+    # Regular or not: this much is a rocking child or cot.
+    results = analyze(SyntheticSource(breathing(40.0, amplitude=8.0), duration_s=45.0))
+    assert max(r.motion for _, r in results) > CFG.max_breathing_motion
+    assert statuses(results, start=READY) == {"gross_motion"}
+
+
+def test_strong_breathing_with_missing_frames_is_not_excused() -> None:
+    source, analyzer = SyntheticSource(breathing(40.0, amplitude=1.0), duration_s=40.0), BreathingAnalyzer()
+    count = 0
+    while (frame := source.read()) is not None:
+        count += 1
+        # Five frames, then a hole of 0.75 s: too little to follow a breath.
+        if count % 11 < 5:
+            analyzer.add_frame(frame.ts, frame.image)
+            assert analyzer.evaluate(frame.ts).status is not Status.PERIODIC
+
+
+# --- slower than the breathing band -------------------------------------------
+
+
+@pytest.mark.parametrize("amplitude", [0.1, 0.3, 0.6])
+@pytest.mark.parametrize("bpm", [6.0, 8.0, 10.0, 12.0, 14.0, 15.0, 16.0, 18.0, 19.0, 20.0])
+def test_slow_breathing_is_never_no_motion_and_its_stop_is(bpm: float, amplitude: float) -> None:
+    stop = 45.0
+    chest = breathing(bpm, amplitude)
+    results = analyze(SyntheticSource(lambda t: chest(min(t, stop)), duration_s=80.0, seed=3))
+    assert "no_motion" not in statuses(results, start=READY, end=stop + 5.0)
+    assert statuses(results, start=stop + CFG.window_s + 3.0) == {"no_motion"}
+
+
+def test_slow_movement_has_its_own_reason() -> None:
+    results = analyze(SyntheticSource(breathing(8.0), duration_s=60.0))
+    assert {r.reason for t, r in results if t >= CFG.window_s} == {"below_band"}
+
+
+def test_breathing_that_slows_out_of_the_band_is_not_a_stop() -> None:
+    def chest(t: float) -> float:
+        return 0.3 * math.sin(2.0 * math.pi * (20.0 / 60.0 * min(t, 40.0) + 14.0 / 60.0 * max(0.0, t - 40.0)))
+
+    results = analyze(SyntheticSource(chest, duration_s=110.0))
+    assert statuses(results, start=READY, end=45.0) == {"periodic"}
+    assert statuses(results, start=70.0) == {"unusable"}
+    assert "no_motion" not in statuses(results)
+
+
+@pytest.mark.parametrize("tau", [2.0, 4.0, 8.0, 15.0])
+def test_settling_after_a_movement_ends_in_no_motion(tau: float) -> None:
+    source = SyntheticSource(lambda t: 3.0 * math.exp(-(t - 20.0) / tau) if t >= 20.0 else 0.0, duration_s=70.0)
+    results = analyze(source)
+    assert statuses(results, start=21.0, end=30.0) == {"gross_motion"}
+    assert statuses(results, start=20.5 + CFG.min_window_s + 2.0) == {"no_motion"}
 
 
 # --- unusable, never no_motion ------------------------------------------------

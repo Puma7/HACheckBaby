@@ -11,7 +11,7 @@ Ein kleiner eigenständiger Prozess, der einen niedrig aufgelösten RTSP-Sub-Str
 - Liest den Stream mit PyAV in der Bildrate der Kamera, wandelt in Graustufen um, schneidet die Zielregion (ROI) aus und verkleinert sie auf ca. 64 Pixel Breite.
 - Teilt das Bild in 8 × 8 Blöcke und verfolgt die Helligkeit jedes Blocks relativ zur mittleren Helligkeit der gesamten Region. Eine Brustbewegung im Subpixelbereich erzeugt eine kleine periodische Änderung in Blöcken mit Kanten oder Falten.
 - Analysiert ca. einmal pro Sekunde die letzten 12 bis 25 Sekunden: Trendbereinigung, Hann-Fenster, FFT pro Block, gemitteltes Spektrum über die Blöcke, stärkste Komponente zwischen 0,3 und 1,5 Hz (18 bis 90 Atemzüge/min). Die Konfidenz gibt an, wie klar diese Komponente über dem Rauschboden liegt.
-- Misst getrennt Grobbewegung: mittlere Blockänderung über eine halbe Sekunde.
+- Misst getrennt Grobbewegung: mittlere Blockänderung über eine halbe Sekunde. Kräftige, regelmäßige Atmung kann diese Schwelle allein überschreiten. Sie zählt nicht als Grobbewegung, solange ein gleichmäßiger Rhythmus im Band sie erklärt.
 - Meldet genau einen von vier Zuständen — strikt nach dem Grundsatz: fehlende oder unbrauchbare Daten sind immer `unusable`, niemals `no_motion`.
 
 ## Was sie nicht tut
@@ -39,9 +39,9 @@ Aktualisiere Integration und Engine zusammen und synchronisiere beide Systemuhre
 | Status | Bedeutung |
 |---|---|
 | `periodic` | Atemähnliche periodische Bewegung mit ausreichender Konfidenz. |
-| `gross_motion` | Größere Bewegung jetzt oder innerhalb der letzten 12 s (`min_window_s`). Atmung ist dabei nicht messbar – völlig normal. |
-| `no_motion` | Mindestens 12 s gültige, regelmäßige Live-Frames ohne periodische Bewegung und ohne Grobbewegung. |
-| `unusable` | Keine Aussage möglich: zu wenig Daten, Stream hängt/veraltet, Bild zu dunkel, überbelichtet, zu verrauscht, kontrastlos oder eingefroren, unregelmäßige Zeitstempel. |
+| `gross_motion` | Größere Bewegung jetzt oder innerhalb der letzten 12 s (`min_window_s`). Atmung ist dabei nicht messbar – völlig normal. Regelmäßige Atmung aus der Nähe ist dagegen `periodic`. |
+| `no_motion` | Mindestens 12 s gültige, regelmäßige Live-Frames ohne periodische Bewegung, ohne Grobbewegung und ohne langsamere regelmäßige Bewegung. |
+| `unusable` | Keine Aussage möglich: zu wenig Daten, Stream hängt/veraltet, Bild zu dunkel, überbelichtet, zu verrauscht, kontrastlos oder eingefroren, unregelmäßige Zeitstempel oder eine regelmäßige Bewegung unterhalb des Bandes (`below_band`). |
 
 ## Konfiguration & Start mit Docker
 
@@ -71,6 +71,7 @@ Die Engine misst zunehmende Verzögerung mit einer monotonen Uhr. Hält der Rüc
 - **Pucktücher, dicke Decken oder abgewandtes Kind** dämpfen oder verdecken die Brustbewegung.
 - **Ventilator, Mobile, schwingende Wiege, Vorhang oder Haustier in der ROI** erscheinen als `periodic` oder `gross_motion`.
 - **Flacher Kamerawinkel, IR-Nachtrauschen, kontrastlose einfarbige Schlafsäcke oder H.264-Keyframe-Pulsieren** können Fehl- oder `unusable`-Meldungen auslösen.
+- **Raten außerhalb von 18 bis 90 pro Minute** sollen nicht als `periodic` erscheinen. Regelmäßige Bewegung mit 6 bis 18 pro Minute ist `unusable` (`below_band`), nie `no_motion`. Unter 6 pro Minute ist sie nicht von Drift zu unterscheiden und kann `no_motion` ergeben.
 - **Latenz:** Zusammen mit der Wartezeit der Integration kann ein Hinweis 40 s oder mehr nach dem Ereignis erscheinen.
 
 ## Entwicklung & Tests
