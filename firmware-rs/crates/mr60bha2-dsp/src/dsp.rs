@@ -14,9 +14,9 @@ use crate::protocol::{
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Profile {
-    /// Breathing 20ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“90/min (0.33ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“1.50 Hz), Heart 90ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“200 bpm (1.50ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“3.33 Hz).
+    /// Breathing 20 to 90/min (0.33 to 1.50 Hz), heart 90 to 200 bpm (1.50 to 3.33 Hz).
     Infant = 0,
-    /// Breathing 9ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“36/min (0.15ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“0.60 Hz), Heart 48ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“120 bpm (0.80ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“2.00 Hz).
+    /// Breathing 9 to 36/min (0.15 to 0.60 Hz), heart 48 to 120 bpm (0.80 to 2.00 Hz).
     Adult = 1,
 }
 
@@ -132,7 +132,8 @@ impl Default for Config {
             bed_y_max_cm: 120.0,
             bed_yaw_deg: 0.0,
             bed_distance_min_cm: 25.0,
-            bed_distance_max_cm: 120.0,
+            // Radial: the far corners of the default zone are 128 cm away.
+            bed_distance_max_cm: 130.0,
             enter_delay_s: 10.0,
             leave_delay_s: 60.0,
             phase_window_s: 12.0,
@@ -326,6 +327,7 @@ pub struct Mr60bha2Processor {
     applied: Config,
     invalid_frames: u32,
     invalid_position: u8,
+    invalid_position_s: [f64; 3],
     consecutive_raw: bool,
     tracked_x_cm: f32,
     tracked_y_cm: f32,
@@ -412,6 +414,8 @@ pub struct Mr60bha2Processor {
     unwrapped_phase: f32,
     prev_raw_phase: f32,
     saw_valid_phase_breath: bool,
+    /// Last evaluation that found breathing or, after it, quiet.
+    phase_evidence_s: f64,
 }
 
 impl Default for Mr60bha2Processor {
@@ -435,6 +439,7 @@ impl Mr60bha2Processor {
             applied: cfg,
             invalid_frames: 0,
             invalid_position: 0,
+            invalid_position_s: [0.0; 3],
             consecutive_raw: false,
             tracked_x_cm: 0.0,
             tracked_y_cm: 0.0,
@@ -500,6 +505,7 @@ impl Mr60bha2Processor {
             unwrapped_phase: 0.0,
             prev_raw_phase: 0.0,
             saw_valid_phase_breath: false,
+            phase_evidence_s: 0.0,
         }
     }
 
@@ -644,7 +650,8 @@ impl Mr60bha2Processor {
             out.quality = "invalid_config";
             return out;
         }
-        if self.invalid_position != 0 {
+        let fault = self.position_fault(now_s);
+        if fault {
             out.quality = "invalid_frame";
         }
         let timeout = f64::from(self.cfg.uart_timeout_s);
@@ -670,10 +677,10 @@ impl Mr60bha2Processor {
         out.phase_rate_hz = self.phase_rate_hz(now_s);
 
         let pos = self.position(now_s, &mut out);
-        if pos.conflict || self.invalid_position != 0 {
+        if pos.conflict || fault {
             self.update_presence(false, false, now_s);
             out.distance_cm = f32::NAN;
-            out.quality = if self.invalid_position != 0 {
+            out.quality = if fault {
                 "invalid_frame"
             } else {
                 "position_conflict"
@@ -769,10 +776,22 @@ impl Mr60bha2Processor {
         let fresh_dist = self.has_distance && (now_s - self.last_distance_s) <= timeout;
         let dist_valid_target =
             fresh_dist && self.last_range_flag != 0 && self.last_distance_cm.is_finite();
-        let dist_in_bed = dist_valid_target
-            && self.last_distance_cm >= self.cfg.bed_distance_min_cm
-            && self.last_distance_cm <= self.cfg.bed_distance_max_cm;
         let fresh_alt = self.has_alt_pos && (now_s - self.last_alt_pos_s) <= timeout;
+        // The zone is a rectangle, the window a ring: a corner of the zone can
+        // lie outside the ring. A range that matches a point inside the zone
+        // confirms that point, so the zone decides and the window does not
+        // contradict it.
+        let confirms_zone = self.cfg.use_2d_zone
+            && ((fresh_2d
+                && self.targets_in_bed > 0
+                && libm::fabsf(self.best_2d_distance_cm - self.last_distance_cm) <= 12.0)
+                || (fresh_alt
+                    && self.alt_pos_in_bed
+                    && libm::fabsf(self.alt_pos_dist_cm - self.last_distance_cm) <= 12.0));
+        let dist_in_bed = dist_valid_target
+            && ((self.last_distance_cm >= self.cfg.bed_distance_min_cm
+                && self.last_distance_cm <= self.cfg.bed_distance_max_cm)
+                || confirms_zone);
 
         // Distance output (best available fresh estimate).
         if self.cfg.use_2d_zone && fresh_2d && self.targets_in_bed > 0 {
@@ -855,7 +874,19 @@ impl Mr60bha2Processor {
             return false;
         }
         let pos = self.position(now_s, &mut Output::default());
-        !pos.valid || !pos.occupied || pos.conflict || pos.ambiguous || self.invalid_position != 0
+        !pos.valid || !pos.occupied || pos.conflict || pos.ambiguous || self.position_fault(now_s)
+    }
+
+    // A malformed packet makes its stream untrustworthy, but not for longer
+    // than a valid packet of that stream would have counted.
+    fn position_fault(&self, now_s: f64) -> bool {
+        self.invalid_position_s
+            .iter()
+            .enumerate()
+            .any(|(i, since)| {
+                self.invalid_position & (1 << i) != 0
+                    && now_s - since <= f64::from(self.cfg.uart_timeout_s)
+            })
     }
 
     // During a brief loss of a still track, range-only occupancy can stay
@@ -1040,14 +1071,17 @@ impl Mr60bha2Processor {
             if self.position_interrupted(now_s) {
                 self.clear_breathing_evidence();
             }
-            let bit = match frame_type {
-                FRAME_TARGET_INFO => 1,
-                FRAME_DISTANCE => 2,
-                _ => 4,
+            // A valid packet from the same stream clears its fault, or its timeout.
+            let stream = match frame_type {
+                FRAME_TARGET_INFO => 0,
+                FRAME_DISTANCE => 1,
+                _ => 2,
             };
+            let bit = 1u8 << stream;
             if !Self::position_valid(frame_type, data) {
                 self.invalid_frames = self.invalid_frames.wrapping_add(1);
                 self.invalid_position |= bit;
+                self.invalid_position_s[stream] = now_s;
                 self.update_presence(false, false, now_s);
                 return;
             }
@@ -1722,6 +1756,136 @@ impl Mr60bha2Processor {
         (libm::sqrtf(var_sum / cnt as f32), cnt, coherent)
     }
 
+    // No regular breathing was found. Silence is a statement about the child
+    // only after breathing was seen. While breathing fades out of the window,
+    // the window is neither periodic nor quiet: that must not erase the
+    // evidence at once, or a real stop is never reported. A state that stays
+    // undecided does erase it.
+    fn decide_quiet(&mut self, now_s: f64, quiet: bool, out: &mut Output) {
+        if !self.saw_valid_phase_breath {
+            return;
+        }
+        if !quiet {
+            if now_s - self.phase_evidence_s > f64::from(self.cfg.phase_window_s) {
+                self.saw_valid_phase_breath = false;
+            }
+            return;
+        }
+        self.phase_evidence_s = now_s;
+        out.quality = "quiet";
+        out.status = VitalStatus::NoMotion;
+        out.breath_rate = 0.0;
+        out.heart_rate = f32::NAN;
+    }
+
+    /// True if neither channel holds a component in the breathing band over its
+    /// last cycles, whatever broadband noise or faster tone (e.g. a heartbeat)
+    /// remains. A weak but regular breath stays undecided: it dominates the
+    /// band however small it is.
+    fn band_quiet(&self, t: &[f32], x: &[f32], b: &[f32], span: f32) -> bool {
+        if !self.saw_valid_phase_breath {
+            return false;
+        }
+        let m = t.len().min(DSP_GRID_CAP);
+        let fs = ((m - 1) as f32) / span;
+        let mut grid = [0.0f32; DSP_GRID_CAP];
+        [x, b].into_iter().all(|channel| {
+            Self::resample_uniform(t, channel, &mut grid[..m]);
+            self.tail_quiet(&grid[..m], fs)
+        })
+    }
+
+    fn tail_quiet(&self, grid: &[f32], fs: f32) -> bool {
+        let (b_min, b_max, h_max) = match self.cfg.profile {
+            Profile::Infant => (0.33f32, 1.50f32, 3.33f32),
+            Profile::Adult => (0.15f32, 0.60f32, 2.00f32),
+        };
+        let f_max = h_max.min(0.45 * fs);
+        // One and a half cycles of the slowest rate, so that it cannot pass for drift.
+        let window = self.cfg.recent_quiet_s.max(1.5 / b_min);
+        let m = grid.len();
+        let count = (window * fs) as usize + 2;
+        if count > m {
+            return false;
+        }
+
+        let mut buffer = [0.0f32; DSP_GRID_CAP];
+        let y = &mut buffer[..count];
+        let nn = count as f32;
+        let mut mean = 0.0f32;
+        for (value, sample) in y.iter_mut().zip(&grid[m - count..]) {
+            *value = sample - grid[m - 1];
+            mean += *value;
+        }
+        mean /= nn;
+        for value in y.iter_mut() {
+            *value -= mean;
+        }
+
+        let half = 0.5 * ((count - 1) as f32);
+        let step = 1.0 / (3.0 * window);
+        let mut pass = 0;
+        loop {
+            let mut power = 0.0f32;
+            for value in y.iter() {
+                power += value * value;
+            }
+            if power.is_nan() || power <= nn * 1e-10 {
+                return true;
+            }
+            // Least-squares energy of offset + sinusoid at each frequency: Goertzel, with
+            // the sums over the uniform grid in closed form about its centre.
+            let (mut in_energy, mut in_amp2, mut out_energy) = (0.0f32, 0.0f32, 0.0f32);
+            let (mut out_w, mut out_a, mut out_b, mut out_offset) =
+                (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+            let mut f = b_min;
+            while f <= f_max + 1e-5 {
+                let w = TWO_PI * f / fs;
+                let (cw, sw) = (libm::cosf(w), libm::sinf(w));
+                let coeff = 2.0 * cw;
+                let (mut s1, mut s2) = (0.0f32, 0.0f32);
+                for value in y.iter() {
+                    let s0 = value + coeff * s1 - s2;
+                    s2 = s1;
+                    s1 = s0;
+                }
+                let (re, im) = (s1 - s2 * cw, s2 * sw);
+                let (ch, sh) = (libm::cosf(w * half), libm::sinf(w * half));
+                let (p, q) = (re * ch + im * sh, re * sh - im * ch);
+                let edge = libm::sinf(0.5 * nn * w);
+                let sum_c = edge / libm::sinf(0.5 * w);
+                let wobble = edge * libm::cosf(0.5 * nn * w) / sw;
+                let a = p / (0.5 * nn + wobble - sum_c * sum_c / nn);
+                let b = q / (0.5 * nn - wobble);
+                let energy = p * a + q * b;
+                if f <= b_max + 1e-5 {
+                    if energy > in_energy {
+                        in_energy = energy;
+                        in_amp2 = a * a + b * b;
+                    }
+                } else if energy > out_energy {
+                    out_energy = energy;
+                    out_w = w;
+                    out_a = a;
+                    out_b = b;
+                    out_offset = a * sum_c / nn;
+                }
+                f += step;
+            }
+            // Remove a faster tone that leaks into the band before judging the band.
+            if pass < 2 && out_energy > in_energy {
+                for (k, value) in y.iter_mut().enumerate() {
+                    let angle = out_w * (k as f32 - half);
+                    *value -= out_a * libm::cosf(angle) + out_b * libm::sinf(angle) - out_offset;
+                }
+                pass += 1;
+                continue;
+            }
+            let limit = 0.2 * self.cfg.min_breath_amp_rad;
+            return in_amp2 < limit * limit && in_energy < 0.35 * power;
+        }
+    }
+
     fn evaluate_phase_dsp(&mut self, now_s: f64, out: &mut Output) {
         out.quality = if self.timing_fault {
             "timing"
@@ -1779,18 +1943,9 @@ impl Mr60bha2Processor {
             if best_recent < 0.45 * self.cfg.min_breath_amp_rad {
                 out.phase_amplitude = best_recent;
                 out.phase_snr = 0.0;
-                if total_coherent || breath_coherent || best_recent >= 0.005 {
-                    self.saw_valid_phase_breath = false;
-                    return;
-                }
-                if self.saw_valid_phase_breath {
-                    out.quality = "quiet";
-                    out.status = VitalStatus::NoMotion;
-                    out.breath_rate = 0.0;
-                    out.heart_rate = f32::NAN;
-                } else {
-                    out.status = VitalStatus::Unusable;
-                }
+                let flat = !total_coherent && !breath_coherent && best_recent < 0.005;
+                let quiet = flat || self.band_quiet(t_slice, x_slice, b_slice, span);
+                self.decide_quiet(now_s, quiet, out);
                 return;
             }
         }
@@ -1835,6 +1990,8 @@ impl Mr60bha2Processor {
             || b_peak.snr < self.cfg.min_breath_snr
             || h_min - b_peak.freq_hz < 1.0 / span
         {
+            let quiet = self.band_quiet(t_slice, x_slice, b_slice, span);
+            self.decide_quiet(now_s, quiet, out);
             return;
         }
 
@@ -1845,7 +2002,8 @@ impl Mr60bha2Processor {
             recent_n,
             self.cfg.min_breath_amp_rad,
         ) {
-            self.saw_valid_phase_breath = false;
+            let quiet = self.band_quiet(t_slice, x_slice, b_slice, span);
+            self.decide_quiet(now_s, quiet, out);
             return;
         }
 
@@ -1871,6 +2029,7 @@ impl Mr60bha2Processor {
             return;
         }
         self.saw_valid_phase_breath = true;
+        self.phase_evidence_s = now_s;
         out.quality = "periodic";
         out.status = VitalStatus::Periodic;
         out.breath_rate = b_peak.freq_hz * 60.0;

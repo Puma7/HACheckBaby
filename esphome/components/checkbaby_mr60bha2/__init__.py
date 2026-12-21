@@ -1,5 +1,6 @@
 """ESPHome external component for CheckBaby MR60BHA2 60 GHz vital-movement radar."""
 
+import logging
 import math
 
 import esphome.codegen as cg
@@ -8,6 +9,8 @@ from esphome.components.safe_mode import SafeModeComponent
 import esphome.config_validation as cv
 from esphome.const import CONF_ID
 import esphome.final_validate as fv
+
+_LOGGER = logging.getLogger(__name__)
 
 DEPENDENCIES = ["uart"]
 AUTO_LOAD = ["binary_sensor", "sensor", "text_sensor"]
@@ -55,6 +58,17 @@ def validate_calibration(config):
         raise cv.Invalid("Expected a finite yaw", path=[CONF_BED_YAW_DEG])
     if not 500 <= config[CONF_PUBLISH_INTERVAL].total_milliseconds <= 3000:
         raise cv.Invalid("Use a publish interval of 500 ms to 3 s", path=[CONF_PUBLISH_INTERVAL])
+    far_corner = math.hypot(
+        max(abs(config[CONF_BED_X_MIN_CM]), abs(config[CONF_BED_X_MAX_CM])), config[CONF_BED_Y_MAX_CM]
+    )
+    if config[CONF_USE_2D_ZONE] and config[CONF_BED_DISTANCE_MAX_CM] < far_corner:
+        _LOGGER.warning(
+            "%s is %.0f cm, but a corner of the bed zone is %.0f cm away: "
+            "a target there counts as outside while only its range is known",
+            CONF_BED_DISTANCE_MAX_CM,
+            config[CONF_BED_DISTANCE_MAX_CM],
+            far_corner,
+        )
     return config
 
 
@@ -101,7 +115,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_BED_Y_MAX_CM, default=120.0): cv.float_,
             cv.Optional(CONF_BED_YAW_DEG, default=0.0): cv.float_range(min=-90.0, max=90.0),
             cv.Optional(CONF_BED_DISTANCE_MIN_CM, default=25.0): cv.float_,
-            cv.Optional(CONF_BED_DISTANCE_MAX_CM, default=120.0): cv.float_,
+            cv.Optional(CONF_BED_DISTANCE_MAX_CM, default=130.0): cv.float_,
             cv.Optional(CONF_ENTER_DELAY, default="10s"): cv.positive_time_period_seconds,
             cv.Optional(CONF_LEAVE_DELAY, default="60s"): cv.positive_time_period_seconds,
             cv.Optional(CONF_PUBLISH_INTERVAL, default="2s"): cv.positive_time_period_milliseconds,

@@ -522,7 +522,16 @@ mod tests {
                     assert_eq!(p.evaluate(t).status, VitalStatus::Periodic);
                 }
             }
-            assert_eq!(p.evaluate(30.0).status, VitalStatus::Unusable);
+            // A tone inside or at the edge of the breathing band stays undecided.
+            // One clearly above it is a heartbeat and no sign of breathing.
+            let expected = if rate == 144.0 {
+                VitalStatus::NoMotion
+            } else {
+                VitalStatus::Unusable
+            };
+            let o = p.evaluate(30.0);
+            assert_eq!(o.status, expected);
+            assert!(o.heart_rate.is_nan());
         }
     }
 
@@ -590,6 +599,187 @@ mod tests {
                         assert_eq!(o.status, VitalStatus::Unusable);
                     }
                 }
+            }
+        }
+    }
+
+    /// Breathing that drops to `after` rad at `stop`, seen every 2 s from
+    /// `offset` on. Returns the delay of the first and the number of NoMotion.
+    fn run_stop(
+        profile: Profile,
+        hz: f32,
+        after: f32,
+        (stop, offset): (f64, u32),
+        (noise, heart): (f32, f32),
+        breath_channel: bool,
+        seed: &mut u32,
+    ) -> (f64, u32) {
+        let mut p = Mr60bha2Processor::new(Config {
+            profile,
+            ..Config::default()
+        });
+        let heart_hz = if profile == Profile::Infant { 2.2 } else { 1.2 };
+        let held = 0.6 * libm::sinf(TWO_PI * hz * stop as f32);
+        let (mut warmed, mut first, mut count) = (false, f64::NAN, 0);
+        for i in 0..=500u32 {
+            let t = f64::from(i) / 10.0;
+            let wave = libm::sinf(TWO_PI * hz * t as f32);
+            let b = if t < stop {
+                0.6 * wave
+            } else {
+                held + after * wave
+            };
+            let h = heart * libm::sinf(TWO_PI * heart_hz * t as f32);
+            let mut sum = 0.0;
+            for _ in 0..12 {
+                *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                sum += (f64::from(*seed) / 2_147_483_648.0 - 1.0) as f32;
+            }
+            if i % 5 == 0 {
+                feed_frame(&mut p, &distance_frame(1, 70.0), t);
+            }
+            let channels = if breath_channel { (b, h) } else { (0.0, 0.0) };
+            let total = b + h + noise * sum / 2.0;
+            feed_frame(&mut p, &phase_frame(total, channels.0, channels.1), t);
+            if i % 20 != offset {
+                continue;
+            }
+            let status = p.evaluate(t).status;
+            if t < stop {
+                warmed |= status == VitalStatus::Periodic;
+                assert_ne!(status, VitalStatus::NoMotion);
+            } else if status == VitalStatus::NoMotion {
+                if count == 0 {
+                    first = t - stop;
+                }
+                count += 1;
+            }
+        }
+        assert!(warmed);
+        (first, count)
+    }
+
+    #[test]
+    fn stop_is_reported_at_every_phase() {
+        // The end of breathing, the evaluation and the breathing phase never
+        // line up. Noise and a heartbeat remain after a real stop.
+        let mut seed = 17;
+        for (profile, hz, limit) in [(Profile::Infant, 0.7, 9.0), (Profile::Adult, 0.3, 13.0)] {
+            for rest in [
+                (0.0, 0.0),
+                (0.004, 0.0),
+                (0.01, 0.0),
+                (0.02, 0.0),
+                (0.0, 0.01),
+                (0.0, 0.03),
+                (0.01, 0.03),
+            ] {
+                for trial in 0..40u32 {
+                    let timing = (20.0 + f64::from(trial) * 0.137, trial % 20);
+                    let (first, _) =
+                        run_stop(profile, hz, 0.0, timing, rest, trial % 3 == 0, &mut seed);
+                    assert!(first <= limit, "{profile:?} {rest:?} {timing:?}: {first}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shallow_breathing_is_never_a_stop() {
+        let mut seed = 17;
+        for (profile, slowest, step) in
+            [(Profile::Infant, 0.4, 0.08), (Profile::Adult, 0.25, 0.025)]
+        {
+            for after in [0.03, 0.05, 0.07, 0.1] {
+                for noise in [0.0, 0.01, 0.02] {
+                    for trial in 0..12u32 {
+                        let hz = slowest + step * trial as f32;
+                        let timing = (20.0 + f64::from(trial) * 0.37, trial % 20);
+                        let rest = (noise, if trial % 2 == 1 { 0.03 } else { 0.0 });
+                        let (_, count) =
+                            run_stop(profile, hz, after, timing, rest, trial % 3 == 0, &mut seed);
+                        assert_eq!(count, 0, "{profile:?} {hz} {after} {rest:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn range_confirms_every_corner_of_the_zone() {
+        let run = |max_cm: f32, x: f32, range: f32, alt: bool| {
+            let mut p = Mr60bha2Processor::new(Config {
+                bed_distance_max_cm: max_cm,
+                ..Config::default()
+            });
+            for i in 0..=200 {
+                let t = f64::from(i) / 10.0;
+                if i % 5 == 0 {
+                    if alt {
+                        let mut xy = Vec::from(x.to_le_bytes());
+                        xy.extend_from_slice(&1.19f32.to_le_bytes());
+                        feed_frame(&mut p, &make_frame(FRAME_ALT_POSITION, &xy), t);
+                    } else {
+                        feed_frame(&mut p, &targets_frame(&[(x, 1.19, 0, 1)], FRAME_TARGET_INFO), t);
+                    }
+                    feed_frame(&mut p, &distance_frame(1, range), t);
+                }
+                let phase = 0.6 * libm::sinf(TWO_PI * 0.7 * t as f32);
+                feed_frame(&mut p, &phase_frame(phase, 0.0, 0.0), t);
+            }
+            p.evaluate(20.0)
+        };
+        for max_cm in [Config::default().bed_distance_max_cm, 110.0] {
+            for alt in [false, true] {
+                for x in [-0.44f32, 0.44] {
+                    let out = run(max_cm, x, 100.0 * libm::hypotf(x, 1.19), alt);
+                    assert!(out.in_bed_valid && out.in_bed);
+                    assert_eq!(out.status, VitalStatus::Periodic);
+                }
+                // A range that belongs to something else still contradicts the point.
+                let out = run(max_cm, 0.44, 145.0, alt);
+                assert!(!out.in_bed_valid);
+                assert_eq!(out.quality, "position_conflict");
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_position_expires_with_its_stream() {
+        let mut p = Mr60bha2Processor::default();
+        let mut bad = Vec::from(f32::NAN.to_le_bytes());
+        bad.extend_from_slice(&0.7f32.to_le_bytes());
+        for i in 0..=600 {
+            let t = f64::from(i) / 10.0;
+            if i % 5 == 0 {
+                feed_frame(&mut p, &distance_frame(1, 70.0), t);
+            }
+            // This stream never speaks again, so no valid packet can clear the fault.
+            if i == 200 {
+                feed_frame(&mut p, &make_frame(FRAME_ALT_POSITION, &bad), t);
+            }
+            let phase = if i < 200 {
+                0.6 * libm::sinf(TWO_PI * 0.7 * t as f32)
+            } else {
+                0.0
+            };
+            feed_frame(&mut p, &phase_frame(phase, 0.0, 0.0), t);
+            if i % 20 != 0 {
+                continue;
+            }
+            let out = p.evaluate(t);
+            match i {
+                180 => assert_eq!(out.status, VitalStatus::Periodic),
+                // The breathing seen before the fault is no evidence afterwards.
+                200.. => assert_eq!(out.status, VitalStatus::Unusable),
+                _ => {}
+            }
+            if (200..=300).contains(&i) {
+                assert!(!out.in_bed_valid);
+                assert_eq!(out.quality, "invalid_frame");
+            } else if i >= 440 {
+                assert!(out.in_bed_valid && out.in_bed);
+                assert_ne!(out.quality, "invalid_frame");
             }
         }
     }

@@ -10,7 +10,7 @@ ESPHome on the XIAO ESP32-C6 processes the MR60BHA2 UART stream. Flashing the XI
 
 Checks include phase timing, spectral ambiguity and position conflicts. Uncertain attribution or poor signal quality can produce `unusable`. The `periodic` status denotes periodic movement. The `no_motion` status has no diagnostic meaning. See the [source guide](../docs/en/vital-sources.md) for raw values and outages.
 
-## Controller 0.1.0-alpha.3
+## Controller 0.1.0-alpha.4
 
 Wireless updates now fail safe. A new controller image stays only after it has read the radar and held a Home Assistant connection. Otherwise the previous image returns after at most 10 minutes. **Firmware Update Status** shows the result. Install this release once over USB, after a full flash backup, so the bootloader can roll back. See [Update safely](../docs/development/ota-and-runtime.md#update-safely).
 
@@ -20,6 +20,8 @@ The controller can withhold readings when positions disagree or the secondary ch
 The [OTA guide](../docs/development/ota-and-runtime.md) covers backup, installation, the rollback drill and USB recovery. In the ESPHome device page in HA, select **Lab Algorithms → All** for a paired comparison on a test fixture. The [experiment guide](../docs/development/radar-lab.md) explains the five methods, switches, parameters and exported records. Restarting returns the lab to **Off**. Keep Lab entities out of CheckBaby inputs.
 
 ## Scan bands and observed limits
+
+Breathing that stops ends in `no_motion` within about 9 s (infant profile) or 13 s (adult profile), also with sensor noise or a residual heartbeat. This needs breathing seen shortly before. Movement in the breathing band from about 0.03 rad keeps the status at `unusable` instead. These limits come from synthetic signals. They are not verified on the module, on infants or on the bench.
 
 The profile names identify signal-processing settings for bench tests. A frequency inside a scan band can still be rejected. In a software sweep, a clean 0.6 rad motion tone was combined with a 0.08 rad tone at 120/min. The table describes only the motion estimate.
 
@@ -52,7 +54,7 @@ The `bed_yaw_deg` adjustment only rotates reported 2D coordinates. Pitch, height
 
 Multiple detected targets invalidate the estimate. A single reported target cannot rule out a second person. The `In Bed` entity on the same device cannot independently confirm whose movement the radar measured.
 
-Set the profile, zone and delays in the `checkbaby_mr60bha2` YAML block. HA controls apply only at runtime. Restart or OTA restores the YAML values. Y limits are independent of radial range limits. Each minimum must be strictly below its maximum. Check **Calibration Rejected** and read back the active settings. A rejected edit leaves the previous zone in effect.
+Set the profile, zone and delays in the `checkbaby_mr60bha2` YAML block. HA controls apply only at runtime. Restart or OTA restores the YAML values. Y limits are independent of radial range limits. The radial maximum must reach the far corners of the zone, 128 cm for the default zone, or a target there is lost while only its range is known. Each minimum must be strictly below its maximum. Check **Calibration Rejected** and read back the active settings. A rejected edit leaves the previous zone in effect.
 
 ## Pairing with CheckBaby
 

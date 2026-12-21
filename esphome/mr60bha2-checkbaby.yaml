@@ -10,7 +10,7 @@
 substitutions:
   name: checkbaby-radar-crib
   friendly_name: CheckBaby Radar Crib
-  lab_version: "0.1.0-alpha.3"
+  lab_version: "0.1.0-alpha.4"
 
 esphome:
   name: ${name}
@@ -127,7 +127,8 @@ checkbaby_mr60bha2:
   # 0 deg = centered straight ahead; +/-30..40 deg = corner mount aimed diagonally into the crib.
   bed_yaw_deg: 0
   bed_distance_min_cm: 25
-  bed_distance_max_cm: 120
+  # Straight-line distance: a corner of the zone is hypot(45, 120) = 128 cm away.
+  bed_distance_max_cm: 130
   enter_delay: 10s
   leave_delay: 60s
   publish_interval: 2s

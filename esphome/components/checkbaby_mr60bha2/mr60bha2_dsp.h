@@ -88,8 +88,9 @@ struct Config {
   float bed_y_max_cm = 120.0f;
   float bed_yaw_deg = 0.0f;
   // 1D distance fallback window (0x0A16) when 0x0A04 is absent or loses a still target <1.5 m.
+  // Distances are radial: the far corners of the default zone are 128 cm away.
   float bed_distance_min_cm = 25.0f;
-  float bed_distance_max_cm = 120.0f;
+  float bed_distance_max_cm = 130.0f;
   // Asymmetric occupancy debounce: slow to declare empty so child alerts never pause wrongly.
   float enter_delay_s = 10.0f;
   float leave_delay_s = 60.0f;
@@ -386,7 +387,7 @@ class Mr60bha2Processor {
     accepted_phase_end_s_ = NAN;
     Output out{};
     out.invalid_frames = invalid_frames_;
-    if (invalid_position_) out.quality = "invalid_frame";
+    if (position_fault_(now_s)) out.quality = "invalid_frame";
     out.frames_ok = frames_ok_;
     out.phase_frames_ok = phase_frames_ok_;
     out.checksum_errors = checksum_errors_;
@@ -418,10 +419,11 @@ class Mr60bha2Processor {
     out.phase_rate_hz = phase_rate_hz_(now_s);
 
     const Position pos = position_(now_s, out);
-    if (pos.conflict || invalid_position_) {
+    const bool fault = position_fault_(now_s);
+    if (pos.conflict || fault) {
       update_presence_(false, false, now_s);
       out.distance_cm = NAN;
-      out.quality = invalid_position_ ? "invalid_frame" : "position_conflict";
+      out.quality = fault ? "invalid_frame" : "position_conflict";
       return out;
     }
     if (!pos.valid && pos.room) out.quality = "room_only";
@@ -504,9 +506,16 @@ class Mr60bha2Processor {
     out.targets_in_bed = fresh_2d ? targets_in_bed_ : 0;
     const bool fresh_dist = has_distance_ && (now_s - last_distance_s_) <= cfg_.uart_timeout_s;
     const bool dist_valid_target = fresh_dist && last_range_flag_ != 0 && std::isfinite(last_distance_cm_);
-    const bool dist_in_bed = dist_valid_target && last_distance_cm_ >= cfg_.bed_distance_min_cm &&
-                             last_distance_cm_ <= cfg_.bed_distance_max_cm;
     const bool fresh_alt = has_alt_pos_ && (now_s - last_alt_pos_s_) <= cfg_.uart_timeout_s;
+    // The zone is a rectangle, the window a ring: a corner of the zone can lie
+    // outside the ring. A range that matches a point inside the zone confirms
+    // that point, so the zone decides and the window does not contradict it.
+    const bool confirms_zone = cfg_.use_2d_zone &&
+        ((fresh_2d && targets_in_bed_ > 0 && std::fabs(best_2d_distance_cm_ - last_distance_cm_) <= 12.0f) ||
+         (fresh_alt && alt_pos_in_bed_ && std::fabs(alt_pos_dist_cm_ - last_distance_cm_) <= 12.0f));
+    const bool dist_in_bed = dist_valid_target &&
+        ((last_distance_cm_ >= cfg_.bed_distance_min_cm && last_distance_cm_ <= cfg_.bed_distance_max_cm) ||
+         confirms_zone);
 
     // Distance output (best available fresh estimate).
     if (cfg_.use_2d_zone && fresh_2d && targets_in_bed_ > 0) {
@@ -548,7 +557,16 @@ class Mr60bha2Processor {
   bool occupied_now_(double now_s) const {
     Output out{};
     const Position pos = position_(now_s, out);
-    return pos.valid && pos.occupied && !pos.conflict && !pos.ambiguous && !invalid_position_;
+    return pos.valid && pos.occupied && !pos.conflict && !pos.ambiguous && !position_fault_(now_s);
+  }
+
+  // A malformed packet makes its stream untrustworthy, but not for longer than
+  // a valid packet of that stream would have counted.
+  bool position_fault_(double now_s) const {
+    for (size_t i = 0; i < 3; ++i) {
+      if ((invalid_position_ & (1u << i)) && now_s - invalid_position_s_[i] <= cfg_.uart_timeout_s) return true;
+    }
+    return false;
   }
 
   static bool separate_positions_(float x1, float y1, float x2, float y2) {
@@ -715,11 +733,13 @@ class Mr60bha2Processor {
       // if no scheduled evaluation fell inside the interruption.
       if ((has_2d_ || has_distance_ || has_alt_pos_ || invalid_position_) && !occupied_now_(now_s))
         clear_breathing_evidence_();
-      // Only a valid packet from the same stream clears its fault.
-      const uint8_t bit = frame_type == FRAME_TARGET_INFO ? 1 : frame_type == FRAME_DISTANCE ? 2 : 4;
+      // A valid packet from the same stream clears its fault, or its timeout.
+      const size_t stream = frame_type == FRAME_TARGET_INFO ? 0 : frame_type == FRAME_DISTANCE ? 1 : 2;
+      const uint8_t bit = static_cast<uint8_t>(1u << stream);
       if (!position_valid_(frame_type, data, len)) {
         ++invalid_frames_;
         invalid_position_ |= bit;
+        invalid_position_s_[stream] = now_s;
         update_presence_(false, false, now_s);
         return;
       }
@@ -1342,6 +1362,112 @@ class Mr60bha2Processor {
     return std::sqrt(var_sum / static_cast<float>(cnt));
   }
 
+  // No regular breathing was found. Silence is a statement about the child only
+  // after breathing was seen. While breathing fades out of the window, the window
+  // is neither periodic nor quiet: that must not erase the evidence at once, or a
+  // real stop is never reported. A state that stays undecided does erase it.
+  void decide_quiet_(double now_s, bool quiet, Output &out) {
+    if (!saw_valid_phase_breath_) return;
+    if (!quiet) {
+      if (now_s - phase_evidence_s_ > cfg_.phase_window_s) saw_valid_phase_breath_ = false;
+      return;
+    }
+    phase_evidence_s_ = now_s;
+    out.quality = "quiet";
+    out.status = VitalStatus::NO_MOTION;
+    out.breath_rate = 0.0f;
+    out.heart_rate = NAN;
+  }
+
+  /// True if neither channel holds a component in the breathing band over its last cycles, whatever
+  /// broadband noise or faster tone (e.g. a heartbeat) remains. A weak but regular breath stays
+  /// undecided: it dominates the band however small it is.
+  bool band_quiet_(const float *t, const float *x, const float *b, size_t n, float span) {
+    if (!saw_valid_phase_breath_) return false;
+    const size_t m = std::min<size_t>(n, DSP_GRID_CAP);
+    const float fs = static_cast<float>(m - 1) / span;
+    resample_uniform_(t, x, n, channel_grid_, m);
+    if (!tail_quiet_(channel_grid_, m, fs)) return false;
+    resample_uniform_(t, b, n, channel_grid_, m);
+    return tail_quiet_(channel_grid_, m, fs);
+  }
+
+  bool tail_quiet_(const float *grid, size_t m, float fs) {
+    const bool infant = cfg_.profile == Profile::INFANT;
+    const float b_min = infant ? 0.33f : 0.15f;
+    const float b_max = infant ? 1.50f : 0.60f;
+    const float f_max = std::min(infant ? 3.33f : 2.00f, 0.45f * fs);
+    // One and a half cycles of the slowest rate, so that it cannot pass for drift.
+    const float window = std::max(cfg_.recent_quiet_s, 1.5f / b_min);
+    const size_t count = static_cast<size_t>(window * fs) + 2;
+    if (count > m) return false;
+
+    auto &y = window_;
+    const float ref = grid[m - 1];
+    float mean = 0.0f;
+    for (size_t k = 0; k < count; ++k) {
+      y[k] = grid[m - count + k] - ref;
+      mean += y[k];
+    }
+    mean /= static_cast<float>(count);
+    for (size_t k = 0; k < count; ++k) y[k] -= mean;
+
+    const float half = 0.5f * static_cast<float>(count - 1);
+    const float nn = static_cast<float>(count);
+    const float step = 1.0f / (3.0f * window);
+    for (size_t pass = 0;; ++pass) {
+      float power = 0.0f;
+      for (size_t k = 0; k < count; ++k) power += y[k] * y[k];
+      if (!(power > nn * 1e-10f)) return true;
+      // Least-squares energy of offset + sinusoid at each frequency: Goertzel, with the
+      // sums over the uniform grid in closed form about its centre.
+      float in_energy = 0.0f, in_amp2 = 0.0f, out_energy = 0.0f;
+      float out_w = 0.0f, out_a = 0.0f, out_b = 0.0f, out_offset = 0.0f;
+      for (float f = b_min; f <= f_max + 1e-5f; f += step) {
+        const float w = kTwoPi * f / fs;
+        const float cw = std::cos(w), sw = std::sin(w);
+        const float coeff = 2.0f * cw;
+        float s1 = 0.0f, s2 = 0.0f;
+        for (size_t k = 0; k < count; ++k) {
+          const float s0 = y[k] + coeff * s1 - s2;
+          s2 = s1;
+          s1 = s0;
+        }
+        const float re = s1 - s2 * cw, im = s2 * sw;
+        const float ch = std::cos(w * half), sh = std::sin(w * half);
+        const float p = re * ch + im * sh, q = re * sh - im * ch;
+        const float edge = std::sin(0.5f * nn * w);
+        const float sum_c = edge / std::sin(0.5f * w);
+        const float wobble = edge * std::cos(0.5f * nn * w) / sw;
+        const float a = p / (0.5f * nn + wobble - sum_c * sum_c / nn);
+        const float bb = q / (0.5f * nn - wobble);
+        const float energy = p * a + q * bb;
+        if (f <= b_max + 1e-5f) {
+          if (energy > in_energy) {
+            in_energy = energy;
+            in_amp2 = a * a + bb * bb;
+          }
+        } else if (energy > out_energy) {
+          out_energy = energy;
+          out_w = w;
+          out_a = a;
+          out_b = bb;
+          out_offset = a * sum_c / nn;
+        }
+      }
+      // Remove a faster tone that leaks into the band before judging the band.
+      if (pass < 2 && out_energy > in_energy) {
+        for (size_t k = 0; k < count; ++k) {
+          const float angle = out_w * (static_cast<float>(k) - half);
+          y[k] -= out_a * std::cos(angle) + out_b * std::sin(angle) - out_offset;
+        }
+        continue;
+      }
+      const float limit = 0.2f * cfg_.min_breath_amp_rad;
+      return in_amp2 < limit * limit && in_energy < 0.35f * power;
+    }
+  }
+
   void evaluate_phase_dsp_(double now_s, Output &out) {
     auto &t_arr = times_;
     auto &x_arr = totals_;
@@ -1392,18 +1518,8 @@ class Mr60bha2Processor {
       if (best_recent < 0.45f * cfg_.min_breath_amp_rad) {
         out.phase_amplitude = best_recent;
         out.phase_snr = 0.0f;
-        if (coherent || best_recent >= 0.005f) {
-          saw_valid_phase_breath_ = false;
-          return;
-        }
-        if (saw_valid_phase_breath_) {
-          out.quality = "quiet";
-          out.status = VitalStatus::NO_MOTION;
-          out.breath_rate = 0.0f;
-          out.heart_rate = NAN;
-        } else {
-          out.status = VitalStatus::UNUSABLE;
-        }
+        decide_quiet_(now_s, (!coherent && best_recent < 0.005f) || band_quiet_(t_arr, x_arr, b_arr, n, span),
+                      out);
         return;
       }
     }
@@ -1436,10 +1552,13 @@ class Mr60bha2Processor {
     out.phase_snr = b_peak.snr;
 
     if (!b_peak.stable || b_peak.amp < cfg_.min_breath_amp_rad || b_peak.snr < cfg_.min_breath_snr ||
-        h_min - b_peak.freq_hz < 1.0f / span) return;
+        h_min - b_peak.freq_hz < 1.0f / span) {
+      decide_quiet_(now_s, band_quiet_(t_arr, x_arr, b_arr, n, span), out);
+      return;
+    }
     if (!supported_on_input_(t_arr, from_breath_channel ? b_arr : x_arr, n, b_peak,
                              recent_n, cfg_.min_breath_amp_rad)) {
-      saw_valid_phase_breath_ = false;
+      decide_quiet_(now_s, band_quiet_(t_arr, x_arr, b_arr, n, span), out);
       return;
     }
 
@@ -1454,6 +1573,7 @@ class Mr60bha2Processor {
     }
 
     saw_valid_phase_breath_ = true;
+    phase_evidence_s_ = now_s;
     out.quality = "periodic";
     out.status = VitalStatus::PERIODIC;
     out.breath_rate = b_peak.freq_hz * 60.0f;
@@ -1537,6 +1657,7 @@ class Mr60bha2Processor {
   Config applied_;
   uint32_t invalid_frames_ = 0;
   uint8_t invalid_position_ = 0;
+  double invalid_position_s_[3]{};
   bool consecutive_raw_ = false;
   float tracked_x_cm_ = 0;
   float tracked_y_cm_ = 0;
@@ -1626,6 +1747,8 @@ class Mr60bha2Processor {
   float unwrapped_phase_ = 0.0f;
   float prev_raw_phase_ = 0.0f;
   bool saw_valid_phase_breath_ = false;
+  // Last evaluation that found breathing or, after it, quiet.
+  double phase_evidence_s_ = 0.0;
 };
 
 }  // namespace checkbaby_mr60bha2_dsp

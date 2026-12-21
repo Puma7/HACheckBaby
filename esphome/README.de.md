@@ -10,7 +10,7 @@ ESPHome auf dem XIAO ESP32-C6 wertet den UART-Datenstrom des MR60BHA2 aus. Das F
 
 Die Auswertung prüft unter anderem die zeitliche Verteilung der Phasendaten, spektrale Eindeutigkeit und Positionskonflikte. Bei unklarer Zuordnung oder ungeeigneter Signalqualität kann der Status `unusable` sein. `periodic` bezeichnet periodische Bewegung. `no_motion` ist kein medizinischer Befund. Das Verhalten bei Rohwerten und Ausfällen beschreibt der [Leitfaden](../docs/de/vital-sources.md).
 
-## Controller 0.1.0-alpha.3
+## Controller 0.1.0-alpha.4
 
 Updates per WLAN schlagen jetzt sicher fehl. Eine neue Controller-Firmware bleibt nur, wenn sie das Radar gelesen und eine Verbindung zu Home Assistant gehalten hat. Andernfalls kehrt nach höchstens 10 Minuten die vorherige Firmware zurück. **Firmware Update Status** zeigt das Ergebnis. Installiere diese Version nach einer vollständigen Flash-Sicherung einmal per USB, damit der Bootloader zurückrollen kann. Siehe [Sicher aktualisieren](../docs/development/ota-and-runtime.de.md#sicher-aktualisieren).
 
@@ -20,6 +20,8 @@ Bei widersprüchlichen Positionen oder einer auch im zweiten Kanal stark vertret
 Die [OTA-Anleitung](../docs/development/ota-and-runtime.de.md) erklärt Sicherung, Installation, Rollback-Probe und USB-Wiederherstellung. Wähle auf der ESPHome-Geräteseite in HA **Lab Algorithms → All** für einen paarweisen Vergleich am Prüfstand. Der [Versuchsleitfaden](../docs/development/radar-lab.de.md) beschreibt die fünf Verfahren, Schalter, Parameter und Messprotokolle. Nach jedem Neustart steht die Auswahl auf **Off**. Verwende keine Lab-Entität als CheckBaby-Eingang.
 
 ## Suchbereiche und beobachtete Grenzen
+
+Endet die Atembewegung, meldet der Controller nach etwa 9 s (Profil Infant) oder 13 s (Profil Adult) `no_motion`, auch bei Sensorrauschen oder verbleibendem Herzschlag. Voraussetzung ist eine kurz zuvor erkannte Atembewegung. Bewegung im Atemband ab etwa 0,03 rad hält den Status dagegen auf `unusable`. Diese Grenzen stammen aus künstlichen Signalen. Sie sind weder am Modul noch an Säuglingen oder am Prüfstand bestätigt.
 
 Die Profilnamen bezeichnen Einstellungen der Signalverarbeitung für den Prüfstand. Auch Frequenzen innerhalb des Suchbereichs können verworfen werden. In einer Softwaresimulation wurde ein reines Bewegungssignal mit 0,6 rad Amplitude mit einem zweiten Signal von 0,08 rad bei 120/min überlagert. Die Tabelle beschreibt nur die geschätzte Bewegungsrate.
 
@@ -52,7 +54,7 @@ Die Winkelkorrektur `bed_yaw_deg` dreht nur die gemeldeten 2D-Koordinaten. Neigu
 
 Mehrere erkannte Ziele machen die Schätzung unbrauchbar. Auch bei nur einem gemeldeten Ziel kann eine zweite Person anwesend sein. Die Entität `In Bed` desselben Geräts kann nicht unabhängig bestätigen, wessen Bewegung das Radar erfasst hat.
 
-Lege Profil, Zone und Verzögerung im YAML-Block `checkbaby_mr60bha2` fest. Die Regler in HA ändern nur den laufenden Betrieb. Nach Neustart oder OTA gelten wieder die YAML-Werte. Die Y-Grenzen sind unabhängig vom radialen Abstandsfenster. Jedes Minimum muss kleiner als das zugehörige Maximum sein. Prüfe **Calibration Rejected** und lies die wirksamen Werte ab. Bei abgewiesenen Änderungen bleibt die bisherige Zone aktiv.
+Lege Profil, Zone und Verzögerung im YAML-Block `checkbaby_mr60bha2` fest. Die Regler in HA ändern nur den laufenden Betrieb. Nach Neustart oder OTA gelten wieder die YAML-Werte. Die Y-Grenzen sind unabhängig vom radialen Abstandsfenster. Dessen Maximum muss bis in die hinteren Ecken der Zone reichen, bei der Standardzone 128 cm. Sonst geht ein Ziel dort verloren, solange nur sein Abstand bekannt ist. Jedes Minimum muss kleiner als das zugehörige Maximum sein. Prüfe **Calibration Rejected** und lies die wirksamen Werte ab. Bei abgewiesenen Änderungen bleibt die bisherige Zone aktiv.
 
 ## Mit CheckBaby koppeln
 

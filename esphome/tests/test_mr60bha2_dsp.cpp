@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 using namespace checkbaby_mr60bha2_dsp;
@@ -867,7 +868,10 @@ void test_phase_rejection_and_recovery() {
     }
     const auto o = proc.evaluate(30);
     CHECK(o.in_bed_valid && o.in_bed && o.phase_dsp_active);
-    CHECK(o.status == VitalStatus::UNUSABLE && std::isnan(o.heart_rate));
+    // A tone inside or at the edge of the breathing band stays undecided. One
+    // clearly above it is a heartbeat and no sign of breathing.
+    CHECK(o.status == (rate == 144 ? VitalStatus::NO_MOTION : VitalStatus::UNUSABLE));
+    CHECK(std::isnan(o.heart_rate));
   }
 }
 
@@ -955,10 +959,142 @@ void test_weak_signal_is_not_quiet() {
         CHECK(out.phase_start_s == 0 && out.phase_end_s == t);
       }
       if (i < 180) continue;
-      CHECK(out.status == (mode == 0 ? VitalStatus::NO_MOTION : VitalStatus::UNUSABLE));
+      // Mode 4 alternates from sample to sample: that is noise, not weak breathing.
+      const bool quiet = mode == 0 || (mode == 4 && i >= 200);
+      CHECK(out.status == (quiet ? VitalStatus::NO_MOTION : VitalStatus::UNUSABLE));
       CHECK(std::isnan(out.breath_fine_hz) && !out.from_breath_channel);
       CHECK(std::isnan(out.phase_start_s) && std::isnan(out.phase_end_s));
     }
+  }
+}
+
+// Breathing that drops to `after` rad at `stop`, seen every 2 s from `offset` on.
+struct StopResult {
+  bool warmed = false;
+  double first_no_motion_s = NAN;
+  int no_motion = 0;
+};
+
+StopResult run_stop(Profile profile, float hz, float after, double stop, int offset, float noise, float heart,
+                    bool breath_channel, uint32_t &seed) {
+  Config cfg;
+  cfg.profile = profile;
+  Mr60bha2Processor proc(cfg);
+  StopResult result;
+  const float heart_hz = profile == Profile::INFANT ? 2.2f : 1.2f;
+  const float held = 0.6f * std::sin(kTwoPi * hz * static_cast<float>(stop));
+  for (int i = 0; i <= 500; ++i) {
+    const double t = i / 10.0;
+    const float wave = std::sin(kTwoPi * hz * static_cast<float>(t));
+    const float b = t < stop ? 0.6f * wave : held + after * wave;
+    const float h = heart * std::sin(kTwoPi * heart_hz * static_cast<float>(t));
+    float sum = 0;
+    for (int k = 0; k < 12; ++k) {
+      seed = 1664525u * seed + 1013904223u;
+      sum += static_cast<float>(seed / 2147483648.0 - 1);
+    }
+    if (i % 5 == 0) feed_frame(proc, distance_frame(1, 70), t);
+    feed_frame(proc, phase_frame(b + h + noise * sum / 2, breath_channel ? b : 0, breath_channel ? h : 0), t);
+    if (i % 20 != offset) continue;
+    const auto out = proc.evaluate(t);
+    if (t < stop) {
+      result.warmed |= out.status == VitalStatus::PERIODIC;
+      CHECK(out.status != VitalStatus::NO_MOTION);
+    } else if (out.status == VitalStatus::NO_MOTION) {
+      if (!result.no_motion++) result.first_no_motion_s = t - stop;
+    }
+  }
+  return result;
+}
+
+void test_stop_is_reported_at_every_phase() {
+  // The end of breathing, the evaluation and the breathing phase never line
+  // up. Noise and a heartbeat remain after a real stop.
+  uint32_t seed = 17;
+  for (Profile profile : {Profile::INFANT, Profile::ADULT}) {
+    const float hz = profile == Profile::INFANT ? 0.7f : 0.3f;
+    for (const auto &rest : {std::pair<float, float>{0, 0}, {0.004f, 0}, {0.01f, 0}, {0.02f, 0},
+                             {0, 0.01f}, {0, 0.03f}, {0.01f, 0.03f}}) {
+      for (int trial = 0; trial < 40; ++trial) {
+        const auto r = run_stop(profile, hz, 0, 20 + trial * 0.137, trial % 20, rest.first, rest.second,
+                                trial % 3 == 0, seed);
+        CHECK(r.warmed);
+        CHECK(r.first_no_motion_s <= (profile == Profile::INFANT ? 9.0 : 13.0));
+      }
+    }
+  }
+}
+
+void test_shallow_breathing_is_never_a_stop() {
+  uint32_t seed = 17;
+  for (Profile profile : {Profile::INFANT, Profile::ADULT}) {
+    for (float after : {0.03f, 0.05f, 0.07f, 0.1f}) {
+      for (float noise : {0.0f, 0.01f, 0.02f}) {
+        for (int trial = 0; trial < 12; ++trial) {
+          const float hz = profile == Profile::INFANT ? 0.4f + trial * 0.08f : 0.25f + trial * 0.025f;
+          const auto r = run_stop(profile, hz, after, 20 + trial * 0.37, trial % 20, noise,
+                                  trial % 2 ? 0.03f : 0.0f, trial % 3 == 0, seed);
+          CHECK(r.warmed && r.no_motion == 0);
+        }
+      }
+    }
+  }
+}
+
+void test_range_confirms_every_corner_of_the_zone() {
+  Config narrow;
+  narrow.bed_distance_max_cm = 110;
+  const auto breathe = [](Mr60bha2Processor &proc, float x, float y, float range, bool alt) {
+    for (int i = 0; i <= 200; ++i) {
+      const double t = i / 10.0;
+      if (i % 5 == 0) {
+        if (alt) {
+          std::vector<uint8_t> xy;
+          append_f32_le(xy, x);
+          append_f32_le(xy, y);
+          feed_frame(proc, make_frame(FRAME_ALT_POSITION, xy), t);
+        } else {
+          feed_frame(proc, targets_frame({{x, y, 0, 1}}), t);
+        }
+        feed_frame(proc, distance_frame(1, range), t);
+      }
+      feed_frame(proc, phase_frame(0.6f * std::sin(kTwoPi * 0.7f * static_cast<float>(t)), 0, 0), t);
+    }
+    return proc.evaluate(20);
+  };
+  for (const auto &cfg : {Config{}, narrow}) {
+    for (bool alt : {false, true}) {
+      for (float x : {-0.44f, 0.44f}) {
+        Mr60bha2Processor proc(cfg);
+        const auto out = breathe(proc, x, 1.19f, 100 * std::hypot(x, 1.19f), alt);
+        CHECK(out.in_bed_valid && out.in_bed && out.status == VitalStatus::PERIODIC);
+      }
+      // A range that belongs to something else still contradicts the point.
+      Mr60bha2Processor proc(cfg);
+      const auto out = breathe(proc, 0.44f, 1.19f, 145, alt);
+      CHECK(!out.in_bed_valid && std::strcmp(out.quality, "position_conflict") == 0);
+    }
+  }
+}
+
+void test_malformed_position_expires_with_its_stream() {
+  Mr60bha2Processor proc;
+  std::vector<uint8_t> bad;
+  append_f32_le(bad, NAN);
+  append_f32_le(bad, 0.7f);
+  for (int i = 0; i <= 600; ++i) {
+    const double t = i / 10.0;
+    if (i % 5 == 0) feed_frame(proc, distance_frame(1, 70), t);
+    // This stream never speaks again, so no valid packet can clear the fault.
+    if (i == 200) feed_frame(proc, make_frame(FRAME_ALT_POSITION, bad), t);
+    feed_frame(proc, phase_frame(i < 200 ? 0.6f * std::sin(kTwoPi * 0.7f * static_cast<float>(t)) : 0, 0, 0), t);
+    if (i % 20 != 0) continue;
+    const auto out = proc.evaluate(t);
+    if (i == 180) CHECK(out.status == VitalStatus::PERIODIC);
+    if (i >= 200 && i <= 300) CHECK(!out.in_bed_valid && std::strcmp(out.quality, "invalid_frame") == 0);
+    if (i >= 440) CHECK(out.in_bed_valid && out.in_bed && std::strcmp(out.quality, "invalid_frame") != 0);
+    // The breathing seen before the fault is no evidence afterwards.
+    if (i >= 200) CHECK(out.status == VitalStatus::UNUSABLE);
   }
 }
 
@@ -1302,6 +1438,10 @@ int main() {
   test_phase_rejection_and_recovery();
   test_noise_with_fresh_position_and_tone_control();
   test_weak_signal_is_not_quiet();
+  test_stop_is_reported_at_every_phase();
+  test_shallow_breathing_is_never_a_stop();
+  test_range_confirms_every_corner_of_the_zone();
+  test_malformed_position_expires_with_its_stream();
   test_recent_amplitude_fit();
   test_diagnostic_snapshot_validity();
   test_position_interruption_between_evaluations();

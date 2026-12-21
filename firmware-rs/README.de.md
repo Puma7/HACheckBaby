@@ -2,7 +2,7 @@
 
 [English version](README.md)
 
-Für Version 0.1.2 gibt es eine [RISC-V-Ressourcenmessung](probe/README.de.md). Das [umschaltbare Labor](../docs/development/radar-lab.de.md) läuft auf dem C++-Controller. Das Messprogramm enthält keine Unterstützung für den Boardstart. Niemals flashen.
+Für Version 0.1.3 gibt es eine [RISC-V-Ressourcenmessung](probe/README.de.md). Das [umschaltbare Labor](../docs/development/radar-lab.de.md) läuft auf dem C++-Controller. Das Messprogramm enthält keine Unterstützung für den Boardstart. Niemals flashen.
 
 > **Kein Medizinprodukt.** Dieser Code liefert einen **Atembewegungs-Hinweis**, keine medizinische Atemüberwachung und keinen Schutz vor plötzlichem Kindstod (SIDS). Er ist nicht klinisch an Säuglingen validiert und kann ohne Vorwarnung ausfallen. Halte dich stets an die Regeln für sicheren Babyschlaf und betreibe zusätzlich ein einfaches Babyphone als Rückfallebene.
 
@@ -29,7 +29,7 @@ Dieser Workspace ist die **parallele Rust-Implementierung** des Seeed-Studio-MR6
 Gemessen per `rustc`-Release-Build (`--target riscv32imac-unknown-none-elf`, `lto=false`-ELF-Objekt) und `readelf -SW`:
 
 - **Code + Konstanten (`.text` + `.rodata`, ohne `libm`):** `12.304 B` + `551 B` = **`12,6 KiB`** (`.data = 0 B`, `.bss = 0 B`).
-- **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`6.960 B`** (Alignment 8) gegenüber **`7.040 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`) — ohne dynamische Heap-Allokation.
+- **Zustands-RAM (`size_of::<Mr60bha2Processor>()`):** **`7.096 B`** (Alignment 8) gegenüber **`13.848 B`** (Alignment 8) im C++-Gegenstück (`Mr60bha2Processor`), das seine Auswertungspuffer im Objekt statt auf dem Stack hält — ohne dynamische Heap-Allokation.
 
 ## Historischer Vergleich mit synthetischen Daten auf x86-64
 
