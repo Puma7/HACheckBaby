@@ -66,8 +66,8 @@ def test_critical_push_breaks_through_silent_mode_on_both_platforms() -> None:
     assert data["tag"] == notification_tag("abc", AlertKind.NO_BREATHING) == "checkbaby_abc_no_breathing"
     assert data["image"] == "/api/camera_proxy/camera.nursery"
     assert data["entity_id"] == "camera.nursery"
-    assert [action["action"] for action in data["actions"]] == ["CHECKBABY_ACK_abc", "CHECKBABY_SNOOZE_abc", "URI"]
-    assert data["actions"][2]["uri"] == "/lovelace/baby"
+    assert [action["action"] for action in data["actions"]] == ["CHECKBABY_ACK_abc", "URI"]
+    assert data["actions"][1]["uri"] == "/lovelace/baby"
 
 
 def test_warning_push_is_time_sensitive_and_works_without_a_camera() -> None:
@@ -80,6 +80,7 @@ def test_warning_push_is_time_sensitive_and_works_without_a_camera() -> None:
     assert data["push"] == {"interruption-level": "time-sensitive"}
     assert data["channel"] == "CheckBaby"
     assert "image" not in data
+    assert [action["action"] for action in data["actions"]] == ["CHECKBABY_ACK_abc", "CHECKBABY_SNOOZE_abc", "URI"]
     assert build_clear("abc", AlertKind.CRYING) == {
         "message": "clear_notification",
         "data": {"tag": "checkbaby_abc_crying"},

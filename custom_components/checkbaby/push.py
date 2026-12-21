@@ -33,16 +33,20 @@ def build_push(
 ) -> dict[str, Any]:
     """Return the service data for notify.mobile_app_*."""
     action_target = f"{entry_id}_{action_id}" if action_id else entry_id
+    actions = [
+        {"action": f"{ACTION_ACK}_{action_target}", "title": text(language, "action_ack")},
+        {"action": "URI", "title": text(language, "action_live"), "uri": dashboard_path},
+    ]
+    if level is not AlertLevel.CRITICAL:
+        # A critical alert cannot be held back. A button that does nothing would
+        # let someone half asleep believe that they have reacted.
+        actions.insert(1, {"action": f"{ACTION_SNOOZE}_{action_target}", "title": text(language, "action_snooze")})
     data: dict[str, Any] = {
         "tag": notification_tag(entry_id, kind),
         "group": f"checkbaby_{entry_id}",
         "url": dashboard_path,
         "clickAction": dashboard_path,
-        "actions": [
-            {"action": f"{ACTION_ACK}_{action_target}", "title": text(language, "action_ack")},
-            {"action": f"{ACTION_SNOOZE}_{action_target}", "title": text(language, "action_snooze")},
-            {"action": "URI", "title": text(language, "action_live"), "uri": dashboard_path},
-        ],
+        "actions": actions,
         # Deliver now or not at all, and wake the phone.
         "ttl": 0,
         "priority": "high",

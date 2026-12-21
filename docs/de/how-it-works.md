@@ -87,7 +87,7 @@ Kehrt eine bereits gemeldete Warnung innerhalb von 120 Sekunden nach ihrem Ende 
 
 ### Kritisch
 
-1. **Sofort:** eine Benachrichtigung an alle Handys, egal wer Dienst hat. Unter iOS wird sie als kritischer Hinweis in voller Lautstärke gesendet, unter Android über den Kanal `alarm_stream`, damit sie trotz Stummschaltung und „Nicht stören" ertönt. Für Android-Handys, auf denen „Nicht stören" `alarm_stream` trotzdem stumm lässt, kannst du sie zusätzlich unter **Konfigurieren → Wer benachrichtigt wird → Android-Handys: kritische Alarme zusätzlich vorlesen (TTS)** anhaken (`alarm_stream_max`). Beides braucht eine Berechtigung auf dem Handy, siehe [Fehlersuche](troubleshooting.md#ein-kritischer-alarm-ertönt-nicht).
+1. **Sofort:** eine Benachrichtigung an alle Handys, egal wer Dienst hat, mit den Knöpfen **Gesehen** und **Live**. Ein kritischer Alarm lässt sich nicht zurückhalten, deshalb gibt es dafür keinen Knopf. Unter iOS wird sie als kritischer Hinweis in voller Lautstärke gesendet, unter Android über den Kanal `alarm_stream`, damit sie trotz Stummschaltung und „Nicht stören" ertönt. Für Android-Handys, auf denen „Nicht stören" `alarm_stream` trotzdem stumm lässt, kannst du sie zusätzlich unter **Konfigurieren → Wer benachrichtigt wird → Android-Handys: kritische Alarme zusätzlich vorlesen (TTS)** anhaken (`alarm_stream_max`). Beides braucht eine Berechtigung auf dem Handy, siehe [Fehlersuche](troubleshooting.md#ein-kritischer-alarm-ertönt-nicht).
 2. **Alle 30 Sekunden:** Die Benachrichtigung wird wiederholt, bis jemand quittiert oder die Ursache endet.
 3. **Lokaler Alarm.** Die reguläre Wartezeit von 60 Sekunden läuft ab der ersten unbeantworteten Benachrichtigung, auch einer vorausgehenden Warnung. Fehlt ein Handy als Ziel, wird ein Internetausfall erkannt oder schlagen alle kritischen Push-Aufrufe fehl, kann CheckBaby den lokalen Alarm sofort anfordern. Prüfe die tatsächliche Ausgabe separat.
 
@@ -127,6 +127,7 @@ Jede Warnung und jeder kritische Alarm erscheint zusätzlich in den Benachrichti
 
 - Der Eintrag entsteht, wenn der Alarm zum ersten Mal gesendet wird, und wird erneuert, wenn der Alarm eine Stufe steigt.
 - Er verschwindet, wenn der Alarm endet, wenn jemand auf „Gesehen" tippt oder wenn die Warnung mit „5 min Ruhe" zurückgehalten wird.
+- Dasselbe gilt für jedes Handy, das den Alarm bekommen hat, auch für das eines Babysitters nach dem Ende des Babysitter-Modus.
 - Ein **Testalarm** schreibt einen zweiten Eintrag, den Zustellbericht. Er nennt, welche Benachrichtigungsdienste die Nachricht angenommen haben, welche nicht erreichbar waren, welche Geräte als lokaler Alarm eingetragen sind und welche davon nicht erreichbar sind, und er sagt, was du am Handy prüfen kannst, wenn dort nichts erschienen ist. Der Bericht bleibt stehen, auch nachdem der Test beantwortet ist. „Angenommen" heißt: Home Assistant hat die Nachricht ohne Fehler übergeben. Ob sie auf dem Handy erschienen ist, kannst nur du sehen.
 - Die Ergebnisse der Tasten „Schnell-Check", „Nachtbericht senden" und „KI-Check jetzt" erscheinen ebenfalls dort, siehe [Entitäten und Aktionen](entities-and-actions.md#tasten).
 
@@ -240,7 +241,7 @@ Grundpegel und Abstand entscheiden zwischen „Schläft", „Unruhig" und „Wac
 
 ## Ton-Weiterleitung
 
-Wenn du auf der Optionsseite „Weitere Geräte und Einstellungen" einen Lautsprecher und im Schlafplatz die Adresse eines Ton-Streams einträgst und den Schalter **Ton-Weiterleitung** einschaltest, spielt CheckBaby den Stream nach zwei Sekunden Geräusch oder Weinen auf dem Lautsprecher ab und beendet ihn nach 60 Sekunden Ruhe. Das funktioniert nur, solange die Überwachung an und der Privatmodus aus ist. Ob dein Lautsprecher den Stream abspielt und mit welcher Verzögerung, musst du ausprobieren; das ist ungetestet.
+Wenn du auf der Optionsseite „Weitere Geräte und Einstellungen" einen Lautsprecher und im Schlafplatz die Adresse eines Ton-Streams einträgst und den Schalter **Ton-Weiterleitung** einschaltest, spielt CheckBaby den Stream nach zwei Sekunden Geräusch oder Weinen auf dem Lautsprecher ab und beendet ihn nach 60 Sekunden Ruhe. Das funktioniert nur, solange die Überwachung an und der Privatmodus aus ist. Die Weiterleitung endet auch, wenn CheckBaby neu geladen, deaktiviert oder entfernt wird, und beginnt erneut, wenn es im Raum noch laut ist. Nach einem Absturz wird sie beendet, sobald der Lautsprecher erreichbar ist. Einen Lautsprecher, den CheckBaby nicht gestartet hat, lässt es in Ruhe, ebenso einen, auf dem jemand inzwischen etwas anderes abspielt. Das erkennt CheckBaby nur, wenn der Lautsprecher beim Abspielen die Adresse des Streams meldet; jeder andere wird gestoppt. Ob dein Lautsprecher den Stream abspielt und mit welcher Verzögerung, musst du ausprobieren; das ist ungetestet.
 
 Über die Weiterleitung hörst du alle im Kinderzimmer live mit, nicht nur das Kind. Sag es Babysittern und Besuch; siehe [Aufnehmen oder Mithören anderer Personen](safety-and-privacy.md#aufnehmen-oder-mithören-anderer-personen).
 

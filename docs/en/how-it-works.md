@@ -87,7 +87,7 @@ If a notified warning returns within 120 seconds of clearing, the first push can
 
 ### Critical
 
-1. **At once:** a notification to all phones, whoever is on duty. On iOS it is sent as a critical alert at full volume, on Android on the channel `alarm_stream`, so that it sounds through silent mode and Do Not Disturb. For Android phones whose Do Not Disturb still mutes `alarm_stream`, you can additionally tick them under **Configure → Who is told → Android phones: also read critical alerts aloud (TTS)** (`alarm_stream_max`). Both need permissions on the phone, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
+1. **At once:** a notification to all phones, whoever is on duty, with the buttons **Seen** and **Live**. A critical alert cannot be held back, so there is no button for it. On iOS it is sent as a critical alert at full volume, on Android on the channel `alarm_stream`, so that it sounds through silent mode and Do Not Disturb. For Android phones whose Do Not Disturb still mutes `alarm_stream`, you can additionally tick them under **Configure → Who is told → Android phones: also read critical alerts aloud (TTS)** (`alarm_stream_max`). Both need permissions on the phone, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
 2. **Every 30 seconds:** the notification is repeated until someone acknowledges it or the cause ends.
 3. **Local alarm.** The normal delay is 60 seconds from the first unanswered notification, including a preceding warning. CheckBaby can request the local alarm immediately if there is no phone route, internet loss is detected or all critical push calls fail. Check the physical output separately.
 
@@ -127,6 +127,7 @@ Every warning and every critical alert also appears in Home Assistant's own noti
 
 - The entry is created when the alert is first sent, and renewed when the alert rises a level.
 - It is removed when the alert ends, when someone taps "Seen", or when the warning is held back with "Quiet for 5 min".
+- The same goes for every phone that received the alert, also a babysitter's after babysitter mode has ended.
 - A **test alert** writes a second entry, the delivery report. It lists which notify services accepted the message, which could not be reached, which local alarm devices are set and which of them are unreachable, and it says what to check on the phone if nothing showed up there. The report stays after the test is answered. "Accepted" means that Home Assistant handed the message over without an error; whether it showed up on the phone is something only you can see.
 - The results of the buttons "Quick check", "Send night report" and "AI check now" appear there too, see [Entities and actions](entities-and-actions.md#buttons).
 
@@ -240,7 +241,7 @@ The noise floor and the margin decide between "Asleep", "Restless" and "Awake" a
 
 ## Audio relay
 
-If you set a speaker on the options page "Other devices and settings", an audio stream address in the sleep place and turn on the switch **Audio relay**, CheckBaby plays the stream on the speaker after two seconds of noise or crying and stops it after 60 seconds of quiet. It works only while Monitoring is on and privacy mode is off. Whether your speaker plays the stream, and with what delay, has to be tried; this is untested.
+If you set a speaker on the options page "Other devices and settings", an audio stream address in the sleep place and turn on the switch **Audio relay**, CheckBaby plays the stream on the speaker after two seconds of noise or crying and stops it after 60 seconds of quiet. It works only while Monitoring is on and privacy mode is off. The relay also stops when CheckBaby is reloaded, disabled or removed, and starts again if the room is still loud. After a crash it is stopped as soon as the speaker can be reached. A speaker that CheckBaby did not start is left alone, and so is one that somebody has since given something else to play. CheckBaby can only tell that if the speaker reports the stream's address while it plays; any other speaker is stopped. Whether your speaker plays the stream, and with what delay, has to be tried; this is untested.
 
 The relay lets you hear everyone in the nursery live, not only the child. Tell babysitters and visitors; see [Recording or listening to other people's speech](safety-and-privacy.md#recording-or-listening-to-other-peoples-speech).
 

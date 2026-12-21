@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from datetime import date, datetime, timedelta
 from dataclasses import fields, replace
 import hashlib
@@ -94,6 +94,7 @@ from .signals import VITAL_STALE_S, Flag, engine_observation
 from .texts import assessment_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
 from .types import AlertKind, AlertLevel, Audience, ChildState, Stage
+from .relay import AudioRelay
 from .vox import VoxAction
 
 _LOGGER = logging.getLogger(__name__)
@@ -175,6 +176,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.settings = Settings()
         self.monitor = Monitor(self.settings, self._now())
         self.notifier = Notifier(hass, self)
+        self.relay = AudioRelay(hass, self._schedule_save)
+        self._leftovers_cleared = False
         self.budget = Budget(int(entry.options.get(CONF_AI_BUDGET, DEFAULT_AI_BUDGET)))
         self.heart_rate: float | None = None
         self._shown_heart_rate: float | None = None
@@ -286,6 +289,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.monitor = Monitor(self.settings, now)
             self.monitor.restore(stored)
             self.notifier.restore_outputs(stored)
+            # Playing until the monitor says otherwise, which it does at once in a quiet room.
+            self.monitor.vox.playing = self.relay.restore(stored)
         if self.settings.active_place is None:
             self.settings.active_place = next(iter(self.places), None)
 
@@ -319,7 +324,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             unsub()
         self._unsubs.clear()
         self._source_unsubs.clear()
-        await self.notifier.async_release()
+        await asyncio.gather(self.notifier.async_release(), self.relay.async_release())
         await self._store.async_save(self._data_to_save())
 
     def _data_to_save(self) -> dict[str, Any]:
@@ -330,6 +335,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             **self.monitor.to_dict(), "last_alive": now, "clock_offset": self._wall_offset(),
             "local_alarm_on": self.notifier.local_on,
             "pending_outputs": self.notifier.pending_outputs(),
+            "reached": self.notifier.reached(),
+            "relay_player": self.relay.player,
+            "relay_stream": self.relay.stream,
             "settings_review": sorted(self._settings_review),
         }
 
@@ -1089,6 +1097,15 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
         self.monitor.tick(now, self.profile)
 
+        if (
+            not self._leftovers_cleared
+            and self.hass.state is CoreState.running
+            and self.notifier.can_clear_leftovers()
+        ):
+            self._leftovers_cleared = True
+            self.config_entry.async_create_background_task(
+                self.hass, self.notifier.async_clear_leftovers(), f"{DOMAIN} clear leftovers"
+            )
         for note in self.monitor.drain_notifications():
             self.config_entry.async_create_background_task(
                 self.hass, self.notifier.async_handle(note), f"{DOMAIN} notify {note.kind.value}"
@@ -1111,11 +1128,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         local_call = self.notifier.local_change(self.monitor.alerts.local_wanted())
         if local_call is not None:
             self.config_entry.async_create_background_task(self.hass, local_call, f"{DOMAIN} local alarm")
-        vox_action = self.monitor.take_vox_action()
-        if vox_action is not None:
-            self.config_entry.async_create_background_task(
-                self.hass, self._async_vox(vox_action), f"{DOMAIN} audio relay"
-            )
+        relay_call = self._relay_change()
+        if relay_call is not None:
+            self.config_entry.async_create_background_task(self.hass, relay_call, f"{DOMAIN} audio relay")
         if not self._assessing and self._ai_ready():
             pending = self.monitor.peek_ai_request()
             if pending is not None:
@@ -1291,19 +1306,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             return False
         return True
 
-    async def _async_vox(self, action: VoxAction) -> None:
-        player = self._options(CONF_VOX_PLAYER)
-        place = self.active_place
-        if not player:
-            return
+    def _relay_change(self) -> Coroutine[Any, Any, None] | None:
+        action = self.monitor.take_vox_action()
         if action is VoxAction.STOP:
-            await self._async_call("media_player", "media_stop", {"entity_id": player})
-        elif place is not None and place.audio_url:
-            await self._async_call(
-                "media_player",
-                "play_media",
-                {"entity_id": player, "media_content_id": place.audio_url, "media_content_type": "music"},
-            )
+            self.relay.request_stop()
+        elif action is VoxAction.START:
+            player = self._options(CONF_VOX_PLAYER)
+            place = self.active_place
+            if player and place is not None and place.audio_url:
+                return self.relay.async_start(player, place.audio_url)
+        return self.relay.due()
 
     # -- notification actions and shutdown ---------------------------------
 
