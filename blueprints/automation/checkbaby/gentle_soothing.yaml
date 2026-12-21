@@ -20,6 +20,15 @@ blueprint:
     The crying alerts of CheckBaby are not changed by this blueprint.
 
 
+    Choose the switch "Soothing sound playing" of the same child below. While
+    it is on, CheckBaby does not take the room level for the child: the white
+    noise does not count as noise or as waking up, does not send the note
+    "awake but calm" and does not raise the learned noise floor. Crying and
+    screaming from Frigate or your crying sensor are still detected. Without
+    that switch the white noise itself keeps the child "restless" or "awake"
+    in CheckBaby, counts as a wake-up and raises the noise floor for a while.
+
+
     Important: white noise can hide crying from the microphone, and crying that
     is not recognized does not stop it. Keep the speaker away from the camera
     and the volume low, and press "Start function test" once while the white
@@ -97,6 +106,18 @@ blueprint:
           min: 1
           max: 30
           unit_of_measurement: "%"
+    soothing_switch:
+      name: Soothing switch of CheckBaby (recommended)
+      description: >-
+        The switch "Soothing sound playing" of the same child (its ID ends in
+        "_soothing_sound_playing" on an English Home Assistant, in
+        "_beruhigungsgerausch_lauft" on a German one).
+      default: ""
+      selector:
+        entity:
+          filter:
+            - integration: checkbaby
+              domain: switch
     max_minutes:
       name: Stop after
       default: 15
@@ -116,6 +137,7 @@ variables:
   volume: !input volume
   night_light: !input night_light
   brightness: !input brightness
+  soothing_switch: !input soothing_switch
 
 triggers:
   - trigger: state
@@ -155,6 +177,15 @@ actions:
       - condition: template
         value_template: "{{ speaker | length > 0 and sound | length > 0 }}"
     then:
+      # Tell CheckBaby before the sound starts, so the level is not taken for the child.
+      - if:
+          - condition: template
+            value_template: "{{ soothing_switch | length > 0 }}"
+        then:
+          - action: switch.turn_on
+            continue_on_error: true
+            target:
+              entity_id: "{{ soothing_switch }}"
       # Fail closed per speaker. A failed volume action aborts only that
       # nested sequence. Successful calls must also yield a safe readback.
       - repeat:
@@ -206,6 +237,14 @@ actions:
         continue_on_error: true
         target:
           entity_id: "{{ speaker }}"
+      - if:
+          - condition: template
+            value_template: "{{ soothing_switch | length > 0 }}"
+        then:
+          - action: switch.turn_off
+            continue_on_error: true
+            target:
+              entity_id: "{{ soothing_switch }}"
   - if:
       - condition: template
         value_template: "{{ night_light | length > 0 }}"

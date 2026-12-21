@@ -68,6 +68,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Ton-Weiterleitung | `switch.baby_ton_weiterleitung` | aus | Spielt den Ton-Stream des Zimmers auf dem Lautsprecher, solange es Geräusch gibt. |
 | Hinweis: wach, aber ruhig | `switch.baby_hinweis_wach_aber_ruhig` | aus | Schickt dem Handy im Dienst einen leisen Hinweis, wenn das Kind aus dem Schlaf aufgewacht und eine Minute lang ruhig geblieben ist (kein Weinen). Kein Alarm. |
 | Hinweis: Wachfenster beginnt | `switch.baby_hinweis_wachfenster_beginnt` | aus | Schickt einen leisen Hinweis, sobald das übliche Wachfenster beginnt (siehe „Meist müde ab“), solange die Überwachung an ist: einmal je Aufwachen, auch über einen Neustart hinweg. Während eines Fensters eingeschaltet, kommt er für dieses Fenster noch. Kein Alarm, und er wird nicht wiederholt, wenn das Handy ihn verpasst hat. |
+| Beruhigungsgeräusch läuft | `switch.baby_beruhigungsgerausch_lauft` | aus | Wird von der Vorlage für sanfte Beruhigung gesetzt, solange ihr Rauschen läuft. Solange er an ist, und 30 s danach, zählt der Pegel im Zimmer nicht als Geräusch oder Aufwachen und hebt den gelernten Grundpegel nicht an; die Weinerkennung bleibt unverändert. Nach einem Neustart aus, und er wirkt höchstens eine Stunde, auch wenn ihn niemand ausschaltet. |
 
 ## Zahlen
 

@@ -890,6 +890,28 @@ async def test_a_child_already_restless_on_reload_is_soothed(
     assert (len(play) == 1) is started
 
 
+async def test_soothing_tells_checkbaby_while_the_sound_plays(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, tmp_path: Path
+) -> None:
+    """#99: the switch is on before the sound starts and off after it stopped."""
+    order: list[str] = []
+
+    async def record(call: ServiceCall) -> None:
+        order.append(f"{call.domain}.{call.service}")
+
+    for domain, service in (("media_player", "play_media"), ("media_player", "media_stop"),
+                            ("switch", "turn_on"), ("switch", "turn_off")):
+        hass.services.async_register(domain, service, record)
+    async_mock_service(hass, "media_player", "volume_set")
+    await _soothing(hass, tmp_path, soothing_switch="switch.test_soothing_sound_playing",
+                    speaker=["media_player.nursery"], sound="/local/white_noise.mp3")
+    hass.states.async_set(STATE, "restless")
+    await soothe_advance(hass, freezer, 34)
+    hass.states.async_set(STATE, "asleep")
+    await soothe_advance(hass, freezer, 4)
+    assert order == ["switch.turn_on", "media_player.play_media", "media_player.media_stop", "switch.turn_off"]
+
+
 # -- Cross-source and delayed-dispatch regressions -----------------------
 
 

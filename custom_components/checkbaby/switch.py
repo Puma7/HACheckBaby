@@ -33,7 +33,7 @@ async def async_setup_entry(
 ) -> None:
     """Add the switches of one child."""
     coordinator = entry.runtime_data.coordinator
-    async_add_entities(CheckBabySwitch(coordinator, *switch) for switch in SWITCHES)
+    async_add_entities([*(CheckBabySwitch(coordinator, *switch) for switch in SWITCHES), SoothingSwitch(coordinator)])
 
 
 class CheckBabySwitch(CheckBabyEntity, SwitchEntity):
@@ -60,4 +60,33 @@ class CheckBabySwitch(CheckBabyEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Switch the setting off."""
         await self.coordinator.async_set_setting(self._field, False)
+        self.async_write_ha_state()
+
+
+class SoothingSwitch(CheckBabyEntity, SwitchEntity):
+    """Set by the gentle-soothing blueprint while its sound plays.
+
+    The microphone then hears the sound, not the child: the level does not
+    count as noise or a wake-up and the noise floor does not learn it.
+    Crying detection is not affected. Off after a restart.
+    """
+
+    def __init__(self, coordinator: CheckBabyCoordinator) -> None:
+        """Bind to the child."""
+        super().__init__(coordinator, "soothing")
+        self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        """Return whether the soothing sound is reported as playing."""
+        return self.coordinator.soothing
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """The soothing sound starts."""
+        self.coordinator.set_soothing(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """The soothing sound stopped."""
+        self.coordinator.set_soothing(False)
         self.async_write_ha_state()
