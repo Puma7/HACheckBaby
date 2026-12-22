@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>CheckBaby radar installer</title>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="esp-web-tools/install-button.js"></script>
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<header>
+  <strong>CheckBaby</strong>
+  <nav aria-label="Language / Sprache">
+    <button type="button" data-lang="en" lang="en">English</button>
+    <button type="button" data-lang="de" lang="de">Deutsch</button>
+  </nav>
+</header>
+
+<main lang="en">
+  <h1>Install the CheckBaby radar</h1>
+  <p class="lead">Connect the kit to this computer, press one button and enter your Wi-Fi. You need no programming and no other software.</p>
+
+  <section class="notice">
+    <h2>Read this first</h2>
+    <ul>
+      <li><strong>This is not a medical device.</strong> The radar gives a breathing-movement hint. It has not been tested on babies and can fail without warning. Leave the breathing-movement alert in CheckBaby switched off. If your child was born early or is ill, rely only on what your clinic gave you.</li>
+      <li><strong>This firmware is an experiment.</strong> It is built and checked automatically. Nobody has reported yet that this page worked with a real kit.</li>
+      <li>It replaces the firmware on the kit's controller and erases its settings. The radar module's own firmware is not touched. <a href="#back-en">There is a way back.</a></li>
+    </ul>
+  </section>
+
+  <ol class="steps">
+    <li>
+      <h2>Get these three things</h2>
+      <ul>
+        <li>The <a href="https://www.seeedstudio.com/MR60BHA2-60GHz-mmWave-Sensor-Breathing-and-Heartbeat-Module-p-5945.html">Seeed Studio MR60BHA2 kit</a> with the small XIAO ESP32-C6 board inside. Other radars do not work with this page.</li>
+        <li>A USB-C cable that also carries data. Many charging cables do not.</li>
+        <li>A computer with Chrome or Edge. Phones and tablets do not work.</li>
+      </ul>
+    </li>
+    <li>
+      <h2>Install</h2>
+      <p>Connect the kit. Press the button, choose the entry with <b>USB JTAG</b> in its name and then <b>Install CheckBaby Radar</b>. It takes a few minutes. Do not pull the cable.</p>
+      <label class="consent"><input type="checkbox"> I have read the notes above. The breathing-movement alert stays off.</label>
+      <div class="install"></div>
+    </li>
+    <li>
+      <h2>Enter your Wi-Fi</h2>
+      <p>The same window asks for it after the installation. The kit needs a network on 2.4 GHz. The password goes through the cable into the kit and nowhere else.</p>
+    </li>
+    <li>
+      <h2>Add it to Home Assistant</h2>
+      <p>Home Assistant finds the kit within a minute. Open <a href="https://my.home-assistant.io/redirect/integrations/">Devices &amp; services</a> and press <b>Add</b> at "CheckBaby Radar". Home Assistant then sets up an encrypted connection by itself.</p>
+    </li>
+    <li>
+      <h2>Choose it in CheckBaby</h2>
+      <p>Start the setup of CheckBaby and tick <b>Radar</b>. The kit is already in the list. Put it <strong>at least 1 m away from every part of the cot</strong>, cable included.</p>
+    </li>
+  </ol>
+
+  <section>
+    <h2>If something does not work</h2>
+    <details><summary>The list of devices is empty</summary><p>Try another cable first, then another USB port without a hub. If that does not help, hold the small BOOT button on the board while you plug the cable in.</p></details>
+    <details><summary>The Wi-Fi is not found or not accepted</summary><p>The kit cannot see networks on 5 GHz. Move it closer to the router for the setup. To change the Wi-Fi later, connect the kit here again, press the button and choose <b>Change Wi-Fi</b>.</p></details>
+    <details><summary>Home Assistant does not find the kit</summary><p>Both have to be in the same network, and not in a guest network. Unplug the kit and plug it in again.</p></details>
+    <details><summary>How do updates work?</summary><p>Home Assistant shows them like any other update. Nothing is installed without your click. If the new version does not reach Home Assistant or the radar within 10 minutes, the previous one comes back by itself.</p></details>
+    <details id="back-en"><summary>I want the original firmware back</summary><p>Seeed has <a href="https://limengdu.github.io/MR60BHA2_ESPHome_external_components/">a page like this one</a> for its own firmware (linked from its <a href="https://wiki.seeedstudio.com/ha_with_mr60bha2/">instructions</a>). If the kit runs firmware you built yourself, <a href="https://github.com/Puma7/HACheckBaby/blob/main/docs/development/ota-and-runtime.md#once-over-usb-at-the-bench">make a full backup</a> before you install anything here.</p></details>
+  </section>
+
+  <footer>
+    <p>Firmware version <span class="version">unknown</span> · <a href="https://github.com/Puma7/HACheckBaby/tree/main/esphome">Source code</a> · Installs with <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a></p>
+    <p>This page contains no tracking and loads nothing from other servers. GitHub delivers it and sees your IP address.</p>
+  </footer>
+</main>
+
+<main lang="de">
+  <h1>CheckBaby-Radar installieren</h1>
+  <p class="lead">Schließ das Gerät an diesen Computer an, drück einen Knopf und gib dein WLAN ein. Du musst nichts programmieren und nichts weiter installieren.</p>
+
+  <section class="notice">
+    <h2>Lies das zuerst</h2>
+    <ul>
+      <li><strong>Das ist kein Medizinprodukt.</strong> Das Radar gibt einen Hinweis auf Atembewegungen. Es wurde nicht an Babys geprüft und kann ohne Warnung ausfallen. Lass den Atembewegungs-Alarm in CheckBaby ausgeschaltet. Kam dein Kind zu früh oder ist es krank, verlass dich nur auf das, was dir die Klinik mitgegeben hat.</li>
+      <li><strong>Diese Firmware ist ein Versuch.</strong> Sie wird automatisch gebaut und geprüft. Noch hat niemand gemeldet, dass diese Seite mit einem echten Gerät funktioniert hat.</li>
+      <li>Sie ersetzt die Firmware auf der Steuerplatine und löscht deren Einstellungen. Die eigene Firmware des Radarmoduls bleibt unberührt. <a href="#back-de">Es gibt einen Weg zurück.</a></li>
+    </ul>
+  </section>
+
+  <ol class="steps">
+    <li>
+      <h2>Leg drei Dinge bereit</h2>
+      <ul>
+        <li>Das <a href="https://www.seeedstudio.com/MR60BHA2-60GHz-mmWave-Sensor-Breathing-and-Heartbeat-Module-p-5945.html">MR60BHA2-Kit von Seeed Studio</a> mit der kleinen Platine XIAO ESP32-C6. Andere Radargeräte funktionieren hier nicht.</li>
+        <li>Ein USB-C-Kabel, das auch Daten überträgt. Viele Ladekabel tun das nicht.</li>
+        <li>Einen Computer mit Chrome oder Edge. Handys und Tablets gehen nicht.</li>
+      </ul>
+    </li>
+    <li>
+      <h2>Installieren</h2>
+      <p>Schließ das Gerät an. Drück den Knopf, wähle den Eintrag mit <b>USB JTAG</b> im Namen und dann <b>Install CheckBaby Radar</b>. Es dauert ein paar Minuten. Zieh das Kabel nicht ab. Die Fenster dabei sind auf Englisch.</p>
+      <label class="consent"><input type="checkbox"> Ich habe die Hinweise oben gelesen. Der Atembewegungs-Alarm bleibt aus.</label>
+      <div class="install"></div>
+    </li>
+    <li>
+      <h2>WLAN eingeben</h2>
+      <p>Nach der Installation fragt dasselbe Fenster danach. Das Gerät braucht ein Netz mit 2,4 GHz. Das Passwort geht über das Kabel in das Gerät und sonst nirgendwohin.</p>
+    </li>
+    <li>
+      <h2>Zu Home Assistant hinzufügen</h2>
+      <p>Home Assistant findet das Gerät innerhalb einer Minute. Öffne <a href="https://my.home-assistant.io/redirect/integrations/">Geräte &amp; Dienste</a> und drück bei „CheckBaby Radar“ auf <b>Hinzufügen</b>. Die verschlüsselte Verbindung richtet Home Assistant danach selbst ein.</p>
+    </li>
+    <li>
+      <h2>In CheckBaby auswählen</h2>
+      <p>Starte die Einrichtung von CheckBaby und kreuze <b>Radar</b> an. Das Gerät steht schon in der Liste. Stell es <strong>mindestens 1 m von jedem Teil des Bettes entfernt</strong> auf, auch das Kabel.</p>
+    </li>
+  </ol>
+
+  <section>
+    <h2>Wenn etwas nicht klappt</h2>
+    <details><summary>Die Liste der Geräte ist leer</summary><p>Nimm zuerst ein anderes Kabel, dann einen anderen USB-Anschluss ohne Verteiler. Hilft das nicht, halte den kleinen Knopf BOOT auf der Platine gedrückt, während du das Kabel einsteckst.</p></details>
+    <details><summary>Das WLAN wird nicht gefunden oder nicht angenommen</summary><p>Netze mit 5 GHz kann das Gerät nicht sehen. Stell es für die Einrichtung näher an den Router. Willst du das WLAN später ändern, schließ das Gerät wieder hier an, drück den Knopf und wähle <b>Change Wi-Fi</b>.</p></details>
+    <details><summary>Home Assistant findet das Gerät nicht</summary><p>Beide müssen im selben Netz sein, und nicht im Gastnetz. Zieh das Gerät ab und steck es wieder an.</p></details>
+    <details><summary>Wie kommen Updates?</summary><p>Home Assistant zeigt sie wie jedes andere Update. Ohne deinen Klick wird nichts installiert. Erreicht die neue Version Home Assistant oder das Radar nicht innerhalb von 10 Minuten, kommt die vorherige von selbst zurück.</p></details>
+    <details id="back-de"><summary>Ich will die ursprüngliche Firmware zurück</summary><p>Seeed hat für seine eigene Firmware <a href="https://limengdu.github.io/MR60BHA2_ESPHome_external_components/">eine Seite wie diese</a> (verlinkt aus der <a href="https://wiki.seeedstudio.com/ha_with_mr60bha2/">Anleitung</a>). Läuft auf dem Gerät eine selbst gebaute Firmware, <a href="https://github.com/Puma7/HACheckBaby/blob/main/docs/development/ota-and-runtime.de.md#einmalig-per-usb-am-prüfstand">mach vorher eine vollständige Sicherung</a>.</p></details>
+  </section>
+
+  <footer>
+    <p>Firmware-Version <span class="version">unbekannt</span> · <a href="https://github.com/Puma7/HACheckBaby/tree/main/esphome">Quellcode</a> · Installiert mit <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a></p>
+    <p>Diese Seite enthält kein Tracking und lädt nichts von anderen Servern. GitHub liefert sie aus und sieht dabei deine IP-Adresse.</p>
+  </footer>
+</main>
+</body>
+</html>

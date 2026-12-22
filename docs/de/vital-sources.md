@@ -144,7 +144,7 @@ Die Untergrenze von 20 Sekunden ist eine Softwareeinstellung. Mess- und Zustellz
 
 Ein 60-GHz-Radarmodul, als Kit mit einem XIAO ESP32-C6 erhältlich.
 
-[ESPHome](../../esphome/README.de.md) auf dem XIAO ESP32-C6 liest das geschlossene Radarmodul per UART aus. Die eigene Komponente ist experimentell. Ein Update des XIAO ändert die Firmware des Radarmoduls nicht.
+[ESPHome](../../esphome/README.de.md) auf dem XIAO ESP32-C6 liest das geschlossene Radarmodul per UART aus. Die eigene Komponente ist experimentell. Die [Installationsseite](https://puma7.github.io/HACheckBaby/) bringt sie aus dem Browser auf das Kit. Ein Update des XIAO ändert die Firmware des Radarmoduls nicht.
 
 Wer stattdessen zunächst bei der Werks-Firmware von Seeed bleibt: Eine einfache Beispielkonfiguration liegt in [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml); die bekannten Grenzen der Werks-Firmware stehen unten.
 
