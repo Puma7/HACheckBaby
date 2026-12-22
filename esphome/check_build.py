@@ -144,12 +144,35 @@ def compile_c6(folder: Path) -> None:
         result = subprocess.run([*command, "config", "weak.yaml"], cwd=folder, capture_output=True, text=True)
         if not result.returncode or message not in result.stdout + result.stderr:
             raise ValueError(f"Failed to reject a weakened update guard ({bad.strip()})")
+    # One image, one judge: a second guard could undo what the first has confirmed.
+    for guards in (1, 2):
+        (folder / "two.yaml").write_text(two_hubs(CUSTOM.read_text(encoding="utf-8"), guards=guards), encoding="utf-8")
+        result = subprocess.run([*command, "config", "two.yaml"], cwd=folder, capture_output=True, text=True)
+        refused = bool(result.returncode) and "Only one radar hub" in result.stdout + result.stderr
+        if refused != (guards == 2) or (guards == 1 and result.returncode):
+            raise ValueError(f"Two radar hubs with {guards} update guard(s) were not handled as expected")
     subprocess.run([*command, "compile", CUSTOM.name], cwd=folder, check=True)
     check_image_fits(folder)
     # Separate synthetic link probe. Nothing is injected into the live image.
     shutil.copyfile(PROBE, folder / PROBE.name)
     shutil.copyfile(PROBE.with_name("c6_crossings.h"), folder / "c6_crossings.h")
     subprocess.run([*command, "compile", PROBE.name], cwd=folder, check=True)
+
+
+def two_hubs(text: str, *, guards: int) -> str:
+    """The template with a second radar; the update guard sits in one hub or in both."""
+    lines = text.splitlines()
+    start = lines.index("checkbaby_mr60bha2:")
+    end = next(i for i in range(start + 1, len(lines)) if lines[i] and lines[i][0] not in " #")
+    hub = [line for line in lines[start + 1 : end] if line.strip() and not line.lstrip().startswith("#")]
+    first = ["  - " + hub[0].strip(), *("  " + line for line in hub[1:])]
+    second = [line.replace("radar_hub", "second_hub").replace("mr60bha2_uart", "second_uart") for line in first]
+    if guards == 1:
+        second = second[: second.index("    update_guard:")]
+    uart = lines.index("uart:")
+    pins = ["uart:", "  - id: second_uart", "    tx_pin: GPIO18", "    rx_pin: GPIO20", "    baud_rate: 115200"]
+    port = ["  - " + lines[uart + 1].strip(), *("  " + line for line in lines[uart + 2 : uart + 8])]
+    return "\n".join([*lines[:uart], *pins, *port, *lines[uart + 8 : start + 1], *first, *second, *lines[end:]])
 
 
 def check_image_fits(folder: Path) -> None:
