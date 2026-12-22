@@ -394,6 +394,13 @@ class Notifier:
         payload = {"title": title, "message": message, "data": {"tag": tag}}
         await self._async_notify(self.services_for(audience), payload)
 
+    async def async_tell_phone(self, service: str, message: str, *, topic: str) -> bool:
+        """A note that concerns only this one phone. Returns whether its service took it."""
+        title = alert_title(self._hass.config.language, self._coordinator.child_name, AlertLevel.INFO)
+        tag = f"checkbaby_{self._coordinator.config_entry.entry_id}_{topic}"
+        sent, _ = await self._async_notify([service], {"title": title, "message": message, "data": {"tag": tag}})
+        return bool(sent)
+
     async def _async_notify(
         self, services: list[str], payload: dict[str, Any], *,
         spoken: list[tuple[str, dict[str, Any]]] | None = None,
