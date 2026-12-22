@@ -39,7 +39,7 @@ Das Feld **Herzraten-Sensor (Radar)** wird als „Herzrate (Schätzung)“ angez
 
 Die Vital-Engine ist ein eigenes Programm im Ordner `engine/` des Repositorys. Sie liest den niedrig aufgelösten Stream der Kamera, betrachtet einen Bildausschnitt über dem Oberkörper des Kindes und veröffentlicht, ob sie dort eine periodische Bewegung im Bereich der Atmung sieht. Sie läuft bewusst außerhalb von Home Assistant: Video in Home Assistant zu dekodieren, würde bei einem Fehler deine gesamte Hausautomation gefährden.
 
-Ihre Signalverarbeitung wurde nur mit künstlichen Signalen getestet. Sie hat noch nie eine echte Kamera, einen echten Raum oder ein echtes Kind gesehen, und ihre Schwellen sind an künstlichen Daten eingestellt. Die Verpackung als Home-Assistant-Add-on ist ungetestet. Wie du sie startest, was genau getestet wurde und ihre eigene Liste von Grenzen stehen in [`engine/README.md`](../../engine/README.md) (englisch).
+Ihre Signalverarbeitung wurde nur mit künstlichen Signalen getestet. Sie hat noch nie eine echte Kamera, einen echten Raum oder ein echtes Kind gesehen, und ihre Schwellen sind an künstlichen Daten eingestellt. Die Verpackung als Home-Assistant-App (früher Add-on genannt) ist ungetestet. Wie du sie startest, was genau getestet wurde und ihre eigene Liste von Grenzen stehen in [`engine/README.md`](../../engine/README.md) (englisch).
 
 **Beim Wechsel von Engine 0.1.0** musst du Integration und Engine zusammen aktualisieren. Plane einen vorübergehenden Ausfall des Videohinweises ein und stelle die unabhängige Aufsicht sicher. Die Integration verwirft ältere Nachrichten ohne das Pflichtfeld `synthetic`. Baue das Container-Image der Engine mit Version 0.2.0 neu und starte es. Prüfe nach dem ersten Analysefenster (Standard 12 Sekunden), ob neue Messungen ankommen und Home Assistant keine Engine-Störung meldet. Beende ein eventuell laufendes Testmuster vor der Prüfung des Live-Betriebs.
 
@@ -236,7 +236,7 @@ Belasse die ersten beiden Vorlagen im Aufzeichnungsmodus. Ihre Schwellen sind ex
 
 ### Aqara FP2
 
-Der FP2 meldet Präsenz und Zonen lokal über HomeKit. Seine Atemrate, Herzrate und Schlafphase gibt es nur in der Aqara-Cloud; ein Community-Add-on (SleepRadar) liest sie von dort.
+Der FP2 meldet Präsenz und Zonen lokal über HomeKit. Seine Atemrate, Herzrate und Schlafphase gibt es nur in der Aqara-Cloud; eine Community-App (früher Add-on genannt), SleepRadar, liest sie von dort.
 
 - Lokal ist er als **Präsenzsensor für das Bett** nützlich („liegt im Bett").
 - Seine Vitaldaten über die Cloud sind bestenfalls experimentell: Sie hängen vom Internet ab, sind für Erwachsene ausgewertet, und ihre Verzögerung ist unbekannt. Nutze sie nicht als alleinigen Grund für einen Alarm.

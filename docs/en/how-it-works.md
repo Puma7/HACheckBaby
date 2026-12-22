@@ -81,7 +81,7 @@ Nothing is sent. The alert shows in the two sensors and in the event log of the 
 
 ### Warning
 
-1. **At once:** a notification to the phone that is on duty (to all phones if "On duty" is "Everyone", and always to all in babysitter mode). It carries the camera picture (unless you turned off "Attach camera picture to notifications" under **Configure → Who is told**) and three buttons: **Seen**, **Quiet for 5 min** and **Live**, which opens your dashboard. On iOS it is sent as time-sensitive.
+1. **At once:** a notification to the phone that is on duty (to all phones if "On duty" is "Everyone", and always to all in babysitter mode). It carries the camera picture (unless you turned off "Show camera snapshot in push notifications" under **Configure → Who is told**) and three buttons: **Seen**, **Quiet for 5 min** and **Live**, which opens your dashboard. On iOS it is sent as time-sensitive.
 2. **Local alarm.** Crying, leaving the bed, an unattended empty bed, a pet in bed or an airway risk can activate local devices after 60 seconds without a response. In local-only mode or when internet loss is detected, they are requested immediately.
 3. **After 180 seconds without a reaction** (the number "Escalate to everyone after", 60 to 600 seconds): the notification is sent once more, now to all phones.
 
@@ -89,9 +89,11 @@ If a notified warning returns within 120 seconds of clearing, the first push can
 
 ### Critical
 
-1. **At once:** a notification to all phones, whoever is on duty, with the buttons **Seen** and **Live**. A critical alert cannot be held back, so there is no button for it. On iOS it is sent as a critical alert at full volume, on Android on the channel `alarm_stream`, so that it sounds through silent mode and Do Not Disturb. For Android phones whose Do Not Disturb still mutes `alarm_stream`, you can additionally tick them under **Configure → Who is told → Android phones: also read critical alerts aloud (TTS)** (`alarm_stream_max`). Both need permissions on the phone, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
+1. **At once:** a notification to all phones, whoever is on duty, with the buttons **Seen** and **Live**. A critical alert cannot be held back, so there is no button for it. On iOS it is sent as a critical alert at full volume, on Android on the channel `alarm_stream`, so that it sounds through silent mode and Do Not Disturb. For Android phones whose Do Not Disturb still mutes `alarm_stream`, you can additionally tick them under **Configure → Who is told → Android alarm speech on critical alerts (optional)** (`alarm_stream_max`). Both need permissions on the phone, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
 2. **Every 30 seconds** the notification is repeated until someone acknowledges it or the cause ends. After ten minutes it is repeated once a minute, and after an hour every five minutes, because the push service accepts only 500 messages per phone and day. The local alarm goes on without a break.
-3. **Local alarm.** The normal delay is 60 seconds from the first unanswered notification, including a preceding warning. CheckBaby can request the local alarm immediately if there is no phone route, internet loss is detected or all critical push calls fail. Check the physical output separately.
+3. **Local alarm.** It normally switches on 60 seconds after the first notification that nobody answered. A preceding warning counts too. It switches on without this wait in three cases: there is no phone that Home Assistant can notify, no phone's notify service accepts the message within a few seconds, or your internet sensor reports that the connection is down. Test for yourself that you can hear or see the device.
+
+   **CheckBaby often does not notice that a push has failed.** If Apple's or Google's servers cannot be reached or refuse a message, Home Assistant usually only writes this into its log. CheckBaby then believes that the message was sent, and the local alarm waits the full 60 seconds. We therefore strongly recommend two things: a **local alarm** in your bedroom, and an **internet sensor**, so that this alarm does not wait when the internet is down. How to set up both is under [Installation](installation.md#if-the-internet-fails).
 
 Critical alerts are never held back by snooze or by the 120-second rule.
 
@@ -130,7 +132,7 @@ Every warning and every critical alert also appears in Home Assistant's own noti
 - The entry is created when the alert is first sent, and renewed when the alert rises a level.
 - It is removed when the alert ends, when someone taps "Seen", or when the warning is held back with "Quiet for 5 min".
 - The same goes for every phone that received the alert, also a babysitter's after babysitter mode has ended.
-- A **test alert** writes a second entry, the delivery report. It lists which notify services accepted the message, which could not be reached, which local alarm devices are set and which of them are unreachable, and it says what to check on the phone if nothing showed up there. The report stays after the test is answered. "Accepted" means that Home Assistant handed the message over without an error; whether it showed up on the phone is something only you can see.
+- A **test alert** writes a second entry, the delivery report. It lists which notify services accepted the message, which could not be reached, which local alarm devices are set and which of them are unreachable, and it says what to check on the phone if nothing showed up there. The report stays after the test is answered. "Accepted" means that Home Assistant took the message and reported no error to CheckBaby. If it got lost on the way to Apple or Google, only the log of Home Assistant says so. Whether it showed up on the phone is something only you can see.
 - The results of the buttons "Quick check", "Send night report" and "AI check now" appear there too, see [Entities and actions](entities-and-actions.md#buttons).
 
 These entries make no sound. They are a place to look, not an alarm.
