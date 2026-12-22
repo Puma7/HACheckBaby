@@ -4,7 +4,7 @@
 
 Frigate hört und sieht: Es erkennt Weinen im Ton der Kamera, misst den Geräuschpegel und erkennt Bewegung. CheckBaby verarbeitet selbst weder Ton noch Bild. Es abonniert, was Frigate per MQTT veröffentlicht, und entscheidet, was das für das Kind bedeutet.
 
-Die MQTT-Themen unten sind die aus dem Code. Sie folgen der Frigate-Dokumentation und wurden noch nicht an einem laufenden Frigate überprüft. Veröffentlicht deine Frigate-Version etwas anderes, meldet CheckBaby eine Störung der Überwachung, statt still zu bleiben. Thema und Nutzlast, die du dann siehst, sind die wichtigste Angabe für einen Fehlerbericht.
+Die MQTT-Themen unten sind die aus dem Code. Sie folgen der Frigate-Dokumentation und wurden im Dezember 2026 mit dem Quelltext von Frigate 0.16.4, 0.17.2 und 0.18.4 verglichen, aber noch nicht an einem laufenden Frigate überprüft. Veröffentlicht deine Frigate-Version etwas anderes, meldet CheckBaby eine Störung der Überwachung, statt still zu bleiben. Thema und Nutzlast, die du dann siehst, sind die wichtigste Angabe für einen Fehlerbericht.
 
 ## Was CheckBaby liest
 
@@ -17,10 +17,15 @@ Die MQTT-Themen unten sind die aus dem Code. Sie folgen der Frigate-Dokumentatio
 | `<präfix>/<kamera>/audio/yell` *(und `…/scream`)* | `ON` / `OFF` | Schreien ist zu hören. Frigates Standard-Audiokarte nennt Schreien `yell`; `scream` wird für eigene Karten weiter mitgehört. Es zählt wie Weinen, mit kürzerer Bestätigungszeit. |
 | `<präfix>/<kamera>/audio/cough` | `ON` / `OFF` | Husten. Jeder Wechsel auf `ON` zählt als ein Hustenanfall für den Sensor „Husten heute Nacht“ und den Nachtbericht. Löst nie einen Alarm aus. |
 | `<präfix>/<kamera>/audio/dBFS` | eine Zahl | Geräuschpegel. Speist den Pegelsensor, den gelernten Grundpegel und „laut“. Exakt `0.0` dBFS (Frigates Wert bei digitaler Stille / stummem Mikrofon) zählt nicht als laut, löst aber nach zehn Minuten `microphone` aus. Zugleich der Beleg für die Ausfallüberwachung, dass Ton ankommt. |
-| `<präfix>/<kamera>/status/audio`, `<präfix>/<kamera>/audio/state` | `online` / `offline` / `disabled`, `ON` / `OFF` | Optional (ab Frigate 0.17): meldet `audio_level` sofort als gestört, sobald die Audio-Pipeline offline geht oder abgeschaltet wird. Für die Entwarnung braucht es weiterhin echte `dBFS`-Werte. |
+| `<präfix>/<kamera>/status/audio`, `<präfix>/<kamera>/audio/state` | `online` / `offline` / `disabled`, `ON` / `OFF` | Optional (ab Frigate 0.17): meldet `audio_level` sofort als gestört, sobald die Audio-Pipeline offline geht oder abgeschaltet wird. Für die Entwarnung braucht es weiterhin echte `dBFS`-Werte. Frigate sagt nur einmal `online`; wurde das verpasst, beenden auch zehn Sekunden mit echten `dBFS`-Werten die Störung. |
+| `<präfix>/audio_detections` | JSON: was gerade zu hören ist, je Kamera | Optional (ab Frigate 0.17): die Antwort auf `<präfix>/onConnect`. Sie kann Weinen oder Schreien nur hinzufügen, nie beenden. |
 | `<präfix>/<kamera>/motion` | `ON` / `OFF` | Bewegung im Bild. |
 | `<präfix>/<kamera>/person` | eine Anzahl | Nur wenn „Eine von der Kamera erkannte Person zählt als Betreuung" an ist: Eine Anzahl über null heißt, jemand ist beim Kind. |
 | `<präfix>/<zone>/cat`, `<präfix>/<zone>/dog` | eine Anzahl | Nur wenn eine Bett-Zone gesetzt ist: Eine Anzahl über null löst die Warnung „Haustier im Bett" aus. |
+
+**CheckBaby sendet eine einzige Nachricht:** eine leere an `<präfix>/onConnect`, immer wenn Frigate `online` meldet oder Home Assistant sich verbindet. Frigate ab 0.17 antwortet mit dem, was es in diesem Moment hört. So ist auch Weinen bekannt, das begann, während Home Assistant oder die Verbindung weg war. Frigate 0.16 antwortet darauf nicht; dort fällt solches Weinen erst auf, wenn Frigate es neu meldet. Der gestiegene Geräuschpegel zählt trotzdem als „laut“.
+
+**Wenn Frigate neu startet oder die Verbindung verliert,** vergisst CheckBaby, dass jemand weint, sich bewegt oder im Bett ist, bis Frigate es wieder meldet. Ein Alarm, auf den niemand reagiert hat, bleibt bestehen.
 
 Nutzlasten, die sich nicht lesen lassen (keine Zahl, wo eine Zahl erwartet wird), werden ignoriert.
 

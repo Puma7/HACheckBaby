@@ -416,6 +416,23 @@ async def frigate_outage(run: Run) -> None:
     await run.until("monitoring recovers when Frigate is back", lambda: run.state("binary_sensor", "monitoring_problem") == "off", 15)
     await run.quiet_down()
 
+    def crying() -> bool:
+        return bool(run.state("binary_sensor", "crying") == "on")
+
+    run.sim.cry(True)
+    await run.until("crying is heard before Frigate restarts", crying, 5)
+    run.sim.reconnect(restarted=True)
+    run.sim.level = -50.0
+    await run.until("crying does not outlive a Frigate that restarts without saying so", lambda: not crying(), 10)
+    run.sim.cry(True)
+    await run.until("crying is heard before Frigate loses the broker", crying, 5)
+    lost = run.coordinator.monitor.signals.crying.since
+    run.sim.reconnect(restarted=False)
+    await run.until("crying that goes on is known again after the connection was lost",
+                    lambda: crying() and run.coordinator.monitor.signals.crying.since > lost, 10)
+    run.sim.cry(False)
+    await run.quiet_down()
+
     run.sim.sound(False)
     await run.until("a camera that goes silent is reported", lambda: "audio_level" in run.coordinator.monitor.problems, 80, not_before=50.0)
     run.sim.sound(True)
