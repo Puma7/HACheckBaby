@@ -50,8 +50,13 @@ def build_push(
     dashboard_path: str,
     include_image: bool = True,
     action_id: str = "",
+    clip: str | None = None,
 ) -> dict[str, Any]:
-    """Return the service data for notify.mobile_app_*."""
+    """Return the service data for notify.mobile_app_*.
+
+    With a clip it is the quiet second message of a warning: it takes the place
+    of the first one without sounding again.
+    """
     action_target = f"{entry_id}_{action_id}" if action_id else entry_id
     actions = [
         {"action": f"{ACTION_ACK}_{action_target}", "title": text(language, "action_ack")},
@@ -80,6 +85,13 @@ def build_push(
         data["push"] = {"interruption-level": "time-sensitive"}
         data["channel"] = "CheckBaby"
         data["importance"] = "high"
+    if clip is not None:
+        # Android would show only one of the two; iOS would open the live camera instead of the clip.
+        data.pop("image", None)
+        data.pop("entity_id", None)
+        data["video"] = clip
+        data["alert_once"] = True
+        data["push"] = {"sound": "none", "interruption-level": "active"}
     return {
         "title": alert_title(language, child, level),
         "message": alert_message(language, child, kind, level, detail),

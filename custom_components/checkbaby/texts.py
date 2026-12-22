@@ -353,9 +353,7 @@ def duration_text(language: str, seconds: float) -> str:
     minutes = max(0, int(seconds // 60))
     if minutes >= 60:
         return text(language, "duration_hours", hours=minutes // 60, minutes=minutes % 60)
-    if minutes > 1:
-        return text(language, "duration_minutes", minutes=minutes)
-    return text(language, "duration_minute" if minutes else "duration_now")
+    return text(language, "duration_minute" if minutes == 1 else "duration_minutes", minutes=minutes)
 
 
 def function_test_text(language: str, child: str, result: dict[str, Any]) -> str:

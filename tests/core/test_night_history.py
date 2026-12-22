@@ -103,7 +103,10 @@ def test_broken_stored_data_is_dropped() -> None:
     assert history.nights == []
     history.restore({"nights": [{"coughs": 1}, {"night": 5.0, "breath_rate": "31.5"}], "breath": "x"})
     assert history.nights == [
-        {"night": 5.0, "coughs": 0, "slept_s": 0, "wakeups": 0, "breath_rate": 31.5, "heart_rate": None}
+        {
+            "night": 5.0, "coughs": 0, "slept_s": 0, "wakeups": 0, "breath_rate": 31.5, "heart_rate": None,
+            "cried_s": None, "longest_s": None,
+        }
     ]
     assert history.means(5.0) == (None, None)
 
