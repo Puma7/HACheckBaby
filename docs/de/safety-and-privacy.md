@@ -49,7 +49,7 @@ Alles wird bei dir zu Hause verarbeitet, mit einer Ausnahme, die du selbst einsc
 | Daten | Wo sie liegen |
 |---|---|
 | Kamerabild und Ton | In der Kamera, in Frigate und in Home Assistant. Aufzeichnung und Aufbewahrung sind Einstellungen von Frigate; CheckBaby nimmt nur das kurze Video einer Warnung auf, falls du das einschaltest. |
-| Video einer Warnung (standardmäßig aus) | Im Medienordner von Home Assistant, bis der letzte Alarm zu Ende ist, höchstens eines je Kind. Bis dahin können es alle öffnen, die dort angemeldet sind. |
+| Video einer Warnung (standardmäßig aus) | In einem Zwischenspeicher-Ordner von Home Assistant, bis der letzte Alarm zu Ende ist, höchstens eines je Kind. Öffnen können es nur diejenigen, die das Kind in Home Assistant sehen dürfen. In Sicherungen ist es nicht enthalten. |
 | Was du dem Kind sagst | Eine Minute im Arbeitsspeicher. |
 | Name und Geburtsdatum des Kindes | In der Konfiguration von Home Assistant. |
 | Einstellungen, aktive Alarme, Schlafprotokoll, gelernter Grundpegel | In einer Datei im Speicherordner von Home Assistant. Wird gelöscht, wenn du den Eintrag entfernst. |

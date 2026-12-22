@@ -19,6 +19,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.loader import async_get_integration
 
 from .access import readable_entry
+from .clips import ClipView
 from .const import DOMAIN, PANEL_PATH, VIEW_KEEPALIVE
 from .models import CheckBabyConfigEntry
 from .nights import nights_csv, nights_report, nights_view
@@ -104,7 +105,7 @@ def async_register_view(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, _subscribe)
     websocket_api.async_register_command(hass, _nights)
     if "http" in hass.config.components:
-        for view in (NightsView, RecordingView, TalkView):
+        for view in (ClipView, NightsView, RecordingView, TalkView):
             hass.http.register_view(view)
 
 

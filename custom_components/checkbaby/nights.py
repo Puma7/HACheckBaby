@@ -15,7 +15,7 @@ from html import escape
 import io
 from typing import Any
 
-from .night_history import MAX_NIGHTS, MIN_NIGHTS, TREND_NIGHTS
+from .night_history import MIN_NIGHTS, TREND_NIGHTS
 from .texts import duration_text, text
 
 SHOWN_NIGHTS = 14
@@ -57,8 +57,8 @@ class Night:
         )
 
 
-def _last(nights: Sequence[Night], count: int) -> list[tuple[date, Night | None]]:
-    """One row per evening up to the newest night.
+def _last(nights: Sequence[Night], count: int | None = None) -> list[tuple[date, Night | None]]:
+    """One row per evening up to the newest night, for the last evenings or for all of them.
 
     A night without any recorded sleep was not monitored. It stays an empty
     row: "slept 0 hours" would be wrong, and leaving it out would hide it.
@@ -69,7 +69,9 @@ def _last(nights: Sequence[Night], count: int) -> list[tuple[date, Night | None]
         return []
     known = {night.evening: night for night in nights if night.slept_s >= _SLEPT_S}
     newest = nights[-1].evening
-    first = max(newest - timedelta(days=count - 1), nights[0].evening)
+    first = nights[0].evening
+    if count is not None:
+        first = max(newest - timedelta(days=count - 1), first)
     days = (newest - first).days + 1
     return [(evening, known.get(evening)) for evening in (first + timedelta(days=i) for i in range(days))]
 
@@ -149,7 +151,7 @@ def nights_csv(language: str, nights: Sequence[Night]) -> str:
     # A German Excel splits at semicolons.
     writer = csv.writer(out, delimiter=";" if language.startswith("de") else ",")
     writer.writerow(text(language, f"nights_csv_{column}") for column in _COLUMNS)
-    for evening, night in _last([night for night in nights if not night.running], MAX_NIGHTS):
+    for evening, night in _last([night for night in nights if not night.running]):
         if night is None:
             writer.writerow([evening.isoformat(), "", "", "", "", ""])
         else:

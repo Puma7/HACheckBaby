@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+import mimetypes
 from pathlib import Path
 from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
+from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
 from custom_components.checkbaby.const import CONF_CAMERA_ENTITY, CONF_CRY_ENTITY, CONF_NOTIFY_SERVICES, CONF_PUSH_CLIP
 from custom_components.checkbaby.types import AlertLevel
@@ -41,8 +44,9 @@ class Camera:
 
 @pytest.fixture
 def camera(hass: HomeAssistant, tmp_path: Path) -> Camera:
-    """A camera and an empty media folder."""
-    hass.config.media_dirs = {"local": str(tmp_path)}
+    """A camera, an empty media folder and an empty configuration folder."""
+    hass.config.media_dirs = {"local": str(tmp_path / "media")}
+    hass.config.config_dir = str(tmp_path / "config")
     stand_in = Camera()
     hass.services.async_register("camera", "record", stand_in.record)
     return stand_in
@@ -62,7 +66,7 @@ async def _warn(hass: HomeAssistant, entry: MockConfigEntry, level: AlertLevel =
 
 
 def _files(tmp_path: Path) -> list[Path]:
-    return [path for path in tmp_path.rglob("*") if path.is_file()]
+    return [path for path in tmp_path.rglob("*") if path.is_file() and path.suffix in (".mp4", ".part")]
 
 
 async def test_a_silent_second_message_brings_the_clip(
@@ -80,7 +84,12 @@ async def test_a_silent_second_message_brings_the_clip(
     assert second["data"]["push"]["sound"] == "none"
     assert not {"image", "entity_id"} & second["data"].keys()
     [file] = _files(tmp_path)
-    assert second["data"]["video"] == f"/media/local/checkbaby/{entry.entry_id}/{file.name}"
+    assert file.parent == tmp_path / "config" / ".cache" / "checkbaby" / entry.entry_id
+    assert second["data"]["video"] == f"/api/checkbaby/clip/{entry.entry_id}/{file.name}"
+    # While it is written it lies in the media folder, where only this keeps others from opening it.
+    written = Path(camera.calls[0]["filename"])
+    assert written.is_relative_to(tmp_path / "media")
+    assert mimetypes.guess_type(written.name) == mimetypes.guess_type(f"{written.name}.tmp") == (None, None)
     assert camera.calls[0]["entity_id"] == "camera.nursery"
     # It goes with the alert.
     coordinator = entry.runtime_data.coordinator
@@ -148,8 +157,45 @@ async def test_nothing_is_left_behind(hass: HomeAssistant, camera: Camera, pushe
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert _files(tmp_path) == []
     # After a crash the next start removes it.
-    left = tmp_path / "checkbaby" / entry.entry_id / "left.mp4"
-    left.parent.mkdir(parents=True)
-    left.write_bytes(b"video")
+    for folder, name in (("media", "left.part"), ("config/.cache", "left.mp4")):
+        left = tmp_path / folder / "checkbaby" / entry.entry_id / name
+        left.parent.mkdir(parents=True)
+        left.write_bytes(b"video")
     assert await hass.config_entries.async_setup(entry.entry_id)
     assert _files(tmp_path) == []
+
+
+async def test_only_who_may_see_the_child_gets_the_clip(
+    hass: HomeAssistant,
+    camera: Camera,
+    pushes: Any,
+    hass_client: ClientSessionGenerator,
+    hass_client_no_auth: ClientSessionGenerator,
+    hass_admin_user: MockUser,
+) -> None:
+    assert await async_setup_component(hass, "http", {})
+    entry = await _start(hass)
+    await _warn(hass, entry)
+    address = pushes[PARENT_A][-1].data["data"]["video"]
+    browser = await hass_client()
+    answer = await browser.get(address)
+    assert (answer.status, answer.content_type, await answer.read()) == (200, "video/mp4", b"video")
+    # Phones ask for parts of a video.
+    assert (await browser.get(address, headers={"Range": "bytes=0-1"})).status == 206
+    assert (await browser.get(address.replace(".mp4", "0.mp4"))).status == 404
+    assert (await (await hass_client_no_auth()).get(address)).status == 401
+    # Somebody who may not see this child.
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({"entities": {"entity_ids": {"camera.nursery": True}}})
+    assert (await browser.get(address)).status == 404
+    hass_admin_user.mock_policy({"entities": True})
+    assert (await browser.get(address)).status == 200
+    await entry.runtime_data.coordinator.notifier.clips.async_discard()
+    assert (await browser.get(address)).status == 404
+
+
+async def test_a_camera_that_writes_nothing(hass: HomeAssistant, camera: Camera, pushes: Any) -> None:
+    entry = await _start(hass)
+    hass.services.async_register("camera", "record", lambda call: None)
+    await _warn(hass, entry)
+    assert len(pushes[PARENT_A]) == 1

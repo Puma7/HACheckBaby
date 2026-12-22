@@ -79,3 +79,10 @@ def test_the_page_for_the_doctor() -> None:
     assert "kein Medizinprodukt" in page
     assert "Atem- und Herzfrequenz fehlen" in page
     assert '<html lang="en">' in nights_report("fr", "Mia", TODAY, [])
+
+
+def test_the_table_holds_every_night_across_a_long_break() -> None:
+    nights = [_night(ago) for ago in range(80, 0, -1) if not 30 <= ago < 50]
+    rows = nights_csv("en", nights).splitlines()[1:]
+    assert len(rows) == 80
+    assert sum(row.endswith(",,,,,") for row in rows) == 20

@@ -49,7 +49,7 @@ Everything is processed in your home, with one exception that you have to switch
 | Data | Where it is |
 |---|---|
 | Camera picture and sound | In the camera, in Frigate and in Home Assistant. Recording and retention are Frigate's settings; CheckBaby records only the short video of a warning, if you switch that on. |
-| Video of a warning (off by default) | In Home Assistant's media folder until the last alert has ended, at most one per child. Until then everyone who is signed in there can open it. |
+| Video of a warning (off by default) | In a cache folder of Home Assistant until the last alert has ended, at most one per child. Only those who may see the child in Home Assistant can open it. It is not part of backups. |
 | What you say to the child | In memory for one minute. |
 | The child's name and birth date | In the configuration of Home Assistant. |
 | Settings, active alerts, sleep log, learned noise floor | In a file in Home Assistant's storage folder. Deleted when you remove the entry. |
