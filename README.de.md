@@ -86,7 +86,7 @@ flowchart LR
 
 ## Wichtige Funktionen
 
-- **5-Schritte-Einrichtung in der Oberfläche (ohne YAML):** Kind-Profil (Neugeborenes / Säugling / Kleinkind), Schlafplätze (mehrere je Kind, mehrere Kinder), Handys bequem per Häkchen, optionale KI-Aufgabe und Zweckbestimmung direkt in Home Assistant einrichten.
+- **Geführte Einrichtung (ohne YAML):** Ankreuzen, was da ist (Kamera, Radar, Sensoren im Zimmer), und nur die Fragen dazu beantworten. Frigate-Kameras und Radargeräte werden von selbst gefunden, und noch vor dem Ende geht ein Testalarm an die Handys. Kind-Profil (Neugeborenes / Säugling / Kleinkind), Schlafplätze (mehrere je Kind, mehrere Kinder), Handys bequem per Häkchen, optionale KI-Aufgabe und Zweckbestimmung direkt in Home Assistant einrichten.
 - **Flexible Quellen — inklusive Nur-Radar-Betrieb:** Funktioniert mit Frigate über MQTT (`audio/crying`, `audio/yell`, `audio/scream`, `audio/cough`, `audio/dBFS`, `status/audio`, Bewegung, Person, Haustier in der Bettzone), einfachen Home-Assistant-Entitäten oder **allein mit einer Radar-/Vitalquelle** ganz ohne Kamera und Mikrofon.
 - **Kind-Zustand & gelernter Grundpegel:** Erkennt `schläft`, `unruhig`, `wach`, `weint`, `betreut`, `nicht im Bett` und `unbekannt` über Zeitdauern statt Einzelereignisse und blendet konstantes weißes Rauschen automatisch aus.
 - **Dreistufige Alarm-Eskalation:**
@@ -159,7 +159,7 @@ Alle Einzelschritte samt erstem Funktionstest stehen unter [**Installation**](do
 
 | Seite | Inhalt |
 |---|---|
-| [Installation](docs/de/installation.md) | Voraussetzungen, HACS/Marketplace-Installation, 5-Schritte-Einrichtung, Funktionstest |
+| [Installation](docs/de/installation.md) | Voraussetzungen, HACS/Marketplace-Installation, geführte Einrichtung, Funktionstest |
 | [Frigate](docs/de/frigate.md) | MQTT-Topics, Frigate-Audio-Konfiguration, Betrieb ohne Frigate |
 | [So funktioniert es](docs/de/how-it-works.md) | Kind-Zustände, Alarmstufen, Eskalation, Watchdog, Grundpegel, Privatmodus |
 | [Entitäten und Aktionen](docs/de/entities-and-actions.md) | Vollständige Übersicht aller Entitäten, Aktionen und Rückgabewerte |

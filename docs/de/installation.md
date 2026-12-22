@@ -9,7 +9,7 @@ Die hier beschriebene Einrichtung wird in einem Labor durchgespielt: einem echte
 ## Der ganze Weg
 
 1. CheckBaby über HACS installieren und Home Assistant neu starten.
-2. Die Integration hinzufügen und fünf kurze Seiten ausfüllen.
+2. Die Integration hinzufügen und ein paar kurze Fragen beantworten. Die Einrichtung schickt dabei einen Testalarm an eure Handys.
 3. **Überwachung** einschalten und einmal **Testalarm** drücken.
 
 Mehr braucht es nicht. Alles Weitere auf dieser Seite erklärt diese drei Schritte. KI-Bewertung, Radarsensor, weitere Schlafplätze und ein Dashboard lassen sich später ergänzen.
@@ -40,7 +40,7 @@ Kein Frigate? CheckBaby läuft auch mit einem Binärsensor, der an ist, solange 
 
 ## Schritt 2: CheckBaby hinzufügen
 
-Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen** und wähle **CheckBaby**. Es folgen fünf Seiten. Angelegt wird erst etwas, wenn du die letzte bestätigst.
+Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen** und wähle **CheckBaby**. Es folgen ein paar kurze Seiten, und nur die, die zu deiner Ausstattung passen. Angelegt wird erst etwas, wenn du die letzte bestätigst.
 
 ### Seite 1: das Kind
 
@@ -51,17 +51,26 @@ Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen** und 
 
 Das Altersprofil bestimmt, welche Alarme gelten: wie eine von der KI-Bewertung gemeldete Bauchlage behandelt wird, und ob ein Kind, das das Bett allein verlässt, eine Warnung auslöst (nur beim Kleinkind). Schwellen ändert es nicht.
 
-### Seite 2: der Schlafplatz
+### Seite 2: Was hast du?
 
-Ein Schlafplatz ist ein Bett mit seiner Kamera und seinen Sensoren. **Fülle für den Anfang drei Felder aus und lass den Rest leer:**
+Hake an, was über das Kind wacht: eine Kamera in Frigate, eine andere Kamera mit Wein-Sensor, ein Radar, Sensoren im Zimmer. Was CheckBaby in Home Assistant findet, ist schon angehakt: die Kameras von Frigate (über dessen Integration oder MQTT) und Radargeräte wie das Seeed MR60BHA2.
 
-| Feld | Was du einträgst |
+Mindestens eine Kamera oder ein Radar ist nötig. Ein Radar allein hört kein Weinen: Behalte dann ein eigenes Babyfon.
+
+### Seite 3: der Schlafplatz
+
+Es erscheinen nur die Felder für deine Ausstattung, so weit wie möglich schon ausgefüllt:
+
+| Angehakt | Wonach gefragt wird |
 |---|---|
-| Name des Schlafplatzes | Zum Beispiel „Beistellbett". |
-| Name der Frigate-Kamera | Der Name der Kamera in der Frigate-Konfiguration, zum Beispiel `kinderzimmer`. Weinen, Geräuschpegel und Bewegung kommen per MQTT aus Frigate. |
-| Kamera-Entität | Die Kamera-Entität in Home Assistant. Sie liefert das Bild in Benachrichtigungen und das Bild für die KI-Bewertung. |
+| Kamera in Frigate | Welche Kamera. Die Kamera-Entität für das Bild kommt aus der Frigate-Integration; gefragt wird nur, wenn sie nicht bekannt ist. |
+| Andere Kamera | Die Kamera-Entität und ein Sensor, der an ist, solange das Kind weint. |
+| Radar | Welches Radar. Seine Sensoren werden von selbst übernommen. Wurde keines gefunden, kannst du die Sensoren von Hand wählen. |
+| Sensoren im Zimmer | Auf einer eigenen Seite: Temperatur, Luftfeuchte, ein Türkontakt und ein Bettsensor. Alles optional. |
 
-Pflicht sind nur der Name und eine Tonquelle (der Name der Frigate-Kamera oder ein Wein-Sensor). Alle anderen Felder sind optional und lassen sich später am Eintrag mit **Schlafplatz ändern** nachtragen:
+### Alle Felder
+
+**Alle Felder zeigen** auf Seite 2, und später **Schlafplatz ändern** am Eintrag, öffnet eine Seite mit allem in vier Gruppen:
 
 | Optionales Feld | Was es bewirkt |
 |---|---|
@@ -77,7 +86,7 @@ Pflicht sind nur der Name und eine Tonquelle (der Name der Frigate-Kamera oder e
 | Adresse des Ton-Streams | Wird von der Ton-Weiterleitung auf einem Lautsprecher abgespielt, zum Beispiel ein Ton-Stream aus go2rtc. |
 | Wein-Sensor, Bewegungssensor, Geräuschpegel-Sensor | Die Alternative zu Frigate. Sie werden ignoriert, solange der Name einer Frigate-Kamera eingetragen ist. |
 
-### Seite 3: wer benachrichtigt wird
+### Seite 4: wer benachrichtigt wird
 
 | Feld | Was du einträgst |
 |---|---|
@@ -90,7 +99,13 @@ Du musst mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen. Ohne e
 
 **Das Handy ist der Hauptalarm.** Ein kritischer Alarm wird so gesendet, dass er trotz „Nicht stören" ertönt. Eine Push-Nachricht läuft normalerweise über die Server von Apple oder Google und braucht deshalb das Internet. Der lokale Alarm ist der Weg, der ganz ohne Internet funktioniert. Mehr zu beidem und zum Empfang von Benachrichtigungen über das Heimnetz steht unter [Wo ein Alarm ankommt](how-it-works.md#wo-ein-alarm-ankommt).
 
-### Seite 4: KI-Bewertung (optional)
+### Seite 5: Ist der Testalarm angekommen?
+
+CheckBaby schickt einen Test an jedes angehakte Handy, sobald du weitergehst. Er ist **so laut wie ein echter Alarm**, auch bei stummem Handy. Schau auf jedes Handy und wähle, was passt: weiter, noch einmal senden, andere Handys wählen oder Hilfe für ein Handy, das still geblieben ist. Die Seite nennt auch Handys, die Home Assistant gar nicht erreichen konnte.
+
+### Seite 6: KI-Bewertung (optional)
+
+Diese Seite erscheint nur mit einer Kamera.
 
 **Zum Überspringen lässt du die Seite leer und gehst weiter.** Alles andere funktioniert auch ohne, und du kannst später darauf zurückkommen.
 
@@ -102,7 +117,7 @@ Ein KI-Modell kann ein Kamerabild ansehen und sagen, ob das Kind auf dem Rücken
 
 Mehr ist nicht nötig. Von da an läuft die Bewertung von selbst, solange die Überwachung an ist.
 
-### Seite 5: der Hinweis zur Zweckbestimmung
+### Letzte Seite: der Hinweis zur Zweckbestimmung
 
 Die letzte Seite sagt, was CheckBaby ist und was nicht. Kreuze „Ich habe das gelesen und verstanden" an, um abzuschließen.
 
@@ -160,7 +175,7 @@ Die Schwellen und Schalter (zum Beispiel, wie lange Weinen bis zur Warnung dauer
 
 ### Die KI-Bewertung nachträglich einrichten
 
-Füge die Integration des Modells hinzu, wie unter Seite 4 beschrieben, öffne dann **Konfigurieren → KI-Bewertung**, wähle das Modell und setze das Häkchen für die Einwilligung. Drücke danach auf der Geräteseite „KI-Check jetzt": Das Ergebnis erscheint in den Benachrichtigungen von Home Assistant. Einzelheiten stehen unter [KI-Bewertung](ai-assessment.md#einrichten).
+Füge die Integration des Modells hinzu, wie unter Seite 6 beschrieben, öffne dann **Konfigurieren → KI-Bewertung**, wähle das Modell und setze das Häkchen für die Einwilligung. Drücke danach auf der Geräteseite „KI-Check jetzt": Das Ergebnis erscheint in den Benachrichtigungen von Home Assistant. Einzelheiten stehen unter [KI-Bewertung](ai-assessment.md#einrichten).
 
 ### Weitere Schlafplätze
 

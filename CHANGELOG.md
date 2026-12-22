@@ -4,6 +4,8 @@
 
 ### Easier every day
 
+- **The setup asks what you have** and then shows only the fields for it, instead of 24 at once. Frigate cameras (through the integration or MQTT) and radar devices (CheckBaby's or Seeed's firmware) are found by themselves, a radar's sensors are taken over in one step, and a **test alert goes to the phones before the setup ends**, with help for a phone that stayed silent. All fields remain available in four groups, also under **Change sleep place**. See [Installation](docs/en/installation.md#step-2-add-checkbaby).
+- The notice at the end of the setup now says plainly that the breathing-movement alert has not been tested on babies, and that parents of children born early or with a health condition should rely on their clinic's monitor.
 - **Monitoring can switch itself on**, by schedule or when the child is in bed. It switches off only what it switched on itself, never with an unanswered alert or an unknown state, and tells the phone on duty about every change. New select **Switch Monitoring on by itself** and two times for the schedule; off by default. See [Monitoring that switches itself on](docs/en/entities-and-actions.md#monitoring-that-switches-itself-on).
 
 ## 0.0.7

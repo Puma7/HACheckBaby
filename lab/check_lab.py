@@ -45,6 +45,20 @@ PLACE = {
     "heart_rate_entity": "sensor.lab_heart_rate",
     "audio_stream_url": "http://go2rtc.lab/api/stream.mp3?src=nursery",
 }
+# The page with every field shows them in these groups.
+_GROUPS = {
+    "camera": ("frigate_camera", "camera_entity", "bed_zone", "audio_stream_url", "engine_id"),
+    "sound": ("cry_entity",),
+    "radar": ("breath_rate_entity", "heart_rate_entity"),
+    "room": ("door_entity", "presence_entity", "temperature_entity", "humidity_entity"),
+}
+
+
+def grouped(place: dict[str, Any]) -> dict[str, Any]:
+    """A sleep place the way the page with every field sends it."""
+    groups = {name: {key: place[key] for key in keys if key in place} for name, keys in _GROUPS.items()}
+    return {"name": place["name"], **groups}
+
 OPTIONS = {
     "notify_services": [PARENT_A, PARENT_B],
     "local_alarm_entities": ["switch.lab_siren"],
@@ -239,28 +253,43 @@ async def setup_through_the_frontend_api(run: Run) -> None:
     results = await api.flow("config", "mqtt", [{"broker": "127.0.0.1", "port": run.broker.port, "other_settings": {"set_client_cert": False, "set_ca_cert": "off"}}])
     run.check("MQTT integration connects to the real broker", results[-1]["type"] == "create_entry", results[-1]["type"])
 
+    # Frigate leaves the switch states of every camera at the broker; the setup finds the names there.
+    await api.call("mqtt", "publish", {"topic": "frigate/nursery/detect/state", "payload": "ON", "retain": True})
     results = await api.flow(
         "config",
         "checkbaby",
         [
             {"child_name": CHILD, "birth_date": "2027-02-14"},
-            PLACE,
+            {"equipment": ["everything"]},
+            grouped(PLACE),
             {"notify_services": [PARENT_A, PARENT_B], "local_alarm_entities": ["switch.lab_siren"]},
+            {"next_step_id": "test_done"},
             {"ai_task_entities": ["ai_task.lab_ai"], "ai_consent": True},
             {"acknowledged": True},
         ],
     )
     steps = [result.get("step_id") for result in results[:-1]]
-    run.check("setup dialog walks child, place, notify, AI, disclaimer", steps == ["user", "place", "notify", "ai", "disclaimer"], steps)
-    forms_ok = all(isinstance(result.get("data_schema"), list) and result["data_schema"] for result in results[:-1])
-    fields = {result["step_id"]: [field["name"] for field in result["data_schema"]] for result in results[:-1]}
+    expected = ["user", "equipment", "everything", "notify", "test", "ai", "disclaimer"]
+    run.check("setup dialog walks child, equipment, place, notify, test, AI, disclaimer", steps == expected, steps)
+    forms = {result["step_id"]: result.get("data_schema") for result in results[:-1] if result["type"] == "form"}
+    forms_ok = all(isinstance(schema, list) and schema for schema in forms.values())
+    # A group of the page with every field carries its fields inside.
+    fields = {
+        step: [inner["name"] for field in schema for inner in field.get("schema", [field])] for step, schema in forms.items()
+    }
     run.check("every form reaches the frontend as a field list", forms_ok, {k: len(v) for k, v in fields.items()})
     run.check(
         "sleep place form offers the entity pickers",
-        {"camera_entity", "door_entity", "breath_rate_entity"} <= set(fields["place"]),
-        len(fields["place"]),
+        {"camera_entity", "door_entity", "breath_rate_entity"} <= set(fields["everything"]),
+        len(fields["everything"]),
     )
-    phones = next(field for field in results[2]["data_schema"] if field["name"] == "notify_services")["selector"]["select"]
+    equipment = forms["equipment"][0]
+    found = equipment.get("description", {}).get("suggested_value")
+    run.check("the camera Frigate announces over MQTT is found by the setup", found == ["frigate"], found)
+    tested = results[4]["description_placeholders"]
+    run.check("the setup sends a test to both phones before it goes on", tested["failed"] == "–", tested)
+    run.world.pushes.clear()  # the scenarios count their own
+    phones = next(field for field in forms["notify"] if field["name"] == "notify_services")["selector"]["select"]
     offered = {option["value"]: option["label"] for option in phones["options"]}
     run.check(
         "phones are offered as tick boxes with readable names",
@@ -288,7 +317,7 @@ async def setup_through_the_frontend_api(run: Run) -> None:
               results[-1].get("errors") == {"base": "only_babysitter"}, results[-1].get("errors"))
 
     results = await api.flow(
-        "subentry", [run.entry_id, "sleep_place"], [{"name": "Pram", "cry_entity": "binary_sensor.lab_door"}]
+        "subentry", [run.entry_id, "sleep_place"], [{"equipment": ["everything"]}, grouped({"name": "Pram", "cry_entity": "binary_sensor.lab_door"})]
     )
     run.check("second sleep place is added as a sub-entry", results[-1]["type"] == "create_entry", results[-1].get("title"))
     await asyncio.sleep(2)
@@ -503,7 +532,7 @@ async def vital_engine(run: Run) -> None:
     entry = run.hass.config_entries.async_get_entry(run.entry_id)
     crib = next(sub for sub in entry.subentries.values() if sub.title == "Crib")
     results = await api.flow(
-        "subentry", [run.entry_id, "sleep_place"], [{**PLACE, "engine_id": ENGINE_ID}],
+        "subentry", [run.entry_id, "sleep_place"], [grouped({**PLACE, "engine_id": ENGINE_ID})],
         context={"subentry_id": crib.subentry_id},
     )
     run.check("the sleep place can be changed to use the vital engine", results[-1].get("reason") == "reconfigure_successful", results[-1].get("reason") or results[-1].get("type"))

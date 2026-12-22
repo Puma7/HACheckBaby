@@ -18,6 +18,26 @@ def notification_tag(entry_id: str, kind: AlertKind) -> str:
     return f"checkbaby_{entry_id}_{kind.value}"
 
 
+def _loud() -> dict[str, Any]:
+    """What makes a phone sound although it is muted."""
+    return {
+        # iOS critical alert: sounds through silent mode and Do Not Disturb.
+        "push": {"sound": {"name": "default", "critical": 1, "volume": 1.0}},
+        # Android: the alarm stream ignores the ringer volume.
+        "channel": "alarm_stream",
+        "importance": "high",
+    }
+
+
+def build_setup_test(language: str, child: str, flow_id: str) -> dict[str, Any]:
+    """A test during the setup, as loud as a critical alert. Nothing exists yet that could take "Seen"."""
+    return {
+        "title": alert_title(language, child, AlertLevel.CRITICAL),
+        "message": text(language, "setup_test"),
+        "data": {"tag": f"checkbaby_{flow_id}_setup", "ttl": 0, "priority": "high", **_loud()},
+    }
+
+
 def build_push(
     *,
     language: str,
@@ -55,11 +75,7 @@ def build_push(
         data["entity_id"] = camera_entity
         data["image"] = f"/api/camera_proxy/{camera_entity}"
     if level is AlertLevel.CRITICAL:
-        # iOS critical alert: sounds through silent mode and Do Not Disturb.
-        data["push"] = {"sound": {"name": "default", "critical": 1, "volume": 1.0}}
-        # Android: the alarm stream ignores the ringer volume.
-        data["channel"] = "alarm_stream"
-        data["importance"] = "high"
+        data |= _loud()
     else:
         data["push"] = {"interruption-level": "time-sensitive"}
         data["channel"] = "CheckBaby"

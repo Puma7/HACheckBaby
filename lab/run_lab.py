@@ -14,7 +14,7 @@ import argparse
 import asyncio
 from typing import Any
 
-from check_lab import CHILD, OPTIONS, PLACE
+from check_lab import CHILD, OPTIONS, PLACE, grouped
 from frigate_sim import FrigateSim
 import labkit
 
@@ -55,8 +55,10 @@ async def _ensure_setup(hass: Any, broker_port: int) -> str:
             "checkbaby",
             [
                 {"child_name": CHILD, "birth_date": "2027-02-14"},
-                PLACE,
+                {"equipment": ["everything"]},
+                grouped(PLACE),
                 {"notify_services": OPTIONS["notify_services"], "local_alarm_entities": OPTIONS["local_alarm_entities"]},
+                {"next_step_id": "test_done"},
                 {"ai_task_entities": OPTIONS["ai_task_entities"], "ai_consent": True},
                 {"acknowledged": True},
             ],

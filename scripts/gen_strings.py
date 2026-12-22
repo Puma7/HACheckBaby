@@ -17,6 +17,33 @@ def build(t):
     place_desc = {k: t[f"place_desc.{k}"] for k in ["frigate_camera", "camera_entity", "bed_zone", "door_entity",
         "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "caregiver_states", "breath_rate_entity", "vital_status_entity", "vital_heartbeat_entity", "distance_entity", "bed_distance_min_cm",
         "bed_distance_max_cm", "engine_id", "audio_stream_url", "cry_entity"]}
+    def described(keys):
+        return {"data": {k: place_data[k] for k in keys}, "data_description": {k: place_desc[k] for k in keys if k in place_desc}}
+    groups = {
+        "camera": ["frigate_camera", "camera_entity", "bed_zone", "person_is_caregiver", "audio_stream_url", "engine_id"],
+        "sound": ["cry_entity", "level_entity", "motion_entity"],
+        "radar": ["vital_status_entity", "vital_heartbeat_entity", "breath_rate_entity", "heart_rate_entity", "distance_entity",
+                  "bed_distance_min_cm", "bed_distance_max_cm"],
+        "room": ["temperature_entity", "humidity_entity", "door_entity", "presence_entity", "in_bed_states", "empty_states", "caregiver_states"],
+    }
+    assert sorted(sum(groups.values(), ["name"])) == sorted(place_data)
+    equipment = {"title": t["equipment.title"], "description": t["equipment.desc"], "data": {"equipment": t["equipment.equipment"]}}
+    short = described(["name", "frigate_camera", "camera_entity", "cry_entity", *groups["radar"][:5]])
+    short["data"] |= {k: t[f"short.{k}"] for k in ["frigate_camera", "camera_entity"]}
+    short["data"]["radar_device"] = t["place.radar_device"]
+    short["data_description"]["radar_device"] = t["place_desc.radar_device"]
+    room = described(groups["room"][:4])
+    room["data"]["presence_entity"] = t["room.presence_entity"]
+    room["data_description"]["presence_entity"] = t["room.presence_entity.desc"]
+    def everything(title):
+        return {"title": t[title], "description": t["everything.desc"], "data": {"name": t["place.name"]},
+                "sections": {name: {"name": t[f"group.{name}"], "description": t[f"group.{name}.desc"], **described(keys)} for name, keys in groups.items()}}
+    place_pages = {
+        "place": {"title": t["place.title"], "description": t["place.desc"], **short},
+        "everything": everything("place.title"),
+        "room": {"title": t["room.title"], "description": t["room.desc"], **room},
+    }
+    test_options = ["test_done", "test_again", "test_help", "notify", "test_later"]
     notify_data = {k: t[f"opt.{k}"] for k in ["notify_services", "local_alarm_entities"]}
     notify_desc = {k: t[f"opt_desc.{k}"] for k in ["notify_services", "local_alarm_entities"]}
     opt_keys = ["notify_services", "local_alarm_entities", "babysitter_service", "push_image", "critical_tts_services",
@@ -36,7 +63,7 @@ def build(t):
         "bad_mqtt_name": t["err.bad_mqtt_name"],
         "name_required": t["err.name_required"], "no_sound_source": t["err.no_sound_source"],
         "bad_distance_window": t["err.bad_distance_window"], "states_required": t["err.states_required"],
-        "states_overlap": t["err.states_overlap"], "caregiver_needs_sensor": t["err.caregiver_needs_sensor"]}
+        "states_overlap": t["err.states_overlap"], "caregiver_needs_sensor": t["err.caregiver_needs_sensor"], "choose_equipment": t["err.choose_equipment"]}
     target_errors = {"no_alert_target": t["err.no_alert_target"], "only_babysitter": t["err.only_babysitter"],
         "ai_consent_required": t["err.ai_consent_required"], "bad_topic_prefix": t["err.bad_topic_prefix"]}
     def names(domain, keys):
@@ -74,8 +101,11 @@ def build(t):
                 "user": {"title": t["user.title"], "description": t["user.desc"],
                          "data": {"child_name": t["user.child_name"], "birth_date": t["user.birth_date"]},
                          "data_description": {"child_name": t["user.child_name.desc"], "birth_date": t["user.birth_date.desc"]}},
-                "place": {"title": t["place.title"], "description": t["place.desc"], "data": place_data, "data_description": place_desc},
+                "equipment": equipment,
+                **place_pages,
                 "notify": {"title": t["notify.title"], "description": t["notify.desc"], "data": notify_data, "data_description": notify_desc},
+                "test": {"title": t["test.title"], "description": t["test.desc"], "menu_options": {k: t[f"test.{k}"] for k in test_options}},
+                "test_help": {"title": t["test.test_help"], "description": t["test.help"]},
                 "ai": page(["ai_task_entities", "ai_consent"], "ai.title", "ai.desc"),
                 "disclaimer": {"title": t["disc.title"], "description": t["disc.desc"], "data": {"acknowledged": t["disc.ack"]}},
             },
@@ -98,8 +128,9 @@ def build(t):
                 "entry_type": t["sub.entry_type"],
                 "initiate_flow": {"user": t["sub.add"], "reconfigure": t["sub.reconfigure"]},
                 "step": {
-                    "user": {"title": t["sub.add"], "description": t["place.desc"], "data": place_data, "data_description": place_desc},
-                    "reconfigure": {"title": t["sub.reconfigure"], "description": t["place.desc"], "data": place_data, "data_description": place_desc},
+                    "user": {**equipment, "title": t["sub.add"]},
+                    **place_pages,
+                    "reconfigure": everything("sub.reconfigure"),
                 },
                 "error": place_errors,
                 "abort": {"reconfigure_successful": t["sub.reconfigured"]},
@@ -116,17 +147,50 @@ def build(t):
             "button": names("button", ["acknowledge", "snooze", "quick_check", "assess_now", "night_report", "test_alert", "function_test"]),
             "event": {"alert": {"name": t["event.alert"], "state_attributes": {"event_type": {"state": {k: t[f"kind.{k}"] for k in KINDS}}}}},
         },
-        "selector": {"test_level": {"options": {"warning": t["sensor.alert_level.warning"], "critical": t["sensor.alert_level.critical"]}}},
+        "selector": {"equipment": {"options": {k: t[f"equipment.{k}"] for k in ["frigate", "camera", "radar", "room", "everything"]}},
+            "test_level": {"options": {"warning": t["sensor.alert_level.warning"], "critical": t["sensor.alert_level.critical"]}}},
         "services": services,
         "issues": {k: {"title": t[f"issue.{k}"], "description": t[f"issue.{k}.desc"]} for k in ["no_alert_target", "no_sleep_place", "mqtt_missing", "function_test_due"]},
         "exceptions": {"entry_required": {"message": t["exc.entry_required"]}},
     }
 
 EN = {
+ "short.frigate_camera": "Camera at the bed", "short.camera_entity": "Camera for the picture", "room.presence_entity": "Bed sensor",
+ "equipment.title": "What do you have?",
+ "equipment.desc": "Tick what watches over the child. Only the fields for it follow. What was found in Home Assistant is ticked already.",
+ "equipment.equipment": "At the bed",
+ "equipment.frigate": "A camera in Frigate (detects crying)",
+ "equipment.camera": "Another camera with a crying sensor",
+ "equipment.radar": "A radar, for example the Seeed MR60BHA2 (experimental)",
+ "equipment.room": "Sensors in the room: temperature, humidity, door or bed",
+ "equipment.everything": "Show every field (for experts)",
+ "err.choose_equipment": "Tick at least a camera or a radar.",
+ "place.radar_device": "Radar",
+ "place_desc.radar_device": "Its sensors are taken over by themselves. The radar only gives hints; the breathing-movement alert stays off.",
+ "everything.desc": "All fields, in groups. At least one source is required: a Frigate camera, a crying sensor, a radar or the vital engine. Everything else is optional.",
+ "group.camera": "Camera",
+ "group.camera.desc": "Frigate reports crying, sound level and movement; the camera entity provides the picture.",
+ "group.sound": "Sound and movement without Frigate",
+ "group.sound.desc": "Used only without a Frigate camera.",
+ "group.radar": "Radar",
+ "group.radar.desc": "For hints on breathing movement. Leave the breathing-movement alert off.",
+ "group.room": "Room and bed",
+ "group.room.desc": "Climate, door and whether the child is in bed.",
+ "room.title": "The room",
+ "room.desc": "Everything here is optional. Leave out what you do not have.",
+ "room.presence_entity.desc": "A sensor that is on while the child is in bed, for example a pressure mat. With it, Monitoring can switch itself on.",
+ "test.title": "Did the test alert arrive?",
+ "test.desc": "Sent to: {sent}\nNot reached: {failed}\n\nLook at every phone. It should have sounded, also when muted.",
+ "test.test_done": "Yes, on every phone and out loud",
+ "test.test_again": "Send again",
+ "test.test_help": "It did not arrive, or it was silent",
+ "test.notify": "Choose other phones",
+ "test.test_later": "I will check later",
+ "test.help": "**It did not arrive**\n1. Open the Home Assistant app on the phone and sign in.\n2. Allow notifications for the app in the settings of the phone.\n3. Is the phone online?\n\n**It arrived, but silently**\n- iPhone: Home Assistant app, Settings, Companion app, Notifications: allow critical alerts.\n- Android: open the settings of the notification channel \"alarm_stream\" and allow sound and bypassing Do Not Disturb.\n\nThe button sends the test again.",
  "user.title": "Set up CheckBaby", "user.desc": "One entry per child. You can set this up before the birth: enter the expected due date and correct it later.",
  "user.child_name": "Name of the child", "user.birth_date": "Birth date or expected due date",
  "user.child_name.desc": "Used for the device, its entities and the notifications.", "user.birth_date.desc": "Sets the age profile, which decides which alerts apply (prone position, leaving the bed).",
- "place.title": "Sleep place", "place.desc": "Where the child sleeps, with its camera and sensors. At least one monitoring source is required: a Frigate camera with audio detection, a crying sensor, or a vital sensor (radar or vital engine). Everything else is optional. More sleep places can be added later.",
+ "place.title": "Sleep place", "place.desc": "Where the child sleeps. More sleep places can be added later.",
  "place.name": "Name of the sleep place", "place.frigate_camera": "Frigate camera name", "place.camera_entity": "Camera entity", "place.bed_zone": "Frigate zone of the bed",
  "place.door_entity": "Door contact", "place.person_is_caregiver": "A person seen by the camera counts as a caregiver", "place.presence_entity": "Presence sensor for the bed",
  "place.temperature_entity": "Room temperature", "place.humidity_entity": "Room humidity", "place.breath_rate_entity": "Breathing rate sensor (radar)",
@@ -153,7 +217,7 @@ EN = {
  "place_desc.engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
  "place_desc.audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
  "place_desc.cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself.",
- "notify.title": "Who is told", "notify.desc": "Tick the phones that receive alerts and, if you have one, choose a local alarm that works without internet. At least one of the two is required.\n\nAfterwards, press \"Test alert\" on the device page: Home Assistant then shows in its notifications where the alert went.",
+ "notify.title": "Who is told", "notify.desc": "Tick the phones that receive alerts and, if you have one, choose a local alarm that works without internet. At least one of the two is required.\n\nThe next page sends a test alert to these phones. It is LOUD, also on a muted phone.",
  "opt.title": "CheckBaby options", "opt.desc": "Pick what you want to change. Sleep places are managed on the page of the entry itself: add or change them there.",
  "opt.menu.notify": "Who is told", "opt.menu.ai": "AI assessment", "opt.menu.devices": "Other devices and settings",
  "opt.devices.desc": "Everything here is optional.",
@@ -174,11 +238,11 @@ EN = {
  "opt_desc.internet_entity": "While it is off, the local alarm fires at once.",
  "opt_desc.ai_task_entities": "An \"AI task\" is Home Assistant's connection to an AI model. It appears in this list once you have added an AI integration under Settings > Devices & services, for example Google Gemini, OpenRouter or Ollama; it is usually named after the provider. An empty list means that no such integration is set up yet. If you choose several, they are asked in this order and the first one that answers is used. A cloud model receives camera pictures of the child; a local model keeps them at home.",
  "opt_desc.ai_consent": "Required to use the AI assessment. Check your provider's terms on how pictures are used. With this set, the assessment runs by itself while monitoring is on; the switch \"AI assessment\" pauses it.",
- "err.states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".", "err.states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.", "err.caregiver_needs_sensor": "States for \"adult at the bed\" need a sensor with its own states as presence sensor, not a binary sensor.", "err.bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".", "err.duplicate_place": "Choose a unique name for this place.", "err.bad_engine_id": "Use 1 to 64 letters (A-Z), digits, underscores or hyphens.", "err.bad_mqtt_name": "Enter the name exactly as in Frigate, without spaces, \"/\", \"+\" or \"#\".", "err.bad_topic_prefix": "Enter a topic prefix such as \"frigate\": not empty, without spaces, \"+\", \"#\" or empty levels (\"//\").", "err.name_required": "Enter a name.", "err.no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
+ "err.states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".", "err.states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.", "err.caregiver_needs_sensor": "States for \"adult at the bed\" need a sensor with its own states as presence sensor, not a binary sensor.", "err.bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".", "err.duplicate_place": "Choose a unique name for this place.", "err.bad_engine_id": "Vital engine ID: use 1 to 64 letters (A-Z), digits, underscores or hyphens.", "err.bad_mqtt_name": "Enter the name of the camera or zone exactly as in Frigate, without spaces, \"/\", \"+\" or \"#\".", "err.bad_topic_prefix": "Enter a topic prefix such as \"frigate\": not empty, without spaces, \"+\", \"#\" or empty levels (\"//\").", "err.name_required": "Enter a name.", "err.no_sound_source": "CheckBaby has nothing to monitor yet. Choose a Frigate camera, a sensor that detects crying, or a radar.",
  "err.no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
  "err.only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.", "err.ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
  "err.must_acknowledge": "Confirm the notice to continue.", "abort.already_configured": "A child with this name is already set up.",
- "disc.title": "What CheckBaby is, and what it is not", "disc.desc": "CheckBaby is not a medical device. It cannot prevent sudden infant death and it can fail without warning. It supports your supervision and the rules for safe infant sleep; it does not replace either. Keep a simple baby monitor as a fallback.",
+ "disc.title": "What CheckBaby is, and what it is not", "disc.desc": "CheckBaby is not a medical device. It cannot prevent sudden infant death and it can fail without warning. It supports your supervision and the rules for safe infant sleep; it does not replace either. Keep a simple baby monitor as a fallback.\n\nThe breathing-movement alert is an experiment and stays off: it has not been tested on babies. Was your child born early, or does it have a health condition? Then rely on the monitor and the advice your clinic gave you, never on CheckBaby.",
  "disc.ack": "I have read and understood this",
  "sub.entry_type": "Sleep place", "sub.add": "Add sleep place", "sub.reconfigure": "Change sleep place", "sub.reconfigured": "The sleep place was updated.",
  "sensor.state": "State", "sensor.state.empty": "Not in bed", "sensor.state.asleep": "Asleep", "sensor.state.restless": "Restless", "sensor.state.awake": "Awake",
@@ -233,10 +297,42 @@ EN = {
 }
 
 DE = {
+ "short.frigate_camera": "Kamera am Bett", "short.camera_entity": "Kamera für das Bild", "room.presence_entity": "Bettsensor",
+ "equipment.title": "Was hast du?",
+ "equipment.desc": "Hake an, was über das Kind wacht. Danach kommen nur die passenden Felder. Was in Home Assistant gefunden wurde, ist schon angehakt.",
+ "equipment.equipment": "Am Bett",
+ "equipment.frigate": "Eine Kamera in Frigate (erkennt Weinen)",
+ "equipment.camera": "Eine andere Kamera mit Wein-Sensor",
+ "equipment.radar": "Ein Radar, zum Beispiel das Seeed MR60BHA2 (experimentell)",
+ "equipment.room": "Sensoren im Zimmer: Temperatur, Luftfeuchte, Tür oder Bett",
+ "equipment.everything": "Alle Felder zeigen (für Fortgeschrittene)",
+ "err.choose_equipment": "Hake mindestens eine Kamera oder ein Radar an.",
+ "place.radar_device": "Radar",
+ "place_desc.radar_device": "Seine Sensoren werden von selbst übernommen. Das Radar gibt nur Hinweise; der Atembewegungs-Alarm bleibt aus.",
+ "everything.desc": "Alle Felder, in Gruppen. Mindestens eine Quelle ist nötig: eine Frigate-Kamera, ein Wein-Sensor, ein Radar oder die Vital-Engine. Alles andere ist optional.",
+ "group.camera": "Kamera",
+ "group.camera.desc": "Frigate meldet Weinen, Lautstärke und Bewegung; die Kamera-Entität liefert das Bild.",
+ "group.sound": "Ton und Bewegung ohne Frigate",
+ "group.sound.desc": "Wird nur ohne Frigate-Kamera benutzt.",
+ "group.radar": "Radar",
+ "group.radar.desc": "Für Hinweise zur Atembewegung. Lass den Atembewegungs-Alarm aus.",
+ "group.room": "Zimmer und Bett",
+ "group.room.desc": "Klima, Tür und ob das Kind im Bett liegt.",
+ "room.title": "Das Zimmer",
+ "room.desc": "Hier ist alles optional. Lass weg, was du nicht hast.",
+ "room.presence_entity.desc": "Ein Sensor, der an ist, solange das Kind im Bett liegt, zum Beispiel eine Druckmatte. Damit kann sich die Überwachung selbst einschalten.",
+ "test.title": "Ist der Testalarm angekommen?",
+ "test.desc": "Gesendet an: {sent}\nNicht erreicht: {failed}\n\nSchau auf jedes Handy. Es sollte geklingelt haben, auch wenn es stumm ist.",
+ "test.test_done": "Ja, auf jedem Handy und laut",
+ "test.test_again": "Noch einmal senden",
+ "test.test_help": "Er kam nicht an oder war stumm",
+ "test.notify": "Andere Handys wählen",
+ "test.test_later": "Ich prüfe das später",
+ "test.help": "**Er kam nicht an**\n1. Öffne die Home-Assistant-App auf dem Handy und melde dich an.\n2. Erlaube der App in den Einstellungen des Handys Benachrichtigungen.\n3. Ist das Handy online?\n\n**Er kam an, aber ohne Ton**\n- iPhone: Home-Assistant-App, Einstellungen, Companion-App, Benachrichtigungen: kritische Hinweise erlauben.\n- Android: Öffne die Einstellungen des Benachrichtigungskanals „alarm_stream“ und erlaube Ton und das Übergehen von „Bitte nicht stören“.\n\nDie Taste schickt den Test noch einmal.",
  "user.title": "CheckBaby einrichten", "user.desc": "Ein Eintrag pro Kind. Die Einrichtung geht schon vor der Geburt: errechneten Termin eintragen und später korrigieren.",
  "user.child_name": "Name des Kindes", "user.birth_date": "Geburtsdatum oder errechneter Termin",
  "user.child_name.desc": "Wird für das Gerät, seine Entitäten und die Benachrichtigungen verwendet.", "user.birth_date.desc": "Bestimmt das Altersprofil und damit, welche Alarme gelten (Bauchlage, Bett verlassen).",
- "place.title": "Schlafplatz", "place.desc": "Wo das Kind schläft, mit Kamera und Sensoren. Mindestens eine Überwachungsquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung, ein Wein-Sensor oder ein Vitalsensor (Radar oder Vital-Engine). Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
+ "place.title": "Schlafplatz", "place.desc": "Wo das Kind schläft. Weitere Schlafplätze lassen sich später hinzufügen.",
  "place.name": "Name des Schlafplatzes", "place.frigate_camera": "Name der Frigate-Kamera", "place.camera_entity": "Kamera-Entität", "place.bed_zone": "Frigate-Zone des Bettes",
  "place.door_entity": "Türkontakt", "place.person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung", "place.presence_entity": "Präsenzsensor für das Bett",
  "place.temperature_entity": "Raumtemperatur", "place.humidity_entity": "Luftfeuchte", "place.breath_rate_entity": "Atemraten-Sensor (Radar)",
@@ -263,7 +359,7 @@ DE = {
  "place_desc.engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
  "place_desc.audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
  "place_desc.cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst.",
- "notify.title": "Wer benachrichtigt wird", "notify.desc": "Kreuze die Handys an, die Alarme bekommen, und wähle falls vorhanden einen lokalen Alarm, der ohne Internet funktioniert. Mindestens eines von beiden ist nötig.\n\nDrücke danach auf der Geräteseite „Testalarm“: Home Assistant zeigt dann in seinen Benachrichtigungen, wohin der Alarm gegangen ist.",
+ "notify.title": "Wer benachrichtigt wird", "notify.desc": "Hake die Handys an, die Alarme bekommen sollen, und wähle, falls vorhanden, einen lokalen Alarm, der ohne Internet funktioniert. Mindestens eines von beiden ist nötig.\n\nDie nächste Seite schickt einen Testalarm an diese Handys. Er ist LAUT, auch bei stummem Handy.",
  "opt.title": "CheckBaby-Optionen", "opt.desc": "Wähle, was du ändern möchtest. Schlafplätze verwaltest du auf der Seite des Eintrags selbst: dort hinzufügen oder ändern.",
  "opt.menu.notify": "Wer benachrichtigt wird", "opt.menu.ai": "KI-Bewertung", "opt.menu.devices": "Weitere Geräte und Einstellungen",
  "opt.devices.desc": "Alles hier ist optional.",
@@ -284,11 +380,11 @@ DE = {
  "opt_desc.internet_entity": "Solange er aus ist, löst der lokale Alarm sofort aus.",
  "opt_desc.ai_task_entities": "Eine „KI-Aufgabe“ ist der Anschluss von Home Assistant an ein KI-Modell. Sie erscheint in dieser Liste, sobald du unter Einstellungen > Geräte & Dienste eine KI-Integration hinzugefügt hast, zum Beispiel Google Gemini, OpenRouter oder Ollama; sie heißt meist wie der Anbieter. Eine leere Liste bedeutet, dass noch keine solche Integration eingerichtet ist. Wählst du mehrere, werden sie in dieser Reihenfolge gefragt, und die erste, die antwortet, wird verwendet. Ein Cloud-Modell erhält Kamerabilder des Kindes; ein lokales Modell behält sie im Haus.",
  "opt_desc.ai_consent": "Nötig, um die KI-Bewertung zu nutzen. Prüfe in den Bedingungen deines Anbieters, wie Bilder verwendet werden. Ist das gesetzt, läuft die Bewertung von selbst, solange die Überwachung an ist; der Schalter „KI-Bewertung“ pausiert sie.",
- "err.states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.", "err.states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.", "err.caregiver_needs_sensor": "Zustände für „Erwachsener am Bett“ brauchen als Anwesenheitssensor einen Sensor mit eigenen Zuständen, keinen binären Sensor.", "err.bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.", "err.duplicate_place": "Bitte einen eindeutigen Namen für den Schlafplatz wählen.", "err.bad_engine_id": "1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.", "err.bad_mqtt_name": "Den Namen genau wie in Frigate eingeben, ohne Leerzeichen, „/“, „+“ oder „#“.", "err.bad_topic_prefix": "Ein Topic-Präfix wie „frigate“ eingeben: nicht leer, ohne Leerzeichen, „+“, „#“ oder leere Ebenen („//“).", "err.name_required": "Bitte einen Namen eingeben.", "err.no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
+ "err.states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.", "err.states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.", "err.caregiver_needs_sensor": "Zustände für „Erwachsener am Bett“ brauchen als Anwesenheitssensor einen Sensor mit eigenen Zuständen, keinen binären Sensor.", "err.bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.", "err.duplicate_place": "Bitte einen eindeutigen Namen für den Schlafplatz wählen.", "err.bad_engine_id": "ID der Vital-Engine: 1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.", "err.bad_mqtt_name": "Trag den Namen der Kamera oder Zone genau so ein wie in Frigate, ohne Leerzeichen, „/“, „+“ oder „#“.", "err.bad_topic_prefix": "Ein Topic-Präfix wie „frigate“ eingeben: nicht leer, ohne Leerzeichen, „+“, „#“ oder leere Ebenen („//“).", "err.name_required": "Bitte einen Namen eingeben.", "err.no_sound_source": "CheckBaby hat noch nichts zum Überwachen. Wähle eine Frigate-Kamera, einen Sensor, der Weinen erkennt, oder ein Radar.",
  "err.no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
  "err.only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.", "err.ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
  "err.must_acknowledge": "Bitte den Hinweis bestätigen, um fortzufahren.", "abort.already_configured": "Ein Kind mit diesem Namen ist bereits eingerichtet.",
- "disc.title": "Was CheckBaby ist und was nicht", "disc.desc": "CheckBaby ist kein Medizinprodukt. Es kann den plötzlichen Kindstod nicht verhindern und kann ohne Vorwarnung ausfallen. Es unterstützt deine Aufsicht und die Regeln für sicheren Babyschlaf, ersetzt aber beides nicht. Behalte ein einfaches Babyphone als Rückfallebene.",
+ "disc.title": "Was CheckBaby ist und was nicht", "disc.desc": "CheckBaby ist kein Medizinprodukt. Es kann den plötzlichen Kindstod nicht verhindern und kann ohne Vorwarnung ausfallen. Es unterstützt eure Aufsicht und die Regeln für sicheren Babyschlaf und ersetzt keins von beiden. Behaltet ein einfaches Babyfon als Reserve.\n\nDer Atembewegungs-Alarm ist ein Experiment und bleibt aus: Er wurde nicht an Babys geprüft. Kam euer Kind zu früh zur Welt oder hat es eine Erkrankung? Dann verlasst euch auf den Monitor und den Rat eurer Klinik, nie auf CheckBaby.",
  "disc.ack": "Ich habe das gelesen und verstanden",
  "sub.entry_type": "Schlafplatz", "sub.add": "Schlafplatz hinzufügen", "sub.reconfigure": "Schlafplatz ändern", "sub.reconfigured": "Der Schlafplatz wurde geändert.",
  "sensor.state": "Zustand", "sensor.state.empty": "Nicht im Bett", "sensor.state.asleep": "Schläft", "sensor.state.restless": "Unruhig", "sensor.state.awake": "Wach",

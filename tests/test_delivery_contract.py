@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from custom_components.checkbaby.alerts import AlertManager, Notification
-from custom_components.checkbaby.config_flow import validate_place
+from custom_components.checkbaby.setup_pages import validate_place
 from custom_components.checkbaby.const import (
     CONF_AI_CONSENT, CONF_AI_ENTITIES, CONF_CAMERA_ENTITY, CONF_CRY_ENTITY, CONF_ENGINE_ID,
     CONF_CRITICAL_TTS_SERVICES, CONF_HEARTBEAT_BUTTONS, CONF_LOCAL_ALARM, CONF_NOTIFY_SERVICES, CONF_PLACE_NAME, DOMAIN,
