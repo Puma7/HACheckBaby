@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed: the page for parents after a restart
+
+- **The page comes back by itself** after a restart of Home Assistant or of CheckBaby. Until now it could stay without data until somebody loaded it again.
+- After a lost connection the page shows nothing old as current: it waits for a new message first.
+- If the **Seen** button is switched off in Home Assistant, the page says so and points to the phone. Until now a press looked successful and did nothing.
+- **Talk to the child** records at the microphone's own rate, which Firefox needs, and no longer blames the microphone permission for other faults. Tested with a generated microphone in Chrome, not yet in Firefox.
+- Small buttons and error messages are easier to read, and people who use a keyboard or a screen reader keep their place when the page updates.
+
 ## 0.1.0
 
 **In short:** CheckBaby becomes easier for people who do not know Home Assistant. There is one page for parents in the sidebar, a setup that asks only about what you have, and a look back at the last nights. After updating, restart Home Assistant, open **CheckBaby** in the sidebar and press **Test alert** once. Automatic switching, the video with a warning, talking to the child and Gemini Decision 2 stay off until you set them up. If you update from 0.0.6, read the section for 0.0.7 as well. Keep the breathing-movement alert off: it has not been tested on babies.
