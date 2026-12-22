@@ -190,10 +190,12 @@ class Notifier:
         entry_id = self._coordinator.config_entry.entry_id
         persistent_notification.async_dismiss(self._hass, notification_tag(entry_id, kind))
         # Kept until the phone was told: it may be away, or this may be cut short by a restart.
+        self._clear_delay = _CLEAR_RETRY_SECONDS
+        retry_at = time.monotonic() + self._clear_delay
+        # A further alert that ends must not postpone what already waits.
+        self._clear_at = min(self._clear_at, retry_at) if self._uncleared else retry_at
         waiting = self._uncleared.setdefault(kind.value, set())
         waiting |= self._reached.pop(kind.value, set())
-        self._clear_delay = _CLEAR_RETRY_SECONDS
-        self._clear_at = time.monotonic() + self._clear_delay
         services = self.all_services()
         services += sorted(waiting.difference(services))
         sent, _ = await self._async_notify(services, build_clear(entry_id, kind))
@@ -206,10 +208,17 @@ class Notifier:
             self._uncleared.pop(kind.value, None)
         self._coordinator._schedule_save()
 
+    def _over(self, kind: AlertKind) -> bool:
+        """True while no phone has to show this alert: it ended, was answered or is held back.
+
+        One that was sent again is cleared everywhere when that is over.
+        """
+        alert = self._coordinator.monitor.alerts.active.get(kind)
+        return alert is None or alert.acked or not alert.notified
+
     def _uncleared_now(self, kind: AlertKind) -> list[str]:
-        """The phones that show this ended alert and can be told so now."""
-        # An alert that is active again is cleared everywhere when it ends.
-        if kind in self._coordinator.monitor.alerts.active:
+        """The phones that still show this alert, need not any more and can be told so now."""
+        if not self._over(kind):
             return []
         return sorted(
             name for name in self._uncleared.get(kind.value, ()) if self._hass.services.has_service("notify", name)
@@ -240,7 +249,7 @@ class Notifier:
         for kind in AlertKind:
             # Asked again for each one: while a slow phone is cleared, a new
             # incident of a later kind may have begun.
-            if kind.value in self._reached and kind not in self._coordinator.monitor.alerts.active:
+            if kind.value in self._reached and self._over(kind):
                 await self._async_clear(kind)
 
     def can_clear_leftovers(self) -> bool:

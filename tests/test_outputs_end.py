@@ -432,7 +432,7 @@ async def test_an_incident_that_begins_during_the_cleanup_keeps_its_notification
     count = len(pushes[PARENT_A])
     cleanup = hass.async_create_task(notifier.async_clear_leftovers())
     await waiting.wait()
-    active[later] = Alert(later, AlertLevel.CRITICAL, {}, 0.0, 0.0)
+    active[later] = Alert(later, AlertLevel.CRITICAL, {}, 0.0, 0.0, notified=True)
     answer.set()
     await cleanup
     assert [call.data["data"]["tag"] for call in pushes[PARENT_A][count:]] == [
@@ -521,7 +521,7 @@ async def test_a_phone_is_not_cleared_while_the_same_alert_is_back(
     assert notifier.reached()["crying"] == [PARENT_B]
     back = async_mock_service(hass, "notify", PARENT_B)
     entry.runtime_data.coordinator.monitor.alerts.active[AlertKind.CRYING] = Alert(
-        AlertKind.CRYING, AlertLevel.WARNING, {}, 0.0, 0.0
+        AlertKind.CRYING, AlertLevel.WARNING, {}, 0.0, 0.0, notified=True
     )
     notifier._clear_at = 0.0
     assert notifier.retry_clears() is None
@@ -530,3 +530,34 @@ async def test_a_phone_is_not_cleared_while_the_same_alert_is_back(
     assert retry is not None
     await retry
     assert _messages(back) == ["clear_notification"]
+
+
+@pytest.mark.parametrize("answer", ["acknowledge", "snooze"])
+@pytest.mark.parametrize("restart", [False, True])
+async def test_an_answered_alert_that_goes_on_is_cleared_on_a_phone_that_comes_back(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes,
+    answer: str, restart: bool,
+) -> None:
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: [PARENT_A, PARENT_B]})
+    await _start(hass, entry, freezer)
+    await _cry(hass, freezer)
+    hass.services.async_remove("notify", PARENT_B)
+    coordinator = entry.runtime_data.coordinator
+    if answer == "acknowledge":
+        coordinator.acknowledge()
+    else:
+        coordinator.snooze(300)
+    await _sound(hass, freezer, 10)
+    assert AlertKind.CRYING in coordinator.monitor.alerts.active
+    assert coordinator.notifier.reached()["crying"] == [PARENT_B]
+    back = async_mock_service(hass, "notify", PARENT_B)
+    if restart:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        async_fire_mqtt_message(hass, "frigate/available", "online")
+        async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "ON")
+    await _sound(hass, freezer, 32)
+    assert AlertKind.CRYING in entry.runtime_data.coordinator.monitor.alerts.active
+    tag = notification_tag(entry.entry_id, AlertKind.CRYING)
+    assert [call.data["message"] for call in back if call.data["data"]["tag"] == tag] == ["clear_notification"]
+    assert "crying" not in entry.runtime_data.coordinator.notifier.reached()
