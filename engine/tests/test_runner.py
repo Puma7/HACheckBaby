@@ -7,6 +7,7 @@ import os
 import signal
 import threading
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 from helpers import STATUSES, FakeMqttClient, breathing
@@ -103,6 +104,22 @@ def test_breathing_scene_ends_up_as_periodic_state_messages() -> None:
     assert max(b - a for a, b in zip(stamps, stamps[1:], strict=False)) <= 2.0 + 1e-6
     # Periodic is reported as soon as 12 s of frames are there.
     assert periodic[0]["ts"] - stamps[0] == pytest.approx(12.0, abs=1.0)
+
+
+def test_the_analysis_knows_the_keyframes() -> None:
+    clock = Clock()
+    source = ScriptedSource(SyntheticSource(duration_s=2.0, start_ts=clock.now), clock)
+    engine, _ = _engine(source, clock)
+    original = source.read
+
+    def read(timeout: float) -> Frame | None:
+        frame = original(timeout)
+        return frame and replace(frame, keyframe=source.reads % 4 == 1)
+
+    source.read = read  # type: ignore[method-assign]
+    for _ in range(8):
+        engine.step()
+    assert [sample.keyframe for sample in engine._analyzer._samples] == [True, False, False, False] * 2
 
 
 @pytest.mark.parametrize("failure", ["stall", "raise"])

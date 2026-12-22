@@ -5,6 +5,9 @@ services:
   checkbaby-engine:
     build: .
     restart: unless-stopped
+    # Not root from the start. Needed here: without capabilities (cap_drop) root
+    # cannot change to another user, and the engine refuses to run as root.
+    user: "10001:10001"
     environment:
       # Low-resolution sub-stream from go2rtc (the restream Frigate uses as well).
       CHECKBABY_RTSP_URL: rtsp://go2rtc:8554/nursery_sub
