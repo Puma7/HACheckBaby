@@ -72,7 +72,7 @@ CheckBaby sendet nichts an das Projekt oder an Dritte, und es spricht nur dann s
 
 ### Bilder in Benachrichtigungen
 
-Hat der Schlafplatz eine Kamera-Entität, enthält jede Alarm-Benachrichtigung standardmäßig ein aktuelles Bild. Das Handy lädt es von deinem Home Assistant; von unterwegs braucht es dafür deine externe Adresse. Das Bild kann auf dem Sperrbildschirm erscheinen. Wenn du Bilder aus Push-Nachrichten weglassen willst, die Kamera-Entität aber für Live-Ansicht und KI-Bewertung behalten möchtest, schalte **Kamerabild in Benachrichtigungen anhängen** unter **Konfigurieren → Wer benachrichtigt wird** aus.
+Hat der Schlafplatz eine Kamera-Entität, enthält jede Alarm-Benachrichtigung standardmäßig ein aktuelles Bild. Das Handy lädt es von deinem Home Assistant; von unterwegs braucht es dafür deine externe Adresse. Das Bild kann auf dem Sperrbildschirm erscheinen. Wenn du Bilder aus Push-Nachrichten weglassen willst, die Kamera-Entität aber für Live-Ansicht und KI-Bewertung behalten möchtest, schalte **Kamerabild in Push-Nachrichten anzeigen** unter **Konfigurieren → Wer benachrichtigt wird** aus.
 
 **Ein kurzes Video** kann jeder Warnung folgen, wenn du auf derselben Seite **Warnungen um ein kurzes Video ergänzen** ankreuzt. Etwa 15 Sekunden nach der Warnung tritt eine stille zweite Nachricht an ihre Stelle und bringt 10 Sekunden Video. Das braucht eine Kamera, die in Home Assistant streamen kann. Kritische Alarme kommen ohne: Bei ihnen soll jemand hingehen. Im Privatmodus wird nichts aufgenommen.
 

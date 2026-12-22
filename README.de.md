@@ -98,12 +98,12 @@ flowchart LR
 - **Dreistufige Alarm-Eskalation:**
   - **Hinweis (`INFO`):** Leise Hinweise (Raumklima/Luftfeuchte, Wachfenster-Hinweise, unkritische Störungen), ohne jemanden zu wecken.
   - **Warnung:** Geht zuerst an das Elternteil im Dienst und eskaliert nach einstellbarer Zeit (Standard 3 min) an alle.
-  - **Kritisch:** Durchbricht „Nicht stören“ (iOS Critical Alerts, Android `alarm_stream` + optionales `TTS` über `alarm_stream_max`), ignoriert Sperrzeiten, wiederholt alle 30 s und schaltet nach 60 s (bei Internetausfall sofort) einen **lokalen Alarm (Sirene / Licht)** im Schlafzimmer ein.
+  - **Kritisch:** Durchbricht „Nicht stören“ (iOS Critical Alerts, Android `alarm_stream` + optionales `TTS` über `alarm_stream_max`), ignoriert Sperrzeiten, wiederholt alle 30 s und schaltet nach 60 s (sofort, wenn ein Internet-Sensor einen Ausfall meldet) einen **lokalen Alarm (Sirene / Licht)** im Schlafzimmer ein.
   - Interaktive Push-Tasten (**Gesehen**, **5 min Ruhe**, **Live**), optionaler Schalter zum Ausblenden des Kamerabilds auf Sperrbildschirmen (`push_image`), Babysitter-Modus sowie parallele Meldungen in Home Assistants eigener Benachrichtigungsglocke.
 - **Watchdog und Ausfallsummer.** Prüfe die eingerichteten Quellen und die optionale [Summer-Automation](blueprints/automation/checkbaby/outage_buzzer.yaml) separat. Eine Störung einer optionalen Quelle kann auf einen Hinweis beschränkt bleiben.
 - **Optionale datenschutzfreundliche KI-Bewertung:** Fragt Gemini Decision 2 mit einem OpenRouter-Schlüssel oder beliebige Home-Assistant-`ai_task`-Modelle (Google Gemini, OpenRouter oder lokales Ollama), mit festem Antwortschema, Stundenbudget, Zeitlimit und Ausweichkette. Erreicht allein höchstens eine Warnung, kritisch erst nach bestätigendem zweiten Blick, liefert Zusatzkontext bei `no_breathing`-Alarmen (`no_breathing_ai`), **unterdrückt niemals deterministische Alarme** und sendet im **Privatmodus kein einziges Bild**.
 - **Experimentelles Radar.** [ESPHome](esphome/README.de.md) verarbeitet die UART-Ausgabe des MR60BHA2 auf dem XIAO ESP32-C6. [Rust](firmware-rs/README.de.md) dient zum Vergleich. Die Bettzone kann Signale keiner bestimmten Person zuordnen. Lass den Atembewegungs-Alarm ausgeschaltet.
-- **Alltagshelfer:** Schlafprotokoll, Schlafsack-TOG-Empfehlung, Wachfenster-Sensor „Meistens müde ab“, Husten-Zähler, automatischer Morgenbericht mit 7-Nächte-Vital-Basiswerten, Ton-Weiterleitung (VOX) auf einen Lautsprecher, geführter Funktionstest und datensparsamer Diagnose-Download.
+- **Alltagshelfer:** Schlafprotokoll, Schlafsack-TOG-Empfehlung, Wachfenster-Sensor „Meist müde ab“, Husten-Zähler, automatischer Morgenbericht mit 7-Nächte-Vital-Basiswerten, Ton-Weiterleitung (VOX) auf einen Lautsprecher, geführter Funktionstest und datensparsamer Diagnose-Download.
 
 ---
 
@@ -152,7 +152,7 @@ Lies diesen Abschnitt vor der Installation. CheckBaby befindet sich in aktiver E
    - **Ein-Klick-HACS:** Button oben anklicken → **Herunterladen** → Home Assistant neu starten.
    - **Manuell in HACS:** HACS → Integrationen → `⋮` → **Benutzerdefinierte Repositories** → `https://github.com/Puma7/HACheckBaby` (Typ: **Integration**) hinzufügen → **Herunterladen** → Home Assistant neu starten.
    - **HA 2026.11+ Marketplace:** **Einstellungen → Marketplace → Über Link hinzufügen** → `https://github.com/Puma7/HACheckBaby` einfügen.
-2. **CheckBaby einrichten:** **Einstellungen → Geräte & Dienste → Integration hinzufügen → CheckBaby** und die 5 kurzen Seiten ausfüllen (Kind, Schlafplatz, Benachrichtigungsziele, optionale KI-Bewertung, Zweckbestimmung).
+2. **CheckBaby einrichten:** **Einstellungen → Geräte & Dienste → Integration hinzufügen → CheckBaby** und die kurzen Seiten ausfüllen (Kind, vorhandene Geräte, Schlafplatz, wer benachrichtigt wird, ein Testalarm auf euren Handys, optionale KI-Bewertung, Zweckbestimmung).
 3. **Alarmzustellung testen.** Schalte das Handy stumm und aktiviere „Nicht stören“. Drücke auf der Geräteseite **Testalarm**, prüfe den Ton und lies den Zustellbericht in Home Assistant. Das prüft nur die Benachrichtigung. Lass den Atembewegungs-Alarm ausgeschaltet.
 
 Alle Einzelschritte samt erstem Funktionstest stehen unter [**Installation**](docs/de/installation.md).

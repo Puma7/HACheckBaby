@@ -2,15 +2,10 @@
 
 ## Unreleased
 
-### Video engine 0.2.2
+### Documentation
 
-- **Irregular breathing is `unusable`, not `no_motion`.** Newborns breathe irregularly, and the engine could take that for a stop. In 480 synthetic scenes false stops fell from 22 to 4. Price: some stops right after very irregular breathing are reported as `unusable` instead, about one in ten when the rhythm varies by 30 to 40 percent.
-- **Strong breathing close to the camera** no longer has to be regular to be recognised. In 300 synthetic scenes the engine now finds 280 stops instead of 154. A slow turn counts as movement, not as breathing.
-- **A still picture that pulses with the keyframes of the camera** is no longer taken for breathing. The README recommends camera settings that avoid it.
-- **The add-on can read its options.** It starts as root, reads them, and then gives up root for good before it opens a connection. Its camera address is empty until you enter one, because `127.0.0.1` is the add-on itself. Not yet tested in a real Supervisor.
-- Logs show only scheme, host and port of the camera address.
-- **Before upgrading:** a container that runs with `cap_drop: ALL` now needs `user: "10001:10001"`. Unknown `CHECKBABY_` variables, text settings without quotes in YAML that look like a number, and thresholds that would switch the detection off are refused at the start: `min_amplitude` has to be 0.01 to 0.05, `periodic_confidence` 0.2 to 0.4, and `frozen_after_s` below `min_window_s`.
-- All numbers come from synthetic scenes. Keep the breathing-movement alert off.
+- New section [If the internet fails](docs/en/installation.md#if-the-internet-fails): a push message can get lost without CheckBaby noticing. It explains why a local alarm in your bedroom and an internet sensor belong together.
+- The guides use the names that the app shows today, list the pages of the setup and the fourth repair notice, and state the 15 seconds after which a radar rate counts as missing. A test now checks links, anchors and quoted labels.
 
 ## 0.1.0
 
