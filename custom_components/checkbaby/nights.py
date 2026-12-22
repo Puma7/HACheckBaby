@@ -57,18 +57,31 @@ class Night:
         )
 
 
-def _last(nights: Sequence[Night], count: int | None = None) -> list[tuple[date, Night | None]]:
-    """One row per evening up to the newest night, for the last evenings or for all of them.
+def _last_over(nights: Sequence[Night]) -> date:
+    """The evening of the last night that is over, recorded or not.
+
+    After a break the newest record is old. Then the running night tells which
+    night was the last one.
+    """
+    newest = nights[-1]
+    return newest.evening - timedelta(days=1) if newest.running else newest.evening
+
+
+def _last(
+    nights: Sequence[Night], count: int | None = None, *, with_running: bool = False
+) -> list[tuple[date, Night | None]]:
+    """One row per evening up to the last night, for the last evenings or for all of them.
 
     A night without any recorded sleep was not monitored. It stays an empty
     row: "slept 0 hours" would be wrong, and leaving it out would hide it.
     The running night appears once the child has slept in it.
     """
-    nights = [night for night in nights if not night.running or night.slept_s >= _SLEPT_S]
     if not nights:
         return []
     known = {night.evening: night for night in nights if night.slept_s >= _SLEPT_S}
-    newest = nights[-1].evening
+    newest = _last_over(nights)
+    if with_running and nights[-1].evening in known:
+        newest = nights[-1].evening
     first = nights[0].evening
     if count is not None:
         first = max(newest - timedelta(days=count - 1), first)
@@ -100,23 +113,24 @@ def _number(language: str, value: float) -> str:
 
 
 def _weeks(language: str, nights: Sequence[Night]) -> list[str]:
-    """This week and the one before, in one sentence each. No verdict: babies differ, and so do weeks."""
-    over = [night for night in nights if not night.running and night.slept_s >= _SLEPT_S]
-    sentences = []
-    for week, key in enumerate(("nights_week", "nights_week_before")):
-        # How many weeks before the newest night.
-        average = _average(
-            language, [night for night in over if (over[-1].evening - night.evening).days // TREND_NIGHTS == week]
-        )
-        if average is not None:
-            sentences.append(text(language, key, average=average))
-    return sentences or [text(language, "nights_too_few", count=MIN_NIGHTS)]
+    """The last seven nights and the seven before, in one sentence each. No verdict: babies differ, and so do weeks."""
+    weeks: tuple[list[Night], list[Night]] = ([], [])
+    for evening, night in _last(nights, 2 * TREND_NIGHTS):
+        if night is not None:
+            weeks[(_last_over(nights) - evening).days // TREND_NIGHTS].append(night)
+    this, before = (_average(language, week) for week in weeks)
+    sentences = [
+        text(language, "nights_too_few", count=MIN_NIGHTS) if this is None else text(language, "nights_week", average=this)
+    ]
+    if before is not None:
+        sentences.append(text(language, "nights_week_before", average=before))
+    return sentences
 
 
 def nights_view(language: str, nights: Sequence[Night]) -> dict[str, Any]:
     """The last two weeks for the parents' view."""
     rows = []
-    for evening, night in _last(nights, SHOWN_NIGHTS):
+    for evening, night in _last(nights, SHOWN_NIGHTS, with_running=True):
         row: dict[str, Any] = {"evening": evening.isoformat(), "slept_s": None, "text": text(language, "nights_gap")}
         if night is not None:
             parts = [
@@ -151,7 +165,7 @@ def nights_csv(language: str, nights: Sequence[Night]) -> str:
     # A German Excel splits at semicolons.
     writer = csv.writer(out, delimiter=";" if language.startswith("de") else ",")
     writer.writerow(text(language, f"nights_csv_{column}") for column in _COLUMNS)
-    for evening, night in _last([night for night in nights if not night.running]):
+    for evening, night in _last(nights):
         if night is None:
             writer.writerow([evening.isoformat(), "", "", "", "", ""])
         else:
@@ -196,9 +210,8 @@ def nights_report(language: str, child: str, birth_date: date, nights: Sequence[
     def minutes(seconds: float | None) -> str:
         return "–" if seconds is None else str(round(seconds / 60))
 
-    over = [night for night in nights if not night.running]
     rows = []
-    listed = _last(over, REPORT_NIGHTS)
+    listed = _last(nights, REPORT_NIGHTS)
     for evening, night in listed:
         cells = f"<td>{_date(language, evening)}</td>"
         if night is None:
@@ -215,7 +228,7 @@ def nights_report(language: str, child: str, birth_date: date, nights: Sequence[
         lang="de" if language.startswith("de") else "en",
         title=words("nights_title", child=child),
         about=words("nights_about", birth_date=_date(language, birth_date), count=sum(n is not None for _, n in listed)),
-        summary="\n".join(f"<p>{escape(sentence)}</p>" for sentence in _weeks(language, over)),
+        summary="\n".join(f"<p>{escape(sentence)}</p>" for sentence in _weeks(language, nights)),
         how_to_print=words("nights_how_to_print"),
         head=head,
         rows="\n".join(rows),

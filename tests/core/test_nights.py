@@ -28,7 +28,7 @@ def test_a_night_reads_like_a_sentence() -> None:
     # In the evening, before the child sleeps, the last one shown is the night before.
     assert len(nights_view("de", [_night(1), _night(0, 0.0, running=True)])["nights"]) == 1
     # Two nights are no average, and the running one does not count.
-    assert view["summary"] == ["Ein Durchschnitt erscheint hier nach 3 aufgezeichneten Nächten."]
+    assert view["summary"] == ["Für einen Durchschnitt braucht es 3 aufgezeichnete Nächte in der letzten Woche."]
 
 
 def test_a_night_without_monitoring_is_a_gap_and_not_zero_hours() -> None:
@@ -86,3 +86,28 @@ def test_the_table_holds_every_night_across_a_long_break() -> None:
     rows = nights_csv("en", nights).splitlines()[1:]
     assert len(rows) == 80
     assert sum(row.endswith(",,,,,") for row in rows) == 20
+
+
+def test_after_a_break_the_last_week_is_the_last_calendar_week() -> None:
+    too_few = "An average needs 3 recorded nights within the last week."
+    recorded = [_night(ago) for ago in range(22, 15, -1)]
+    # Recorded as nights without sleep, or not at all because Home Assistant was off.
+    for missing in ([_night(ago, 0.0) for ago in range(15, 0, -1)], []):
+        nights = [*recorded, *missing, _night(0, 0.0, running=True)]
+        view = nights_view("en", nights)
+        assert view["summary"] == [too_few]
+        assert [row["evening"] for row in view["nights"]] == [f"2026-12-{day:02d}" for day in range(8, 22)]
+        assert all(row["slept_s"] is None for row in view["nights"])
+        page = nights_report("en", "Mia", date(2026, 2, 3), nights)
+        assert too_few in page
+        assert "average night" not in page
+        assert "<td>2026-12-21</td>" in page
+        assert nights_csv("en", nights).splitlines()[-1] == "2026-12-21,,,,,"
+
+
+def test_a_week_without_enough_nights_is_said_before_the_week_before() -> None:
+    view = nights_view("en", [*(_night(ago) for ago in range(13, 6, -1)), _night(0, 0.0)])
+    assert view["summary"] == [
+        "An average needs 3 recorded nights within the last week.",
+        "The week before: 9 h 0 min asleep, woke 2×, cried for 12 min.",
+    ]
