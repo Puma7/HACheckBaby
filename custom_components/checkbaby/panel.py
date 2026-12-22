@@ -1,0 +1,188 @@
+"""The parents' view in the sidebar and as a card, and the live connection behind it."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.loader import async_get_integration
+
+from .const import DOMAIN, PANEL_PATH, VIEW_KEEPALIVE
+from .models import CheckBabyConfigEntry
+from .overview import stopped_overview, view_labels
+from .schema_compat import vol
+from .types import AutoArmMode
+
+SIGNAL_VIEW = f"{DOMAIN}_view"
+STATIC_PATH = f"/{DOMAIN}_static"
+CARD_FILE = "checkbaby.js"
+_CARD_URL = f"{DOMAIN}_card_url"
+
+# The entities the view works with: role in the card, platform and key of the entity.
+# Pressing and switching goes through them, so Home Assistant's own permissions apply.
+_ENTITIES = {
+    "state": ("sensor", "state"),
+    "seen": ("button", "acknowledge"),
+    "quiet": ("button", "snooze"),
+    "function_test": ("button", "function_test"),
+    "monitoring": ("switch", "monitoring"),
+    "privacy": ("switch", "privacy_mode"),
+    "auto_arm": ("select", "auto_arm"),
+}
+# Settings a family changes now and then; everything else is on the device page.
+_SETTINGS = (
+    ("select", "auto_arm"),
+    ("time", "auto_arm_from"),
+    ("time", "auto_arm_to"),
+    ("select", "on_duty"),
+    ("select", "sensitivity"),
+    ("select", "active_place"),
+)
+
+
+async def async_show_panel(hass: HomeAssistant) -> None:
+    """Offer the card on every dashboard and the view in the sidebar.
+
+    Without the frontend (a headless Home Assistant) everything else still works.
+    """
+    if not {"http", "frontend"} <= hass.config.components:
+        return
+    from homeassistant.components import frontend  # noqa: PLC0415 - only with the frontend
+    from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
+
+    if _CARD_URL not in hass.data:
+        integration = await async_get_integration(hass, DOMAIN)
+        # Asked again after the wait: a second child may have set up meanwhile.
+        if _CARD_URL not in hass.data:
+            hass.data[_CARD_URL] = f"{STATIC_PATH}/{CARD_FILE}?v={integration.version}"
+            folder = Path(__file__).parent / "frontend"
+            # Browsers ask again whether the file changed; an update must not leave an old view behind.
+            await hass.http.async_register_static_paths(
+                [StaticPathConfig(STATIC_PATH, str(folder), cache_headers=False)]
+            )
+            frontend.add_extra_js_url(hass, hass.data[_CARD_URL])
+    panel = {
+        "name": "checkbaby-panel", "module_url": hass.data[_CARD_URL], "embed_iframe": False, "trust_external": False,
+    }
+    frontend.async_register_built_in_panel(
+        hass,
+        "custom",
+        sidebar_title="CheckBaby",
+        sidebar_icon="mdi:baby-face-outline",
+        frontend_url_path=PANEL_PATH,
+        config={"_panel_custom": panel},
+        update=True,
+    )
+
+
+@callback
+def async_hide_panel(hass: HomeAssistant) -> None:
+    """The last child was removed: nothing is left to show."""
+    if _CARD_URL in hass.data and not hass.config_entries.async_entries(DOMAIN):
+        from homeassistant.components import frontend  # noqa: PLC0415 - only with the frontend
+
+        frontend.async_remove_panel(hass, PANEL_PATH, warn_if_unknown=False)
+
+
+@callback
+def async_register_view(hass: HomeAssistant) -> None:
+    """Register the command the card subscribes with."""
+    websocket_api.async_register_command(hass, _subscribe)
+
+
+@callback
+def async_view_changed(hass: HomeAssistant) -> None:
+    """Something a view may show has changed."""
+    async_dispatcher_send(hass, SIGNAL_VIEW)
+
+
+def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str) -> dict[str, Any]:
+    """One child as the card shows it."""
+    registry = er.async_get(hass)
+
+    def find(platform: str, key: str) -> str | None:
+        return registry.async_get_entity_id(platform, DOMAIN, f"{entry.entry_id}_{key}")
+
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    child: dict[str, Any] = {
+        "entry_id": entry.entry_id,
+        "name": entry.title,
+        "device_id": device.id if device else None,
+        "entities": {role: find(*target) for role, target in _ENTITIES.items()},
+        "settings": [],
+        "camera": None,
+    }
+    if entry.state is not ConfigEntryState.LOADED:
+        # Its entities do nothing now; a switch that only looks alive would mislead.
+        child["entities"] = {"state": child["entities"]["state"]}
+        return {**child, **stopped_overview(language, entry.title)}
+    coordinator = entry.runtime_data.coordinator
+    # Only what has an effect: times without a schedule or a choice of one place would just confuse.
+    hidden = set[str]()
+    if len(coordinator.places) < 2:
+        hidden.add("active_place")
+    if coordinator.settings.auto_arm is not AutoArmMode.SCHEDULE:
+        hidden |= {"auto_arm_from", "auto_arm_to"}
+    child["settings"] = [
+        entity_id for platform, key in _SETTINGS if key not in hidden and (entity_id := find(platform, key))
+    ]
+    place = coordinator.active_place
+    if place is not None and not coordinator.settings.privacy:
+        child["camera"] = place.camera_entity
+    return {**child, **coordinator.overview(language)}
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/view", vol.Optional("language", default="en"): str}
+)
+@callback
+def _subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Send the view of every child the user may see, now and on every change.
+
+    It is sent at least every VIEW_KEEPALIVE, so that the card can tell a quiet
+    night from a connection that no longer delivers anything.
+    """
+    language = str(msg["language"])
+    labels = view_labels(language)
+    last: list[dict[str, Any]] | None = None
+
+    def children() -> list[dict[str, Any]]:
+        may_read = connection.user.permissions.check_entity
+        views = [_child(hass, entry, language) for entry in hass.config_entries.async_entries(DOMAIN)]
+        return [
+            view for view in views if (state := view["entities"]["state"]) is None or may_read(state, POLICY_READ)
+        ]
+
+    @callback
+    def send(*, always: bool = False) -> None:
+        nonlocal last
+        views = children()
+        if always or views != last:
+            last = views
+            connection.send_event(msg["id"], {"labels": labels, "children": views})
+
+    @callback
+    def keep_alive(_: datetime) -> None:
+        send(always=True)
+
+    unsubscribe: list[CALLBACK_TYPE] = [
+        async_dispatcher_connect(hass, SIGNAL_VIEW, send),
+        async_track_time_interval(hass, keep_alive, VIEW_KEEPALIVE),
+    ]
+
+    @callback
+    def stop() -> None:
+        for unsub in unsubscribe:
+            unsub()
+
+    connection.subscriptions[msg["id"]] = stop
+    connection.send_result(msg["id"])
+    send(always=True)

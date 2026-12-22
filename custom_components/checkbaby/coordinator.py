@@ -80,6 +80,7 @@ from .const import (
 from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
 from .notifier import Notifier
+from .overview import ViewInput, overview, stopped_overview
 from .profiles import AgeProfile, age_in_days, profile_for
 from .radar import (
     HEARTBEAT_MAX_AGE_S,
@@ -137,6 +138,8 @@ _DISTANCE_MAX_AGE = 120.0
 _BED_SYNC_S = 4.0
 # Entities are told about a new snapshot at least this often, even if nothing changed.
 _REFRESH_SECONDS = 60.0
+# The parents' view does not trust an evaluation older than this.
+_VIEW_STALE_S = 150.0
 # Without a morning report the night is recorded at noon.
 _NIGHT_CLOSES_HOUR = 12.0
 # The night is named after its evening: from this hour on a new night runs.
@@ -1635,6 +1638,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             await self._async_subscribe_sources()
             self._update_issues()
         self.async_refresh_now()
+        # Settings are not part of the snapshot: whoever shows them has to hear of the change anyway.
+        self.async_update_listeners()
         self._schedule_save()
 
     def acknowledge(self, *, from_push: bool = False) -> int:
@@ -1697,6 +1702,32 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             "assessment_reason": None if assessment is None else assessment.reason,
             "summary": quick_check_text(self.language, self.child_name, snapshot, now),
         }
+
+    def overview(self, language: str) -> dict[str, Any]:
+        """The parents' view of this child, in the language of who is looking."""
+        now = self._now()
+        if now - self._last_refresh > _VIEW_STALE_S:
+            # The clock that evaluates everything stands still: the last state proves nothing.
+            return stopped_overview(language, self.child_name)
+        settings, place = self.settings, self.active_place
+        return overview(
+            language,
+            self.child_name,
+            ViewInput(
+                snapshot=self.monitor.snapshot(now, *self._day_and_night_start()),
+                settings=settings,
+                now=now,
+                serious=self.monitor.serious_problems(),
+                waiting=self.monitor.watchdog.waiting(now),
+                has_phone=self.notifier.has_target(),
+                watches_breathing=bool(
+                    place and (place.breath_rate_entity or place.vital_status_entity or place.engine_id)
+                ),
+                bed_known=self.bed_known,
+                in_window=window_id(dt_util.now(), settings.auto_arm_from, settings.auto_arm_to) is not None,
+                function_test=self.monitor.function_test,
+            ),
+        )
 
     def night_report(self) -> dict[str, Any]:
         """Numbers and a sentence for the night so far."""

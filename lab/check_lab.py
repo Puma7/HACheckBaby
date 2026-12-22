@@ -342,6 +342,13 @@ async def calm_baseline(run: Run) -> None:
     await run.stays("a calm child raises no notification", lambda: run.pushes() == [], 6)
     level = float(run.state("sensor", "noise_level"))
     run.check("sound level arrives from MQTT", -52 <= level <= -48, f"{level} dBFS")
+    assert run.api
+    [shown] = (await run.api.view())["children"]
+    run.check(
+        "the parents' view says that the child is asleep and everything reports",
+        "asleep" in shown["headline"] and shown["tone"] == "ok" and not shown["faults"],
+        [shown["tone"], shown["headline"], shown["detail"]],
+    )
 
 
 async def message_flood(run: Run) -> None:

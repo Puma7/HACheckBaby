@@ -147,7 +147,8 @@ Wird der Eintrag eines Kindes deaktiviert, gelöscht oder neu geladen, schaltet 
 
 Ein Wanddisplay oder ein Tablet, das ein Dashboard von Home Assistant zeigt, kann Alarme ebenfalls anzeigen:
 
-- **Im Dashboard:** Eine bedingte Karte auf dem Binärsensor „Unbeantworteter Alarm" ist nur sichtbar, solange eine Warnung oder ein kritischer Alarm unbeantwortet ist. Das [Beispiel-Dashboard](../examples/dashboard.de.yaml) enthält eine solche Karte mit der Taste „Gesehen".
+- **Die CheckBaby-Seite:** Öffne **CheckBaby** in der Seitenleiste oder leg die CheckBaby-Karte auf dein Dashboard. Sie hat die Taste „Gesehen“ und sagt es, wenn sie die Verbindung verliert.
+- **In einem Dashboard aus Standardkarten:** Eine bedingte Karte auf dem Binärsensor „Unbeantworteter Alarm" ist nur sichtbar, solange eine Warnung oder ein kritischer Alarm unbeantwortet ist. Das [Beispiel-Dashboard](../examples/dashboard.de.yaml) enthält eine solche Karte mit der Taste „Gesehen".
 - **Als lokaler Alarm:** Hat das Display ein Relais, ein Licht oder eine Sirene, die Home Assistant schalten kann (eine Entität vom Typ Schalter, Licht oder Sirene), kannst du sie unter „Lokaler Alarm" wählen.
 - **Ein Ton oder ein blinkendes Licht:** Nimm die Ereignis-Entität „Alarm" in einer eigenen Automation oder die Vorlage [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml), die einem Licht bei einer Warnung eine Farbe gibt und bei einem kritischen Alarm eine andere.
 

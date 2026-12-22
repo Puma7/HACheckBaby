@@ -32,6 +32,12 @@ Verbindet **Frigate**-Audio & -Video, optionale **60-GHz-mmWave-Radar**-Atembewe
 
 Alle folgenden Aufnahmen stammen direkt aus einer echten Home-Assistant-`2026.12`-Instanz im [CheckBaby-Labor](lab/README.de.md) mit simulierten Geräten und einer schematischen Bett-Zeichnung (es werden niemals Aufnahmen echter Kinder in dieses Repository aufgenommen).
 
+### Die CheckBaby-Seite — ein Satz, das Bild, ein großer Knopf
+
+![Die CheckBaby-Seite: ruhig, Weinen und eine Störung mit Hilfe](docs/assets/screenshots/parents-view.de.png)
+
+Sie kommt mit der Integration, in der Seitenleiste und als Karte. Fehlt ein Sensor oder die Verbindung, zeigt sie nie eine ruhige Nacht.
+
 ### Live-Kinderzimmer-Dashboard — Ruhiger Schlaf vs. aktiver kritischer Alarm
 
 | Ruhiger Schlaf (`Asleep`, `-50 dBFS`, Radar `36 /min` & `128 bpm`) | Eskalierter Weinen-Alarm (`Critical`, `-19 dBFS`, Ein-Tippen-Quittierung) |

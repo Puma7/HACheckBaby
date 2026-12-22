@@ -147,7 +147,8 @@ When a child's entry is disabled, deleted or reloaded, CheckBaby switches off ea
 
 A wall panel or a tablet that shows a Home Assistant dashboard can show alerts as well:
 
-- **On the dashboard:** a conditional card on the binary sensor "Unanswered alert" is visible only while a warning or critical alert is unanswered. The [example dashboard](../examples/dashboard.yaml) has such a card with the button "Seen".
+- **The CheckBaby page:** open **CheckBaby** in the sidebar, or put the CheckBaby card on your dashboard. It has the button "Seen" and says so if it loses the connection.
+- **On a dashboard of standard cards:** a conditional card on the binary sensor "Unanswered alert" is visible only while a warning or critical alert is unanswered. The [example dashboard](../examples/dashboard.yaml) has such a card with the button "Seen".
 - **As a local alarm:** if the panel has a relay, a light or a siren that Home Assistant can switch (an entity of the type switch, light or siren), you can choose it under "Local alarm".
 - **A tone or a flashing light:** use the event entity "Alert" in an automation of your own, or the blueprint [`alert_light.yaml`](../../blueprints/automation/checkbaby/alert_light.yaml), which gives a light one colour for a warning and another for a critical alert.
 

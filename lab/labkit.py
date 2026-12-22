@@ -232,6 +232,19 @@ class Api:
                 return response.status, await response.json()
             return response.status, await response.read()
 
+    async def view(self, language: str = "en") -> dict[str, Any]:
+        """What the parents' view shows first after it connects."""
+        assert self._session is not None
+        async with self._session.ws_connect(self._base + "/api/websocket") as socket:
+            await socket.receive_json()
+            await socket.send_json({"type": "auth", "access_token": self._headers["Authorization"].split()[1]})
+            await socket.receive_json()
+            await socket.send_json({"id": 1, "type": "checkbaby/view", "language": language})
+            while True:
+                message = await socket.receive_json(timeout=5)
+                if message.get("type") == "event":
+                    return dict(message["event"])
+
     async def call(self, domain: str, service: str, data: dict[str, Any] | None = None, *, response: bool = False) -> Any:
         """Call an action; with response=True return what it answers."""
         path = f"/api/services/{domain}/{service}" + ("?return_response" if response else "")

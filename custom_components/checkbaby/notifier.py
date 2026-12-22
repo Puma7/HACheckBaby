@@ -25,6 +25,7 @@ from .const import (
     CONF_NOTIFY_SERVICES,
     CONF_PUSH_IMAGE,
     DEFAULT_DASHBOARD_PATH,
+    OLD_DASHBOARD_PATH,
     TICK_SECONDS,
 )
 from .push import build_clear, build_critical_tts, build_push, notification_tag
@@ -203,6 +204,11 @@ class Notifier:
             self._hass.services.has_service("notify", name) for name in {*configured, *chain(*self._reached.values())}
         )
 
+    def _dashboard_path(self) -> str:
+        """What a tap on a notification opens; the old default leads to the parents' view."""
+        path = str(self._options.get(CONF_DASHBOARD_PATH) or DEFAULT_DASHBOARD_PATH)
+        return DEFAULT_DASHBOARD_PATH if path == OLD_DASHBOARD_PATH else path
+
     async def _async_push(self, note: Notification) -> tuple[list[str], list[str]]:
         coordinator = self._coordinator
         place = coordinator.active_place
@@ -216,7 +222,7 @@ class Notifier:
             detail=note.detail,
             camera_entity=place.camera_entity if place and not coordinator.settings.privacy else None,
             action_id=note.action_id,
-            dashboard_path=self._options.get(CONF_DASHBOARD_PATH, DEFAULT_DASHBOARD_PATH),
+            dashboard_path=self._dashboard_path(),
             include_image=bool(self._options.get(CONF_PUSH_IMAGE, True)),
         )
         services = self.services_for(note.audience)

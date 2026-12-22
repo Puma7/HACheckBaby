@@ -162,7 +162,7 @@ Gehe zu **Einstellungen → Geräte & Dienste → CheckBaby** und wähle **Konfi
 |---|---|
 | Wer benachrichtigt wird | Handys, lokaler Alarm, Handys der Babysitter, Lebenszeichen für einen Ausfall-Summer |
 | KI-Bewertung | KI-Modell (eine „KI-Aufgabe" von Home Assistant), die Einwilligung zum Senden von Bildern, KI-Aufrufe pro Stunde höchstens (Standard 30) |
-| Weitere Geräte und Einstellungen | Rauch- und CO-Melder, Sensor für die Internetverbindung, Lautsprecher für die Ton-Weiterleitung, MQTT-Präfix von Frigate (Standard `frigate`), Dashboard, das eine Benachrichtigung öffnet (Standard `/lovelace`) |
+| Weitere Geräte und Einstellungen | Rauch- und CO-Melder, Sensor für die Internetverbindung, Lautsprecher für die Ton-Weiterleitung, MQTT-Präfix von Frigate (Standard `frigate`), Dashboard, das eine Benachrichtigung öffnet (Standard: die CheckBaby-Seite) |
 
 Die Seite „Wer benachrichtigt wird" hat zwei Felder, nach denen die Einrichtung nicht fragt:
 
@@ -182,6 +182,20 @@ Füge die Integration des Modells hinzu, wie unter Seite 6 beschrieben, öffne d
 Nimm **Schlafplatz hinzufügen** am CheckBaby-Eintrag und **Schlafplatz ändern**, um einen zu bearbeiten. Überwacht wird immer genau ein Schlafplatz; du wählst ihn mit der Auswahl **Aktiver Schlafplatz** auf der Geräteseite.
 
 Wenn du eine Einstellung oder einen Schlafplatz änderst, wird der Eintrag neu geladen. Deine Einstellungen, aktive Alarme und das Schlafprotokoll bleiben dabei erhalten.
+
+### Die CheckBaby-Seite
+
+Nach der Einrichtung steht in der Seitenleiste die Seite **CheckBaby**. Sie zeigt das Bild der Kamera, einen Satz wie „Mia schläft seit 40 Minuten“ und bei einem unbeantworteten Alarm einen großen Knopf **Gesehen**. Tippst du auf eine Benachrichtigung, öffnet sich diese Seite.
+
+![Die CheckBaby-Seite: ruhig, Weinen und eine Störung mit Hilfe](../assets/screenshots/parents-view.de.png)
+
+- **„Alle Sensoren melden sich“** steht dort nur, wenn sich jedes eingerichtete Gerät seit dem Start gemeldet hat und keines gestört ist. Sonst nennt die Seite, was fehlt und was du tun kannst.
+- **Ist die Seite selbst abgeschnitten**, sagt sie „Keine Verbindung zu Home Assistant“, statt den letzten Stand zu zeigen. Ein Bild, das älter als 15 Sekunden ist, wird abgedunkelt und zeigt sein Alter.
+- Das Bild erneuert sich etwa jede Sekunde. **Live mit Ton** öffnet die Live-Ansicht deiner Kamera.
+- Auch was nach der Einrichtung noch fehlt, steht dort: ein Handy, der Funktionstest oder das automatische Einschalten der Überwachung.
+- Unter **Einstellungen** ganz unten steht, was eine Familie ab und zu ändert. Wer Administrator ist, kommt von dort zu allen Einstellungen und Messwerten.
+
+Dieselbe Ansicht gibt es als Karte für eigene Dashboards: **Dashboard bearbeiten → Karte hinzufügen → CheckBaby**. In der Karte kannst du ein Kind auswählen, das Bild weglassen oder die Einstellungen einblenden.
 
 ### Dashboard und Automationen
 

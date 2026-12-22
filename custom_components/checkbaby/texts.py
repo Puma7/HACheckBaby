@@ -10,8 +10,10 @@ from typing import Any
 
 from .auto_arm import ArmAction
 from .types import AlertKind, AlertLevel, ChildState
+from .view_texts import VIEW_DE, VIEW_EN
 
 _EN: dict[str, str] = {
+    **VIEW_EN,
     "settings_title": "CheckBaby · Review settings (entry …{entry})",
     "settings_review": (
         "CheckBaby could not restore these settings as saved or they still need review. "
@@ -147,6 +149,7 @@ _EN: dict[str, str] = {
 }
 
 _DE: dict[str, str] = {
+    **VIEW_DE,
     "settings_title": "CheckBaby · Einstellungen prüfen (Eintrag …{entry})",
     "settings_review": (
         "CheckBaby konnte diese Einstellungen nicht wie gespeichert laden oder ihre Prüfung steht noch aus. "
@@ -299,6 +302,22 @@ def problem_names(language: str, problems: list[str] | tuple[str, ...]) -> str:
     """Readable list of monitoring problems."""
     names = [text(language, f"problem_{name}") if f"problem_{name}" in _EN else name for name in problems]
     return ", ".join(names)
+
+
+def problem_fix(language: str, problem: str) -> str:
+    """What somebody without technical knowledge can do about a fault."""
+    key = f"fix_{problem}"
+    return text(language, key if key in _EN else "fix_other")
+
+
+def duration_text(language: str, seconds: float) -> str:
+    """A time span the way people say it."""
+    minutes = max(0, int(seconds // 60))
+    if minutes >= 60:
+        return text(language, "duration_hours", hours=minutes // 60, minutes=minutes % 60)
+    if minutes > 1:
+        return text(language, "duration_minutes", minutes=minutes)
+    return text(language, "duration_minute" if minutes else "duration_now")
 
 
 def function_test_text(language: str, child: str, result: dict[str, Any]) -> str:

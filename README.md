@@ -32,6 +32,12 @@ Combining **Frigate** audio & video, optional **60 GHz mmWave radar** (`Seeed MR
 
 All screenshots below were captured directly from a real Home Assistant `2026.12` instance running CheckBaby in the [CheckBaby Lab](lab/README.md) with simulated devices and a drawn crib (no real child footage is ever committed to this repository).
 
+### The CheckBaby Page — One Sentence, the Picture, One Big Button
+
+![The CheckBaby page: calm, crying, and a fault with what to do](docs/assets/screenshots/parents-view.en.png)
+
+It comes with the integration, in the sidebar and as a card. It never shows a quiet night if a sensor is missing or the connection is lost.
+
 ### Live Nursery Dashboard — Calm Sleep vs. Active Critical Alert
 
 | Calm Sleep (`Asleep`, `-50 dBFS`, Radar `36 /min` & `128 bpm`) | Escalated Crying Alert (`Critical`, `-19 dBFS`, One-Tap Acknowledge) |

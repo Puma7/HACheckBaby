@@ -1,0 +1,525 @@
+/* The parents' view of CheckBaby: a dashboard card and the page in the sidebar.
+ *
+ * Everything it says is decided in Home Assistant (overview.py); this file only
+ * shows it. Its own duty is to notice when nothing new arrives: a picture or a
+ * sentence that stands still must not look like a quiet night.
+ */
+
+// The server sends at least every 20 s.
+const STALE_MS = 50_000;
+const RETRY_MS = 10_000;
+const PICTURE_PAUSE_MS = 1_000;
+const PICTURE_TIMEOUT_MS = 10_000;
+const PICTURE_OLD_MS = 15_000;
+
+const ICONS = {
+  ok: "mdi:check-circle",
+  wait: "mdi:timer-sand",
+  notice: "mdi:information",
+  off: "mdi:bell-off",
+  warning: "mdi:alert",
+  critical: "mdi:alarm-light",
+};
+const FACT_ICONS = {
+  temperature: "mdi:thermometer",
+  humidity: "mdi:water-percent",
+  slept: "mdi:sleep",
+  wakeups: "mdi:weather-night",
+};
+// Only until the first message has brought the words in the right language.
+const FALLBACK = {
+  offline: "No connection to Home Assistant",
+  offline_detail: "What you see here is no longer up to date.",
+  loading: "…",
+};
+
+const STYLE = `
+  :host { display: block; color: var(--primary-text-color); font-family: var(--ha-font-family-body, Roboto, sans-serif);
+    --cb-ok: var(--success-color, #2e7d32); --cb-notice: var(--warning-color, #b26a00);
+    --cb-warning: var(--warning-color, #b26a00); --cb-critical: var(--error-color, #c62828);
+    --cb-off: var(--secondary-text-color, #616161); --cb-wait: var(--info-color, #0277bd); }
+  * { box-sizing: border-box; }
+  .child { background: var(--ha-card-background, var(--card-background-color, #fff)); overflow: hidden;
+    border-radius: var(--ha-card-border-radius, 12px); border: 1px solid var(--divider-color, #e0e0e0); }
+  .child + .child { margin-top: 16px; }
+  .child[data-tone="critical"] { border: 3px solid var(--cb-critical); }
+  .name { padding: 12px 16px 0; font-size: .95rem; font-weight: 500; color: var(--secondary-text-color); }
+  .picture { position: relative; aspect-ratio: 16 / 9; background: #111; color: #fff; }
+  .picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .picture.old img { opacity: .35; }
+  .hint { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center;
+    font-size: 1.1rem; font-weight: 500; }
+  .live { position: absolute; right: 8px; bottom: 8px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 20px;
+    background: rgba(0, 0, 0, .65); color: #fff; font: inherit; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .status { display: flex; gap: 14px; padding: 16px; align-items: flex-start; }
+  .status ha-icon { --mdc-icon-size: 40px; flex: none; color: var(--tone); }
+  .headline { font-size: 1.45rem; line-height: 1.25; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
+  .detail { margin: 6px 0 0; line-height: 1.45; }
+  .actions { display: flex; gap: 10px; padding: 0 16px 16px; }
+  .actions button { min-height: 64px; border-radius: 14px; border: 0; font: inherit; font-size: 1.25rem; font-weight: 600;
+    cursor: pointer; padding: 0 16px; }
+  .seen { flex: 2; background: var(--cb-critical); color: #fff; }
+  .quiet { flex: 1; background: transparent; color: inherit; box-shadow: inset 0 0 0 2px var(--divider-color, #bdbdbd); }
+  .part { border-top: 1px solid var(--divider-color, #e0e0e0); padding: 14px 16px; }
+  .part h3 { margin: 0 0 8px; font-size: 1rem; font-weight: 600; }
+  .item + .item { margin-top: 12px; }
+  .item b { display: block; font-weight: 600; }
+  .item b::first-letter { text-transform: uppercase; }
+  .todo { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+  .step { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
+  .step.done ha-icon { color: var(--cb-ok); }
+  .small { min-height: 44px; border-radius: 22px; padding: 0 18px; border: 0; font: inherit; font-weight: 600; flex: none;
+    background: var(--primary-color, #0277bd); color: var(--text-primary-color, #fff); cursor: pointer; }
+  .row { display: flex; width: 100%; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 0 16px; border: 0; border-top: 1px solid var(--divider-color, #e0e0e0); background: none; color: inherit;
+    font: inherit; font-size: 1.05rem; text-align: start; cursor: pointer; }
+  .row .value { color: var(--secondary-text-color); text-align: end; }
+  .knob { flex: none; width: 52px; height: 30px; border-radius: 15px; background: var(--disabled-color, #9e9e9e); position: relative; }
+  .knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; transition: transform .15s; }
+  [aria-checked="true"] .knob { background: var(--cb-ok); }
+  [aria-checked="true"] .knob::after { transform: translateX(22px); }
+  .switch { display: flex; align-items: center; gap: 10px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+  .fact { display: flex; gap: 8px; align-items: center; }
+  .fact ha-icon { color: var(--secondary-text-color); flex: none; }
+  .fact span { display: block; font-size: .85rem; color: var(--secondary-text-color); }
+  details summary { cursor: pointer; padding: 16px; font-size: 1.05rem; font-weight: 600; border-top: 1px solid var(--divider-color, #e0e0e0); }
+  .note { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--secondary-text-color); }
+  .error { color: var(--cb-critical); padding: 0 16px 16px; margin: 0; font-weight: 500; }
+  button:focus-visible, summary:focus-visible { outline: 3px solid var(--primary-color, #0277bd); outline-offset: 2px; }
+  button:disabled { opacity: .6; }
+  @media (prefers-reduced-motion: reduce) { .knob::after { transition: none; } }
+`;
+
+/** Build an element. Texts are always set as text, never as HTML. */
+const el = (tag, props = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "class") node.className = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined));
+  return node;
+};
+const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
+
+/** The newest picture of a camera, with an honest word when there is none. */
+class Picture {
+  constructor(card) {
+    this.card = card;
+    this.img = el("img", { alt: "" });
+    this.hint = el("div", { class: "hint" });
+    this.liveText = el("span");
+    this.live = el("button", { class: "live", type: "button", onclick: () => card.moreInfo(this.entity) },
+      icon("mdi:volume-high"), this.liveText);
+    this.node = el("div", { class: "picture" }, this.img, this.hint, this.live);
+    this.taken = 0;
+  }
+
+  show(entity) {
+    this.liveText.textContent = this.card.labels.live;
+    if (entity === this.entity) return;
+    this.stop();
+    this.entity = entity;
+    this.taken = 0;
+    this.img.removeAttribute("src");
+    this.node.hidden = !entity;
+    if (entity) this.load();
+  }
+
+  async load() {
+    clearTimeout(this.timer);
+    const entity = this.entity;
+    const request = (this.request = new AbortController());
+    const url = this.card.hass?.states[entity]?.attributes.entity_picture;
+    const timeout = setTimeout(() => request.abort(), PICTURE_TIMEOUT_MS);
+    try {
+      if (url && !document.hidden) {
+        const response = await fetch(this.card.hass.hassUrl(url), { cache: "no-store", signal: request.signal });
+        if (!response.ok) throw new Error(String(response.status));
+        const blob = await response.blob();
+        if (request !== this.request) return;
+        if (this.url) URL.revokeObjectURL(this.url);
+        this.url = URL.createObjectURL(blob);
+        this.img.src = this.url;
+        await this.img.decode();
+        this.taken = Date.now();
+      }
+    } catch (_) {
+      // The hint says how old the picture is; the next attempt follows.
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (request !== this.request) return;
+    this.age();
+    this.timer = setTimeout(() => this.load(), PICTURE_PAUSE_MS);
+  }
+
+  /** Say it when the picture is missing or old. */
+  age() {
+    const labels = this.card.labels;
+    const age = Date.now() - this.taken;
+    const old = age > PICTURE_OLD_MS;
+    this.node.classList.toggle("old", old);
+    this.started ??= Date.now();
+    let hint = "";
+    if (old && this.taken) hint = labels.old_picture.replace("{seconds}", Math.round(age / 1000));
+    else if (old) hint = Date.now() - this.started > PICTURE_OLD_MS || !this.available() ? labels.no_picture : labels.loading;
+    if (this.hint.textContent !== hint) this.hint.textContent = hint;
+  }
+
+  available() {
+    const state = this.card.hass?.states[this.entity];
+    return Boolean(state) && state.state !== "unavailable";
+  }
+
+  stop() {
+    clearTimeout(this.timer);
+    this.request?.abort();
+    this.request = this.started = undefined;
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.url = undefined;
+  }
+}
+
+/** One child. The sentence and the picture stay in place; the rest is drawn anew. */
+class Child {
+  constructor(card) {
+    this.card = card;
+    this.picture = new Picture(card);
+    this.name = el("div", { class: "name" });
+    this.icon = icon(ICONS.wait);
+    this.headline = el("h2", { class: "headline" });
+    this.detail = el("p", { class: "detail" });
+    this.status = el("div", { class: "status" }, this.icon, el("div", { role: "status" }, this.headline, this.detail));
+    this.actions = el("div");
+    this.rest = el("div");
+    this.settings = el("details");
+    this.settings.hidden = true;
+    this.noteText = el("p", { class: "note" });
+    this.node = el("section", { class: "child" }, this.name, this.picture.node, this.status, this.actions, this.rest,
+      this.settings, el("div", { class: "part" }, this.noteText));
+  }
+
+  update(view, { offline, many }) {
+    const labels = this.card.labels;
+    this.view = view;
+    const tone = offline ? "warning" : view.tone;
+    this.node.dataset.tone = tone;
+    this.status.style.setProperty("--tone", `var(--cb-${tone})`);
+    this.icon.setAttribute("icon", offline ? "mdi:lan-disconnect" : ICONS[tone]);
+    this.name.textContent = view.name;
+    this.name.hidden = !many;
+    this.say(this.headline, offline ? labels.offline : view.headline);
+    this.say(this.detail, offline ? labels.offline_detail : view.detail);
+    this.picture.node.hidden = !view.camera || !this.card.withCamera;
+    this.picture.show(this.card.withCamera ? view.camera : null);
+    const drawn = JSON.stringify([view, offline, labels, this.card.withSettings]);
+    if (drawn !== this.drawn) {
+      this.drawn = drawn;
+      this.actions.replaceChildren(...(offline ? [] : this.answers(view)));
+      this.rest.replaceChildren(...(offline ? [] : this.parts(view)));
+      this.noteText.textContent = view.note;
+    }
+    this.drawSettings(view, offline);
+  }
+
+  /** Set a text only when it changed, so that a screen reader reads it once. */
+  say(node, value) {
+    if (node.textContent !== value) node.textContent = value;
+  }
+
+  answers(view) {
+    const labels = this.card.labels;
+    if (!view.answer) return [];
+    const quiet = view.can_wait
+      ? el("button", { class: "quiet", type: "button", onclick: (event) => this.press(event, "quiet") }, labels.quiet)
+      : null;
+    return [
+      el("div", { class: "actions" },
+        el("button", { class: "seen", type: "button", onclick: (event) => this.press(event, "seen") }, labels.seen), quiet),
+    ];
+  }
+
+  parts(view) {
+    const labels = this.card.labels;
+    const parts = [];
+    if (view.test) {
+      parts.push(el("div", { class: "part" }, el("h3", {}, view.test.title), ...view.test.steps.map((step) =>
+        el("div", { class: step.done ? "step done" : "step" },
+          icon(step.done ? "mdi:check-circle" : "mdi:circle-outline"), el("span", {}, step.text)))));
+    }
+    if (view.faults.length) {
+      parts.push(el("div", { class: "part" }, el("h3", {}, labels.faults), ...view.faults.map((fault) =>
+        el("div", { class: "item" }, el("b", {}, fault.name), fault.fix))));
+    }
+    if (view.todo.length) {
+      parts.push(el("div", { class: "part" }, ...view.todo.map((todo) => this.todo(todo))));
+    }
+    // The way out of "nothing is monitored" comes first; otherwise the switch is out of the way.
+    if (view.privacy) parts.unshift(this.toggle("privacy", labels.privacy));
+    else if (view.entities.monitoring) parts[view.monitoring ? "push" : "unshift"](this.toggle("monitoring", labels.monitoring));
+    if (view.facts.length) {
+      parts.push(el("div", { class: "part facts" }, ...view.facts.map((fact) =>
+        el("div", { class: "fact" }, icon(FACT_ICONS[fact.key]), el("div", {}, el("span", {}, fact.label), fact.value)))));
+    }
+    return parts;
+  }
+
+  todo(todo) {
+    const { labels, hass } = this.card;
+    const actions = {
+      function_test: [labels.start, (event) => this.press(event, "function_test")],
+      auto_arm: [labels.open, () => this.card.moreInfo(this.view.entities.auto_arm)],
+      // Only an administrator can open the integration.
+      phone: hass.user?.is_admin ? [labels.open, () => this.card.navigate("/config/integrations/integration/checkbaby")] : null,
+    };
+    const action = actions[todo.key];
+    return el("div", { class: "item todo" }, el("div", {}, el("b", {}, todo.title), todo.text),
+      action ? el("button", { class: "small", type: "button", onclick: action[1] }, action[0]) : null);
+  }
+
+  toggle(role, label) {
+    const { labels } = this.card;
+    const entity = this.view.entities[role];
+    const on = this.view[role] === true;
+    return el("button", {
+      class: "row", type: "button", role: "switch", "aria-checked": String(on),
+      onclick: (event) => this.call(event, "switch", on ? "turn_off" : "turn_on", entity),
+    }, label, el("span", { class: "switch" }, el("span", { class: "value" }, on ? labels.on : labels.off), el("span", { class: "knob" })));
+  }
+
+  /** The few settings a family changes now and then, and the way to all the others. */
+  drawSettings(view, offline) {
+    const { labels, hass, withSettings } = this.card;
+    this.settings.hidden = !withSettings || offline || !view.settings.length;
+    if (this.settings.hidden) return;
+    const states = view.settings.map((id) => hass.states[id]).filter(Boolean);
+    const drawn = JSON.stringify([labels, view.privacy, view.device_id, states.map((state) => [state.entity_id, state.state, state.attributes])]);
+    if (drawn === this.drawnSettings) return;
+    this.drawnSettings = drawn;
+    const rows = states.map((state) => {
+      const full = state.attributes.friendly_name ?? state.entity_id;
+      const label = full.startsWith(`${view.name} `) ? full.slice(view.name.length + 1) : full;
+      return el("button", { class: "row", type: "button", onclick: () => this.card.moreInfo(state.entity_id) },
+        label, el("span", { class: "value" }, hass.formatEntityState?.(state) ?? state.state));
+    });
+    if (view.entities.privacy && !view.privacy) rows.push(this.toggle("privacy", labels.privacy));
+    if (view.device_id && hass.user?.is_admin) {
+      rows.push(el("button", { class: "row", type: "button", onclick: () => this.card.navigate(`/config/devices/device/${view.device_id}`) },
+        labels.expert, icon("mdi:chevron-right")));
+    }
+    this.settings.replaceChildren(el("summary", {}, labels.settings), ...rows);
+  }
+
+  press(event, role) {
+    return this.call(event, "button", "press", this.view.entities[role]);
+  }
+
+  async call(event, domain, service, entity) {
+    const button = event.currentTarget;
+    button.disabled = true;
+    this.node.querySelector(".error")?.remove();
+    try {
+      await this.card.hass.callService(domain, service, { entity_id: entity });
+    } catch (_) {
+      this.actions.after(el("p", { class: "error", role: "alert" }, this.card.labels.failed));
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  stop() {
+    this.picture.stop();
+  }
+}
+
+/** What the card and the page share: the live connection and the children. */
+class CheckBabyView extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.labels = FALLBACK;
+    this.children_ = new Map();
+    this.withCamera = true;
+    this.withSettings = false;
+    this.message = el("div", { class: "child" }, el("p", { class: "detail", style: "padding: 0 16px 10px" }));
+    this.list = el("div");
+    this.shadowRoot.append(el("style", {}, STYLE), ...this.frame());
+  }
+
+  frame() {
+    return [this.list];
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (this.isConnected && !this.subscription) this.subscribe();
+    if (this.withSettings && this.views) this.draw();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  connectedCallback() {
+    this.watch = setInterval(() => this.check(), 1_000);
+    if (this._hass) this.subscribe();
+    this.draw();
+  }
+
+  disconnectedCallback() {
+    clearInterval(this.watch);
+    clearTimeout(this.retry);
+    this.subscription?.then((unsubscribe) => unsubscribe?.()).catch(() => {});
+    this.subscription = undefined;
+    for (const child of this.children_.values()) child.stop();
+    this.children_.clear();
+    this.list.replaceChildren();
+  }
+
+  subscribe() {
+    if (this.subscription) return;
+    const subscription = this._hass.connection.subscribeMessage((event) => {
+      if (this.subscription !== subscription) return;
+      this.heard = Date.now();
+      this.labels = event.labels;
+      this.views = event.children;
+      this.draw();
+    }, { type: "checkbaby/view", language: this._hass.language ?? "en" });
+    this.subscription = subscription;
+    subscription.catch(() => {
+      // CheckBaby is not running (yet): ask again.
+      if (this.subscription !== subscription) return;
+      this.retry = setTimeout(() => {
+        this.subscription = undefined;
+        if (this.isConnected) this.subscribe();
+      }, RETRY_MS);
+    });
+  }
+
+  /** Nothing new for too long, or no connection: what is shown proves nothing. */
+  get offline() {
+    return this._hass?.connected === false || (this.heard !== undefined && Date.now() - this.heard > STALE_MS);
+  }
+
+  check() {
+    if (this.offline !== this.wasOffline) this.draw();
+    for (const child of this.children_.values()) if (child.view?.camera && this.withCamera) child.picture.age();
+  }
+
+  shown() {
+    return this.views ?? [];
+  }
+
+  draw() {
+    if (!this.isConnected) return;
+    this.wasOffline = this.offline;
+    const views = this.shown();
+    const seen = new Set(views.map((view) => view.entry_id));
+    for (const [id, child] of this.children_) {
+      if (!seen.has(id)) {
+        child.stop();
+        this.children_.delete(id);
+      }
+    }
+    if (!views.length) {
+      this.message.firstChild.textContent = this.offline ? this.labels.offline : (this.views ? this.labels.none : this.labels.loading);
+      this.list.replaceChildren(this.message);
+      return;
+    }
+    const nodes = views.map((view) => {
+      if (!this.children_.has(view.entry_id)) this.children_.set(view.entry_id, new Child(this));
+      const child = this.children_.get(view.entry_id);
+      child.update(view, { offline: this.offline, many: views.length > 1 });
+      return child.node;
+    });
+    // Moving a node would interrupt the picture and the focus: only when the list changed.
+    if (nodes.length !== this.list.children.length || nodes.some((node, index) => node !== this.list.children[index])) {
+      this.list.replaceChildren(...nodes);
+    }
+  }
+
+  moreInfo(entityId) {
+    this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+  }
+
+  navigate(path) {
+    history.pushState(null, "", path);
+    window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+  }
+}
+
+class CheckBabyCard extends CheckBabyView {
+  setConfig(config) {
+    this.config = config;
+    this.withCamera = config.camera !== false;
+    this.withSettings = config.settings === true;
+    this.draw();
+  }
+
+  shown() {
+    const child = this.config?.child;
+    return super.shown().filter((view) => !child || view.entry_id === child);
+  }
+
+  getCardSize() {
+    return 8;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  static getStubConfig() {
+    return {};
+  }
+
+  static getConfigForm() {
+    return {
+      schema: [
+        { name: "child", selector: { config_entry: { integration: "checkbaby" } } },
+        { name: "camera", default: true, selector: { boolean: {} } },
+        { name: "settings", selector: { boolean: {} } },
+      ],
+    };
+  }
+}
+
+class CheckBabyPanel extends CheckBabyView {
+  frame() {
+    this.withSettings = true;
+    this.menu = el("button", {
+      class: "menu", type: "button", "aria-label": "Menu",
+      onclick: () => this.dispatchEvent(new CustomEvent("hass-toggle-menu", { bubbles: true, composed: true })),
+    }, icon("mdi:menu"));
+    const style = el("style", {}, `
+      :host { min-height: 100vh; background: var(--primary-background-color); }
+      header { display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px;
+        position: sticky; top: 0; z-index: 2; background: var(--app-header-background-color, var(--primary-color));
+        color: var(--app-header-text-color, var(--text-primary-color)); font-size: 1.25rem; }
+      .menu { width: 48px; height: 48px; border: 0; background: none; color: inherit; cursor: pointer; }
+      main { max-width: 640px; margin: 0 auto; padding: 12px 12px 32px; }
+    `);
+    return [style, el("header", {}, this.menu, el("span", {}, "CheckBaby")), el("main", {}, this.list)];
+  }
+
+  set narrow(narrow) {
+    this.menu.hidden = !narrow;
+  }
+}
+
+if (!customElements.get("checkbaby-card")) {
+  customElements.define("checkbaby-card", CheckBabyCard);
+  customElements.define("checkbaby-panel", CheckBabyPanel);
+  window.customCards = window.customCards ?? [];
+  window.customCards.push({
+    type: "checkbaby-card",
+    name: "CheckBaby",
+    description: "How is the child? One sentence, the picture and a big “Seen” button.",
+    preview: false,
+    documentationURL: "https://github.com/Puma7/HACheckBaby",
+  });
+}

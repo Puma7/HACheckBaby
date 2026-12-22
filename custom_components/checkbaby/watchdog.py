@@ -100,6 +100,13 @@ class Watchdog:
         source = self._sources.get(name)
         return source is not None and source.last_seen is None and self.in_grace(now)
 
+    def waiting(self, now: float) -> list[str]:
+        """Sources that are no problem yet but have not proved that they work either."""
+        return sorted(
+            name for name, source in self._sources.items()
+            if (source.pending or source.last_seen is None) and not self._is_problem(source, now)
+        )
+
     def problems(self, now: float) -> list[str]:
         """Names of all sources that are unhealthy, stale or missing."""
         return sorted(name for name, source in self._sources.items() if self._is_problem(source, now))
@@ -118,7 +125,4 @@ class Watchdog:
 
     def ready(self, now: float) -> bool:
         """Require actual observations, including optional configured sources, for a test."""
-        return all(
-            not source.pending and source.last_seen is not None and not self._is_problem(source, now)
-            for source in self._sources.values()
-        )
+        return not self.problems(now) and not self.waiting(now)

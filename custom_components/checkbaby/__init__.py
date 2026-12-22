@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from functools import partial
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
@@ -14,6 +15,7 @@ from .const import CONF_BIRTH_DATE, CONF_CHILD_NAME, CONF_LOCAL_ALARM, DOMAIN, P
 from .coordinator import CheckBabyCoordinator
 from .models import CheckBabyConfigEntry, CheckBabyData
 from .notifier import as_list, async_switch_off_unwanted, detach_outputs
+from .panel import async_hide_panel, async_register_view, async_show_panel, async_view_changed
 from .relay import async_stop_player, stored_player, stored_stream
 from .services import async_register_services
 
@@ -21,8 +23,9 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions once, independent of any entry."""
+    """Register the actions and the view's command once, independent of any entry."""
     async_register_services(hass)
+    async_register_view(hass)
     return True
 
 
@@ -39,6 +42,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: CheckBabyConfigEntry) ->
     entry.runtime_data = CheckBabyData(child_name=child_name, birth_date=birth_date, coordinator=coordinator)
     await coordinator.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_show_panel(hass)
+    changed = partial(async_view_changed, hass)
+    entry.async_on_unload(coordinator.async_add_listener(changed))
+    entry.async_on_unload(entry.async_on_state_change(changed))
     # Options and sleep places are read at start, so any change restarts the entry.
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
@@ -69,3 +76,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: CheckBabyConfigEntry) -
     await store.async_remove()
     for key in ("no_alert_target", "no_sleep_place", "mqtt_missing", "function_test_due"):
         ir.async_delete_issue(hass, DOMAIN, f"{key}_{entry.entry_id}")
+    async_hide_panel(hass)
+    async_view_changed(hass)
