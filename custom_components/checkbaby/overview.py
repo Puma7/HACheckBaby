@@ -246,6 +246,7 @@ def view_labels(language: str) -> dict[str, str]:
     names = (
         "seen", "quiet", "monitoring", "privacy", "live", "no_picture", "offline", "offline_detail", "loading",
         "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed",
+        "nights", "nights_chart", "nights_report", "nights_csv",
     )
     labels = {name: text(language, f"view_label_{name}") for name in names}
     # The age of the picture is counted in the browser.

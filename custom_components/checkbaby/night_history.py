@@ -101,9 +101,20 @@ class NightHistory:
         record, earlier = self._record(night, coughs=coughs, slept_s=slept_s, wakeups=wakeups)
         return _trend(record, earlier)
 
-    def close(self, night: float, *, coughs: int, slept_s: float, wakeups: int) -> dict[str, Any]:
+    def close(
+        self,
+        night: float,
+        *,
+        coughs: int,
+        slept_s: float,
+        wakeups: int,
+        cried_s: float | None = None,
+        longest_s: float | None = None,
+    ) -> dict[str, Any]:
         """Record the night and return its comparison with the nights before."""
         record, earlier = self._record(night, coughs=coughs, slept_s=slept_s, wakeups=wakeups)
+        record["cried_s"] = None if cried_s is None else round(cried_s)
+        record["longest_s"] = None if longest_s is None else round(longest_s)
         self.nights.append(record)
         self.nights.sort(key=lambda item: item["night"])
         del self.nights[:-MAX_NIGHTS]
@@ -151,6 +162,9 @@ class NightHistory:
                         "wakeups": int(item.get("wakeups", 0)),
                         "breath_rate": _optional(item.get("breath_rate")),
                         "heart_rate": _optional(item.get("heart_rate")),
+                        # Not recorded before 0.1.0.
+                        "cried_s": _optional(item.get("cried_s")),
+                        "longest_s": _optional(item.get("longest_s")),
                     }
                 )
             except (KeyError, TypeError, ValueError, AttributeError):

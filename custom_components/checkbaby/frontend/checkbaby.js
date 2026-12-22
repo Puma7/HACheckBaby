@@ -85,6 +85,19 @@ const STYLE = `
   .fact ha-icon { color: var(--secondary-text-color); flex: none; }
   .fact span { display: block; font-size: .85rem; color: var(--secondary-text-color); }
   details summary { cursor: pointer; padding: 16px; font-size: 1.05rem; font-weight: 600; border-top: 1px solid var(--divider-color, #e0e0e0); }
+  .nights { padding: 0 16px 16px; }
+  .nights p { margin: 0 0 8px; line-height: 1.45; }
+  .chart { position: relative; display: flex; align-items: stretch; height: 150px; margin: 16px 0 8px; padding-inline-start: 34px; }
+  .line { position: absolute; inset-inline: 0; border-top: 1px solid var(--divider-color, #e0e0e0); font-size: .75rem;
+    line-height: 1; color: var(--secondary-text-color); pointer-events: none; }
+  .night { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px;
+    padding: 0; border: 0; border-radius: 6px; background: none; color: var(--secondary-text-color); font: inherit; font-size: .75rem;
+    cursor: pointer; position: relative; }
+  .bar { width: min(18px, 70%); border-radius: 4px 4px 0 0; background: var(--primary-color, #0277bd); }
+  .bar.gap { height: 2px; border-radius: 0; background: var(--disabled-color, #9e9e9e); }
+  .night[aria-pressed="false"] .bar { opacity: .55; }
+  .night[aria-pressed="true"] { color: inherit; font-weight: 700; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .note { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--secondary-text-color); }
   .error { color: var(--cb-critical); padding: 0 16px 16px; margin: 0; font-weight: 500; }
   button:focus-visible, summary:focus-visible { outline: 3px solid var(--primary-color, #0277bd); outline-offset: 2px; }
@@ -184,6 +197,93 @@ class Picture {
   }
 }
 
+const WEEKDAY_ROOM_PX = 14;
+
+/** The last two weeks: one bar per night, asked for when somebody opens it. */
+class Nights {
+  constructor(card) {
+    this.card = card;
+    this.title = el("summary");
+    this.body = el("div", { class: "nights" });
+    this.node = el("details", { ontoggle: () => this.node.open && this.load() }, this.title, this.body);
+    this.node.hidden = true;
+  }
+
+  show(view, offline) {
+    this.view = view;
+    this.node.hidden = !this.card.withSettings || offline || !view.entities.seen;
+    this.title.textContent = this.card.labels.nights;
+  }
+
+  async load() {
+    const { hass, labels } = this.card;
+    const language = hass.language ?? "en";
+    try {
+      const { nights, summary } = await hass.callWS({ type: "checkbaby/nights", entry_id: this.view.entry_id, language });
+      const chosen = el("p", { role: "status" });
+      this.body.replaceChildren(...summary.map((sentence) => el("p", {}, sentence)),
+        ...(nights.length ? [this.chart(nights, language, chosen), chosen] : []),
+        el("div", { class: "buttons" }, this.link(labels.nights_report, "report.html"), this.link(labels.nights_csv, "nights.csv")));
+    } catch (_) {
+      this.body.replaceChildren(el("p", { class: "error", role: "alert" }, labels.failed));
+    }
+  }
+
+  chart(nights, language, chosen) {
+    // The date is a day, not a moment: read and shown in the same zone.
+    const day = (night, style) => new Date(`${night.evening}T00:00Z`).toLocaleDateString(language, { ...style, timeZone: "UTC" });
+    const hours = Math.max(10, ...nights.map((night) => night.slept_s / 3600));
+    const height = (value) => `calc((100% - ${WEEKDAY_ROOM_PX + 4}px) * ${value / hours})`;
+    const bars = nights.map((night) => {
+      const bar = el("span", { class: night.slept_s === null ? "bar gap" : "bar" });
+      if (night.slept_s !== null) bar.style.height = height(night.slept_s / 3600);
+      const label = `${day(night, { weekday: "long", day: "numeric", month: "long" })}: ${night.text}`;
+      return el("button", {
+        class: "night", type: "button", title: label, "aria-label": label, "aria-pressed": "false",
+        onclick: (event) => choose(event.currentTarget, label),
+      }, bar, el("span", { "aria-hidden": "true" }, day(night, { weekday: "narrow" })));
+    });
+    const choose = (button, label) => {
+      for (const other of bars) other.setAttribute("aria-pressed", String(other === button));
+      chosen.textContent = label;
+    };
+    const lines = [5, 10].map((value) => {
+      const line = el("div", { class: "line", "aria-hidden": "true" }, `${value} h`);
+      line.style.bottom = `calc(${WEEKDAY_ROOM_PX}px + ${height(value)})`;
+      return line;
+    });
+    const newest = bars.at(-1);
+    choose(newest, newest.getAttribute("aria-label"));
+    return el("div", { class: "chart", role: "group", "aria-label": this.card.labels.nights_chart }, ...lines, ...bars);
+  }
+
+  /** The address is signed for a short time, so that it also opens outside of this page. */
+  link(label, name) {
+    return el("button", {
+      class: "small", type: "button",
+      onclick: async (event) => {
+        const { hass } = this.card;
+        const button = event.currentTarget;
+        // Opened before waiting: afterwards the browser would take it for an advertisement.
+        const page = name.endsWith(".html") ? window.open("", "_blank") : null;
+        button.disabled = true;
+        try {
+          const path = `/api/checkbaby/nights/${this.view.entry_id}/${name}?language=${encodeURIComponent(hass.language ?? "en")}`;
+          const signed = await hass.callWS({ type: "auth/sign_path", path });
+          const url = hass.hassUrl(signed.path);
+          if (page) page.location.replace(url);
+          else el("a", { href: url, target: "_blank", ...(name.endsWith(".csv") ? { download: name } : {}) }).click();
+        } catch (_) {
+          page?.close();
+          this.body.append(el("p", { class: "error", role: "alert" }, this.card.labels.failed));
+        } finally {
+          button.disabled = false;
+        }
+      },
+    }, label);
+  }
+}
+
 /** One child. The sentence and the picture stay in place; the rest is drawn anew. */
 class Child {
   constructor(card) {
@@ -196,11 +296,12 @@ class Child {
     this.status = el("div", { class: "status" }, this.icon, el("div", { role: "status" }, this.headline, this.detail));
     this.actions = el("div");
     this.rest = el("div");
+    this.nights = new Nights(card);
     this.settings = el("details");
     this.settings.hidden = true;
     this.noteText = el("p", { class: "note" });
     this.node = el("section", { class: "child" }, this.name, this.picture.node, this.status, this.actions, this.rest,
-      this.settings, el("div", { class: "part" }, this.noteText));
+      this.nights.node, this.settings, el("div", { class: "part" }, this.noteText));
   }
 
   update(view, { offline, many }) {
@@ -223,6 +324,7 @@ class Child {
       this.rest.replaceChildren(...(offline ? [] : this.parts(view)));
       this.noteText.textContent = view.note;
     }
+    this.nights.show(view, offline);
     this.drawSettings(view, offline);
   }
 

@@ -188,6 +188,8 @@ Wenn du eine Einstellung oder einen Schlafplatz änderst, wird der Eintrag neu g
 
 Nach der Einrichtung steht in der Seitenleiste die Seite **CheckBaby**. Sie zeigt das Bild der Kamera, einen Satz wie „Mia schläft seit 40 Minuten“ und bei einem unbeantworteten Alarm einen großen Knopf **Gesehen**. Tippst du auf eine Benachrichtigung, öffnet sich diese Seite.
 
+**Die letzten Nächte** zeigt auf dieser Seite zwei Wochen: wie lange das Kind schlief, wie oft es aufwachte und wie lange es weinte. Tippe auf eine Nacht, um ihre Zahlen zu lesen. **Für die Arztpraxis drucken** öffnet eine Tabelle der letzten vier Wochen mit einer Spalte für deine Notizen, **Tabelle (CSV)** speichert alles Aufgezeichnete (bis zu 60 Nächte) für eine Tabellenkalkulation. Eine Nacht zählt von 18 Uhr bis zum Mittag und nur, solange die Überwachung an war; der Rest erscheint als Lücke. Atem- und Herzfrequenz fehlen mit Absicht: Der Sensor wurde nicht mit einem medizinischen Gerät verglichen. Die Zeiten sind Schätzungen.
+
 ![Die CheckBaby-Seite: ruhig, Weinen und eine Störung mit Hilfe](../assets/screenshots/parents-view.de.png)
 
 - **„Alle Sensoren melden sich“** steht dort nur, wenn sich jedes eingerichtete Gerät seit dem Start gemeldet hat und keines gestört ist. Sonst nennt die Seite, was fehlt und was du tun kannst.

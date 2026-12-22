@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import patch
 
@@ -22,6 +23,7 @@ from custom_components.checkbaby.const import (
     CONF_NOTIFY_SERVICES,
     DOMAIN,
 )
+from custom_components.checkbaby.sleep_log import Interval, SleepSession
 from custom_components.checkbaby.types import AutoArmMode
 
 from .conftest import PARENT_A, advance, entity_id, make_entry, setup, turn_on
@@ -204,3 +206,74 @@ async def test_a_notification_opens_the_view(
     entry.runtime_data.coordinator.test_alert()
     await hass.async_block_till_done()
     assert pushes[PARENT_A][-1].data["data"]["url"] == opened
+
+
+@pytest.mark.freeze_time("2026-12-22 05:00:00+00:00")
+async def test_the_last_nights(
+    freezer: FrozenDateTimeFactory, hass: HomeAssistant, hass_ws_client: WebSocketGenerator, pushes: Any
+) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    entry = await _start(hass)
+    coordinator = entry.runtime_data.coordinator
+    log, now = coordinator.monitor.sleep_log, coordinator._now()  # noqa: SLF001
+    log.sessions.append(SleepSession(now - 8 * 3600, now - 3600))
+    log.crying.append(Interval(now - 9 * 3600, now - 9 * 3600 + 600))
+    client = await hass_ws_client(hass)
+
+    async def nights() -> list[dict[str, Any]]:
+        await client.send_json_auto_id({"type": "checkbaby/nights", "entry_id": entry.entry_id})
+        return list((await client.receive_json())["result"]["nights"])
+
+    # In the morning the night is already there, under the date of its evening.
+    [last] = await nights()
+    assert last == {
+        "evening": "2026-12-21", "slept_s": 7 * 3600, "text": "7 h 0 min asleep, woke 0×, cried for 10 min, so far",
+    }
+    # At noon it is recorded, with the crying and the longest stretch.
+    freezer.move_to("2026-12-22 11:00:05+00:00")
+    coordinator.async_refresh_now()
+    [record] = coordinator.monitor.night_history.nights
+    assert record["cried_s"] == 600
+    assert record["longest_s"] >= 7 * 3600
+    [last] = await nights()
+    assert last["text"].endswith("cried for 10 min")
+
+
+async def test_the_nights_on_paper_and_as_a_table(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, pushes: Any
+) -> None:
+    assert await async_setup_component(hass, "http", {})
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    entry = await _start(hass)
+    evening = datetime(2026, 12, 21, 17, tzinfo=UTC).timestamp()
+    history = entry.runtime_data.coordinator.monitor.night_history
+    history.close(evening, coughs=0, slept_s=25200, wakeups=0, cried_s=600, longest_s=25200)
+    browser = await hass_client()
+    path = f"/api/checkbaby/nights/{entry.entry_id}"
+    page = await browser.get(f"{path}/report.html?language=de")
+    assert (page.status, page.content_type) == (200, "text/html")
+    assert "default-src 'none'" in page.headers["Content-Security-Policy"]
+    assert "<td>21.12.2026</td><td>7:00</td>" in await page.text()
+    table = await browser.get(f"{path}/nights.csv")
+    assert "2026-12-21,420,420,0,10,0" in await table.text()
+    assert (await browser.get(f"{path}/other")).status == 404
+    assert (await browser.get("/api/checkbaby/nights/unknown/nights.csv")).status == 404
+
+
+async def test_the_nights_need_permission(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser, pushes: Any
+) -> None:
+    entry = await _start(hass)
+    client = await hass_ws_client(hass)
+    ask = {"type": "checkbaby/nights", "entry_id": entry.entry_id}
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({})
+    await client.send_json_auto_id(ask)
+    assert (await client.receive_json())["error"]["code"] == "not_found"
+    hass_admin_user.mock_policy({"entities": True})
+    await client.send_json_auto_id(ask)
+    assert (await client.receive_json())["success"]
+    # A child that is not running has nothing to tell.
+    await hass.config_entries.async_unload(entry.entry_id)
+    await client.send_json_auto_id(ask)
+    assert not (await client.receive_json())["success"]

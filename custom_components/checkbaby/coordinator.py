@@ -81,7 +81,9 @@ from .const import (
 )
 from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
+from .night_history import NightHistory
 from .notifier import Notifier
+from .nights import Night
 from .openrouter import DecisionError, async_decide
 from .overview import ViewInput, overview, stopped_overview
 from .profiles import AgeProfile, age_in_days, profile_for
@@ -168,6 +170,23 @@ def _heartbeat_failure(language: str, domain: str) -> str:
     return (
         f"The outage buzzer heartbeat via {domain}.press failed or timed out. "
         "Check the connection and verify at the device that the buzzer is armed."
+    )
+
+
+def _evening(night: float) -> date:
+    """The local date of the evening a night began."""
+    return dt_util.as_local(dt_util.utc_from_timestamp(night)).date()
+
+
+def _close_night(history: NightHistory, night: float, report: dict[str, Any]) -> None:
+    """Record a night that is over."""
+    history.close(
+        night,
+        coughs=report["coughs"],
+        slept_s=report["slept_seconds"],
+        wakeups=report["wakeups"],
+        cried_s=report["cried_seconds"],
+        longest_s=report["longest_stretch_seconds"],
     )
 
 
@@ -1330,7 +1349,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             missed = night_report(
                 self.monitor.sleep_log, previous - offset, night_start - offset, self.monitor.vital_log
             )
-            history.close(previous, coughs=missed["coughs"], slept_s=missed["slept_seconds"], wakeups=missed["wakeups"])
+            _close_night(history, previous, missed)
         if snapshot.state in (ChildState.ASLEEP, ChildState.RESTLESS):
             radar = self.monitor.signals.vitals.get(VITAL_RADAR)
             breath = radar.rate if radar is not None and radar.usable(now) else None
@@ -1355,7 +1374,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 )
         if _NIGHT_CLOSES_HOUR <= hour < _EVENING_HOUR and not history.closed(night_start):
             report = self.night_report()
-            history.close(night_start, coughs=report["coughs"], slept_s=report["slept_seconds"], wakeups=report["wakeups"])
+            _close_night(history, night_start, report)
 
     def _day_and_night_start(self) -> tuple[float, float]:
         """Local midnight and the most recent 18:00, on the runtime clock the logs use."""
@@ -1753,6 +1772,17 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 function_test=self.monitor.function_test,
             ),
         )
+
+    def nights(self) -> list[Night]:
+        """The recorded nights and the running one, oldest first."""
+        _, running = self._wall_day_and_night()
+        history = self.monitor.night_history
+        # Named after the evening: 18:00 local time.
+        nights = [Night.from_record(_evening(record["night"]), record) for record in history.nights]
+        if not history.closed(running):
+            report = night_report(self.monitor.sleep_log, running - self._wall_offset(), self._now())
+            nights.append(Night.from_report(_evening(running), report))
+        return nights
 
     def night_report(self) -> dict[str, Any]:
         """Numbers and a sentence for the night so far."""
