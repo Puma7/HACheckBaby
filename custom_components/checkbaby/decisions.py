@@ -17,6 +17,8 @@ import math
 from typing import Any
 
 from .ai_schema import AIRWAY, CHILD, POSITION, PRESENCE
+from .profiles import AgeProfile
+from .settings import prone_alert_applies
 from .texts import text
 
 DECISIONS_URL = "https://openrouter.ai/api/v1/decisions"
@@ -143,7 +145,7 @@ def _best(odds: dict[str, float]) -> str:
     return max(odds, key=lambda option: odds[option])
 
 
-def read_decisions(body: Any, language: str, *, prone_matters: bool) -> dict[str, Any] | None:
+def read_decisions(body: Any, language: str, profile: AgeProfile) -> dict[str, Any] | None:
     """Turn the answer into the fields of ai_schema.STRUCTURE; None if it is unusable."""
     answers = body.get("answers") if isinstance(body, dict) else None
     if not isinstance(answers, dict):
@@ -161,11 +163,14 @@ def read_decisions(body: Any, language: str, *, prone_matters: bool) -> dict[str
         return None
 
     covered = airway["likely"]
-    prone = position["prone"] if prone_matters else 0.0
-    danger = max(covered, prone)
+    # The one position that ai_policy.py warns about at this age.
+    risky = "prone" if prone_alert_applies(profile) else "standing"
+    danger = max(covered, position[risky])
     # The policy knows one confidence. Next to a certain danger a mere suspicion would borrow it.
     threshold = LIKELY if danger >= LIKELY else WORTH_A_HINT
-    where = "prone" if position["prone"] >= threshold else _best(position)
+    where = risky if position[risky] >= threshold else _best(position)
+    if where == risky and position[risky] < threshold:
+        where = "unknown"  # the likeliest of many, but not likely enough to be named
     if covered >= threshold:
         risk = "likely"
     else:
@@ -185,10 +190,13 @@ def read_decisions(body: Any, language: str, *, prone_matters: bool) -> dict[str
     elif in_bed and not face_visible:
         findings.append(text(language, "decision_face"))
         verdict = "attention"
-    if in_bed and where == "prone" and prone_matters:
-        findings.append(text(language, "decision_prone"))
+    if in_bed and where == risky:
+        findings.append(text(language, f"decision_{risky}"))
         if verdict != "critical":
-            verdict = "warning" if prone >= LIKELY else "attention"
+            verdict = "warning" if position[risky] >= LIKELY else "attention"
+    elif in_bed and where == "unknown":
+        findings.append(text(language, "decision_position"))
+        verdict = "attention" if verdict == "ok" else verdict
     names = [text(language, f"decision_{name}") for name, value in objects.items() if value is not None and value >= LIKELY]
     if names:
         findings.append(text(language, "decision_objects", names=", ".join(names)))

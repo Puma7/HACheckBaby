@@ -100,7 +100,7 @@ from .radar import (
 from .decisions import DECISION_MODEL, build_request, read_decisions
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
-from .settings import Settings, prone_alert_applies
+from .settings import Settings
 from .signals import VITAL_STALE_S, Flag, engine_observation
 from .texts import assessment_text, auto_arm_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
@@ -1634,7 +1634,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if image is None or not image.content:
             raise DecisionError("no picture from the camera")
         answer = await async_decide(self.hass, key, build_request(image.content, image.content_type, context))
-        return read_decisions(answer, self.language, prone_matters=prone_alert_applies(self.profile))
+        return read_decisions(answer, self.language, self.profile)
 
     # -- user actions ------------------------------------------------------
 

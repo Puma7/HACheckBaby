@@ -88,7 +88,6 @@ if TYPE_CHECKING:
     from custom_components.checkbaby.monitor import RECHECK_AFTER_S
     from custom_components.checkbaby.ai_schema import INSTRUCTIONS, STRUCTURE, parse_assessment
     from custom_components.checkbaby.decisions import DECISIONS_URL, build_request, read_decisions
-    from custom_components.checkbaby.settings import prone_alert_applies
     from custom_components.checkbaby.profiles import AgeProfile
     from custom_components.checkbaby.types import AlertLevel
 else:
@@ -112,7 +111,6 @@ else:
     DECISIONS_URL = _decisions.DECISIONS_URL
     build_request = _decisions.build_request
     read_decisions = _decisions.read_decisions
-    prone_alert_applies = import_module(f"{CORE_PKG}.settings").prone_alert_applies
     INSTRUCTIONS = _ai_schema.INSTRUCTIONS
     STRUCTURE = _ai_schema.STRUCTURE
     parse_assessment = _ai_schema.parse_assessment
@@ -395,7 +393,7 @@ def call_decisions(
     except Exception as err:  # noqa: BLE001 - any failure is "no answer"
         return None, (time.perf_counter() - started) * 1000.0, str(err)
     elapsed_ms = (time.perf_counter() - started) * 1000.0
-    data = read_decisions(decoded, language, prone_matters=prone_alert_applies(profile))
+    data = read_decisions(decoded, language, profile)
     return data, elapsed_ms, None if data is not None else "unusable answer (refused or incomplete)"
 
 
@@ -723,8 +721,12 @@ def main(argv: list[str] | None = None) -> int:
                     explicit = case.get("recheck_media_content_type" if followup else "media_content_type")
                     started = time.monotonic()
                     if entity_id in args.decision_model:
+                        # The local file is the first picture. It must not pass for a second look.
+                        asked = {**case, "media_content_id": media_id}
+                        if followup:
+                            asked.pop("file", None)
                         data, latency_ms, err = call_decisions(
-                            key=key, model=entity_id, case=case, language=args.language, reason=request_reason,
+                            key=key, model=entity_id, case=asked, language=args.language, reason=request_reason,
                             timeout_s=args.timeout,
                         )
                     else:

@@ -38,15 +38,15 @@ def answer(**changes: Any) -> dict[str, Any]:
     return {"answers": {**answers, **changes}}
 
 
-def read(body: Any, language: str = "en", *, prone_matters: bool = True) -> dict[str, Any]:
-    result = read_decisions(body, language, prone_matters=prone_matters)
+def read(body: Any, language: str = "en", profile: AgeProfile = AgeProfile.NEWBORN) -> dict[str, Any]:
+    result = read_decisions(body, language, profile)
     assert result is not None
     return result
 
 
 def alerts(body: Any, profile: AgeProfile = AgeProfile.NEWBORN) -> dict[str, str]:
     """What the guard rails make of a first look."""
-    assessment = parse_assessment(read(body, prone_matters=profile is not AgeProfile.TODDLER), 100.0)
+    assessment = parse_assessment(read(body, profile=profile), 100.0)
     assert assessment is not None
     return {item.kind.value: item.level.name.lower() for item in evaluate_assessment(assessment, None, profile)}
 
@@ -94,11 +94,31 @@ def test_a_suspicion_does_not_borrow_the_certainty_of_another_danger() -> None:
     assert alerts(body) == {"airway_risk": "warning"}
 
 
+@pytest.mark.parametrize(("covered", "said"), [(0.9, "Something seems to cover the nose or mouth."), (0.02, "")])
+def test_a_position_that_only_leads_a_crowded_field_is_unknown(covered: float, said: str) -> None:
+    lying = odds("position", prone=0.35, supine=0.3, side=0.2) if covered > 0.5 else odds("position", prone=0.25, supine=0.2, side=0.2)
+    body = answer(airway_risk=odds("airway_risk", likely=covered, none=0.98 - covered), position=lying)
+    assert read(body)["position"] == "unknown"
+    assert read(body)["reason"] == f"{said} How the child lies cannot be made out.".strip()
+    assert read(body)["assessment"] == ("critical" if said else "attention")
+    assert alerts(body) == ({"airway_risk": "warning"} if said else {})
+
+
+def test_a_toddler_that_stands_is_said() -> None:
+    body = answer(position=odds("position", standing=0.95))
+    result = read(body, profile=AgeProfile.TODDLER)
+    assert (result["assessment"], result["confidence"]) == ("warning", 0.95)
+    assert result["reason"] == "The child seems to be standing."
+    assert alerts(body, AgeProfile.TODDLER) == {"standing": "warning"}
+    unsure = answer(position=odds("position", standing=0.35, sitting=0.6))
+    assert alerts(unsure, AgeProfile.TODDLER) == {"standing": "info"}
+
+
 def test_lying_on_the_stomach_depends_on_the_age() -> None:
     body = answer(position=odds("position", prone=0.9))
     assert read(body)["assessment"] == "warning"
     assert alerts(body) == {"prone_position": "warning"}
-    assert read(body, prone_matters=False)["assessment"] == "ok"
+    assert read(body, profile=AgeProfile.TODDLER)["assessment"] == "ok"
     assert alerts(body, AgeProfile.TODDLER) == {}
     # Both at once: the worse one decides the verdict, both are said.
     both = read(answer(position=odds("position", prone=0.9), airway_risk=odds("airway_risk", likely=0.7)))
@@ -147,14 +167,14 @@ def test_nobody_in_bed(who: str, said: str) -> None:
      {"type": "choice", "choice": "none"}, {"type": "choice", "probabilities": {"none": 1.0}}, {"type": "score", "score": 0}],
 )
 def test_one_unusable_answer_makes_all_of_it_unusable(key: str, broken: Any) -> None:
-    assert read_decisions(answer(**{key: broken}), "en", prone_matters=True) is None
+    assert read_decisions(answer(**{key: broken}), "en", AgeProfile.NEWBORN) is None
 
 
 def test_probabilities_have_to_add_up() -> None:
     airway = {"type": "choice", "choice": "none", "probabilities": {"none": 0.3, "possible": 0.1, "likely": 0.1}}
-    assert read_decisions(answer(airway_risk=airway), "en", prone_matters=True) is None
+    assert read_decisions(answer(airway_risk=airway), "en", AgeProfile.NEWBORN) is None
 
 
 @pytest.mark.parametrize("body", [None, [], {}, {"answers": None}, {"answers": {}}, {"error": {"code": 401}}])
 def test_no_answer_at_all(body: Any) -> None:
-    assert read_decisions(body, "en", prone_matters=True) is None
+    assert read_decisions(body, "en", AgeProfile.NEWBORN) is None
