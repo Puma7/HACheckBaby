@@ -145,7 +145,7 @@ Wie du diese Entität, den Binärsensor „Unbeantworteter Alarm" oder den lokal
 
 ## Aktionen
 
-Jede Aktion nimmt das optionale Feld `config_entry_id` an (angezeigt als „Kind"). Du brauchst es nur, wenn mehr als ein Kind eingerichtet ist; bei genau einem Kind kannst du es weglassen. Fehlt es bei mehreren Kindern, scheitert die Aktion mit „Bitte das Kind wählen".
+Jede Aktion nimmt das optionale Feld `config_entry_id` an (angezeigt als „Kind"). Du brauchst es nur, wenn mehr als ein Kind eingerichtet ist; bei genau einem Kind kannst du es weglassen. Fehlt es bei mehreren Kindern, scheitert die Aktion mit „Bitte das Kind wählen". Wer in Home Assistant eingeschränkte Rechte hat, braucht für `night_report` und `quick_check` das Recht, den Sensor „Zustand“ des Kindes zu lesen, und für alles andere das Recht, ihn zu steuern.
 
 | Aktion | Felder | Was sie tut | Rückgabe |
 |---|---|---|---|

@@ -5,7 +5,7 @@
 Start with two places:
 
 - The sensor **Monitoring problems** on the device. Its attribute `problems` lists what the watchdog has found.
-- **Settings → System → Repairs** for the four repair issues.
+- **Settings → System → Repairs** for the five repair issues.
 
 For anything unexpected, use **Download diagnostics** on the CheckBaby entry. The file contains the event log with the cause of every decision.
 
@@ -51,6 +51,7 @@ In the first two minutes after a start, a source that has simply not reported ye
 |---|---|---|
 | CheckBaby cannot alert anyone for (name) | Neither a phone nor a local alarm is configured. | Open **Configure → Who is told** on the entry and tick a phone or choose a local alarm. |
 | No sleep place is set up for (name) | The entry has no sleep place, for example because you deleted the only one. | Add one on the entry with "Add sleep place". |
+| Choose where (name) sleeps | The active sleep place was deleted and more than one is left. Nothing is monitored until you choose. | Choose the place with "Active sleep place" on the device page. An unanswered alert does not block this choice. |
 | CheckBaby needs MQTT for (name) | The active sleep place uses a Frigate camera or the vital engine, but the MQTT integration is not set up. | Set up MQTT. CheckBaby notices within seconds, subscribes to its topics and removes the issue. If the issue stays, reload the CheckBaby entry. |
 | Time for a CheckBaby function test for (name) | The last passed function test, or the setup if none has passed yet, is longer ago than set in "Function test reminder" (default 30 days). | Press "Start function test" on the device page and follow the steps. The issue disappears once a test has passed. To switch the reminder off, set it to 0. See [Test with real crying](installation.md#step-4-test-with-real-crying). |
 

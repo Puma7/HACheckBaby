@@ -2,10 +2,13 @@
 
 ## Unreleased
 
-### Documentation
+### Alerts that arrive
 
-- New section [If the internet fails](docs/en/installation.md#if-the-internet-fails): a push message can get lost without CheckBaby noticing. It explains why a local alarm in your bedroom and an internet sensor belong together.
-- The guides use the names that the app shows today, list the pages of the setup and the fourth repair notice, and state the 15 seconds after which a radar rate counts as missing. A test now checks links, anchors and quoted labels.
+- **Crying that goes on after "Seen" warns again**, after 10 minutes by default. Until now one tap half asleep silenced the alert for as long as the child cried. The same holds for missing breathing movement, a pet in the bed and smoke. New number **Remind again after "Seen"**; 0 brings back the old behaviour.
+- **A warning raised while Home Assistant starts** reaches the phone as soon as the companion app has loaded. "Monitoring was interrupted" often reached nobody.
+- **If the phone on duty no longer exists** in Home Assistant, for example after it was renamed in the app, a warning goes to all phones at once instead of after three minutes.
+- A new alert is shown first, on the CheckBaby page and in **Alert reason**, although a more severe one is still active that somebody has seen.
+- A critical alert that nobody answers is repeated every 30 seconds for ten minutes, then every minute, and after an hour every five minutes. At 30 seconds all night, the 500 messages a phone may get per day were gone after about four hours, and new alerts would have been lost with them. The local alarm goes on without a break.
 
 ### Nothing stays on, nothing stays dark
 
@@ -17,6 +20,29 @@
 - A video that was being recorded when privacy mode was switched on is deleted at once.
 - **Actions such as `checkbaby.night_report` and `checkbaby.acknowledge`** ask whether the person may read or control the child's state in Home Assistant. This matters only if you have restricted users.
 - Diagnostics also hide the names you chose for the states of a bed sensor. The setup no longer fails if another integration uses numbers as IDs. A key from OpenRouter that has reached its limit is no longer called wrong.
+
+### Fixed: the page for parents after a restart
+
+- **The page comes back by itself** after a restart of Home Assistant or of CheckBaby. Until now it could stay without data until somebody loaded it again.
+- After a lost connection the page shows nothing old as current: it waits for a new message first.
+- If the **Seen** button is switched off in Home Assistant, the page says so and points to the phone. Until now a press looked successful and did nothing.
+- **Talk to the child** records at the microphone's own rate, which Firefox needs, and no longer blames the microphone permission for other faults. Tested with a generated microphone in Chrome, not yet in Firefox.
+- Small buttons and error messages are easier to read, and people who use a keyboard or a screen reader keep their place when the page updates.
+
+### Video engine 0.2.2
+
+- **Irregular breathing is `unusable`, not `no_motion`.** Newborns breathe irregularly, and the engine could take that for a stop. In 480 synthetic scenes false stops fell from 22 to 4. Price: some stops right after very irregular breathing are reported as `unusable` instead, about one in ten when the rhythm varies by 30 to 40 percent.
+- **Strong breathing close to the camera** no longer has to be regular to be recognised. In 300 synthetic scenes the engine now finds 280 stops instead of 154. A slow turn counts as movement, not as breathing.
+- **A still picture that pulses with the keyframes of the camera** is no longer taken for breathing. The README recommends camera settings that avoid it.
+- **The add-on can read its options.** It starts as root, reads them, and then gives up root for good before it opens a connection. Its camera address is empty until you enter one, because `127.0.0.1` is the add-on itself. Not yet tested in a real Supervisor.
+- Logs show only scheme, host and port of the camera address.
+- **Before upgrading:** a container that runs with `cap_drop: ALL` now needs `user: "10001:10001"`. Unknown `CHECKBABY_` variables, text settings without quotes in YAML that look like a number, and thresholds that would switch the detection off are refused at the start: `min_amplitude` has to be 0.01 to 0.05, `periodic_confidence` 0.2 to 0.4, and `frozen_after_s` below `min_window_s`.
+- All numbers come from synthetic scenes. Keep the breathing-movement alert off.
+
+### Documentation
+
+- New section [If the internet fails](docs/en/installation.md#if-the-internet-fails): a push message can get lost without CheckBaby noticing. It explains why a local alarm in your bedroom and an internet sensor belong together.
+- The guides use the names that the app shows today, list the pages of the setup and all repair notices, and state the 15 seconds after which a radar rate counts as missing. A test now checks links, anchors and quoted labels.
 
 ## 0.1.0
 
