@@ -198,6 +198,35 @@ def test_breathing_of_any_strength_is_found_and_its_stop_too(bpm: float, amplitu
     assert statuses(results, start=stop + CFG.window_s + 3.0) == {"no_motion"}
 
 
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("variation", [0.05, 0.1])
+@pytest.mark.parametrize(("bpm", "amplitude"), [(40.0, 2.4), (48.0, 2.4), (65.0, 1.5)])
+def test_strong_breathing_need_not_be_regular(bpm: float, amplitude: float, variation: float, seed: int) -> None:
+    chest, starts = irregular_breathing(bpm, amplitude, variation, seed)
+    stop = next(t for t in starts if t >= 60.0)
+    results = analyze(SyntheticSource(lambda t: chest(min(t, stop)), duration_s=stop + 30.0, seed=seed))
+    before = [r.status for t, r in results if READY <= t <= stop]
+    assert before.count(Status.PERIODIC) >= 0.8 * len(before)
+    # As for regular breathing: gross motion would discard the evidence.
+    assert statuses(results, start=stop - 5.0) == {"periodic", "no_motion"}
+    assert statuses(results, start=stop + CFG.window_s + 3.0) == {"no_motion"}
+
+
+@pytest.mark.parametrize("duration", [0.5, 6.0, 10.0])
+@pytest.mark.parametrize("seed", range(3))
+def test_a_child_that_leaves_its_position_moves_however_slowly(seed: int, duration: float) -> None:
+    # 8 px in 10 s stay far below the threshold for a movement in half a second.
+    chest, _ = irregular_breathing(40.0, 2.0, 0.1, seed)
+
+    def position(t: float) -> float:
+        return chest(min(t, 40.0)) + 8.0 * min(1.0, max(0.0, (t - 40.0) / duration))
+
+    results = analyze(SyntheticSource(position, duration_s=80.0, seed=seed))
+    assert "periodic" in statuses(results, end=40.0)
+    assert "gross_motion" in statuses(results, start=40.5, end=40.0 + duration + 1.0)
+    assert "periodic" not in statuses(results, start=40.0 + duration + 2.0)
+
+
 @pytest.mark.parametrize("amplitude", [0.3, 1.0])
 def test_a_twitch_stands_out_of_strong_breathing(amplitude: float) -> None:
     chest = breathing(40.0, amplitude)

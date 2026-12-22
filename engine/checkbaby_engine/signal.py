@@ -83,13 +83,33 @@ class Periodicity(NamedTuple):
     uncertain: str = ""  # reason if the spectrum cannot support a decision
 
 
-class _Breathing(NamedTuple):
-    """Strong breathing as it was last recognised: where the picture moves, and how far."""
+class _Positions(NamedTuple):
+    """The positions the picture takes during a movement to and fro."""
 
-    seen_at: float
-    centre: FloatArray  # block features at rest
+    centre: FloatArray  # mean block features
     directions: FloatArray  # orthonormal, one row per direction of the movement
     reach: float  # largest distance from the centre along them
+
+    @classmethod
+    def of(cls, features: FloatArray) -> _Positions:
+        centre = features.mean(axis=0)
+        _, strength, directions = np.linalg.svd(features - centre, full_matrices=False)
+        directions = directions[strength > 0.1 * strength[0]]
+        return cls(centre, directions, float(np.linalg.norm((features - centre) @ directions.T, axis=1).max()))
+
+    def hold(self, features: FloatArray, slack: float, limit: float) -> bool:
+        """Whether every row lies within ``slack`` times the reach and at most ``limit`` beside it."""
+        offset = features - self.centre
+        along = offset @ self.directions.T
+        beside = np.abs(offset - along @ self.directions).mean(axis=1)
+        return bool(np.linalg.norm(along, axis=1).max() <= slack * self.reach and beside.max() <= limit)
+
+
+class _Breathing(NamedTuple):
+    """Strong breathing as it was last recognised."""
+
+    seen_at: float
+    positions: _Positions
 
 
 class _Sample(NamedTuple):
@@ -189,12 +209,12 @@ def estimate_periodicity(
     return Periodicity(60.0 * freq, min(1.0, excess / band_power), float(np.sqrt(excess)))
 
 
-def _sinusoid(t: FloatArray, features: FloatArray, hz: float, harmonics: int = 1) -> tuple[FloatArray, FloatArray]:
+def _sinusoid(t: FloatArray, features: FloatArray, hz: float) -> tuple[FloatArray, FloatArray]:
     """Least-squares fit of a periodic movement on top of a linear drift.
 
     Returns (what the oscillation explains, what is left), one column per block.
     """
-    phase = 2.0 * np.pi * hz * (t - t.mean())[:, None] * np.arange(1, harmonics + 1)
+    phase = 2.0 * np.pi * hz * (t - t.mean())
     drift = np.column_stack([np.ones(t.size), np.linspace(-1.0, 1.0, t.size)])
     q, _ = np.linalg.qr(np.column_stack([drift, np.cos(phase), np.sin(phase)]))
     detrended = features - q[:, :2] @ (q[:, :2].T @ features)
@@ -348,9 +368,9 @@ class BreathingAnalyzer:
                     break
             motion = float(np.abs(features - reference.features).mean())
         limit = max(cfg.gross_motion_threshold, 5.0 * noise_motion)
-        gross = motion > limit and not (
-            reference is not None and self._still_breathing(ts, features, reference.features, limit)
-        )
+        gross = motion > limit
+        if reference is not None and (seen := self._recent_breathing(ts, features)) is not None:
+            gross = _is_more_than_breathing(seen, features, features - reference.features, limit)
         self._samples.append(_Sample(ts, features, motion, gross, limit))
         while self._samples[0].ts < ts - cfg.window_s:
             self._samples.popleft()
@@ -404,30 +424,23 @@ class BreathingAnalyzer:
             return _unusable("irregular")
         return Result(Status.NO_MOTION, None, found.confidence, motion, "no_motion", observed_at)
 
-    def _still_breathing(self, ts: float, features: FloatArray, before: FloatArray, limit: float) -> bool:
-        """Whether a movement above the threshold is only the next breath, or the last one.
-
-        Strong breathing that was just recognised goes on, or it ends. Either
-        way the picture stays within the positions it had while breathing. A
-        child that turns or is lifted out leaves them.
-        """
+    def _recent_breathing(self, ts: float, features: FloatArray) -> _Positions | None:
+        """Where strong breathing moved the picture, if it was recognised a moment ago."""
         seen = self._breathing
-        if seen is None or ts - seen.seen_at > BREATHING_GRACE_S or seen.centre.shape != features.shape:
-            return False
-        if float(np.linalg.norm(seen.directions @ (features - seen.centre))) > 1.25 * seen.reach:
-            return False
-        moved = features - before
-        unexplained = moved - (seen.directions @ moved) @ seen.directions
-        return float(np.abs(unexplained).mean()) <= limit
+        if seen is None or ts - seen.seen_at > BREATHING_GRACE_S or seen.positions.centre.shape != features.shape:
+            return None
+        return seen.positions
 
     def _excuse_strong_breathing(self) -> None:
-        """Take back "gross" where one regular in-band movement explains it all.
+        """Take back "gross" where breathing in the band explains it all.
 
         The closer the camera and the faster the child breathes, the sooner
-        breathing alone exceeds the fixed threshold. What the oscillation leaves
-        of the latest ``min_window_s``, a steady drift included, has to stay
-        below that threshold in every frame, so a jerk, a turn or thrashing
-        remains gross motion.
+        breathing alone exceeds the fixed threshold. No two breaths are alike,
+        so no fixed oscillation has to fit. But breathing returns to the same
+        positions again and again: each third of the latest ``min_window_s``
+        has to stay within the positions of the other two. A jerk, a turn or
+        a drift reaches positions that the rest never had, and remains gross
+        motion.
         """
         cfg = self.config
         stretch: list[_Sample] = []
@@ -448,19 +461,27 @@ class BreathingAnalyzer:
         found = estimate_periodicity(ts, features, cfg)
         if found.uncertain or found.confidence < cfg.periodic_confidence:
             return
-        explained, _ = _sinusoid(ts, features, found.rate / 60.0, harmonics=2)
-        rest = features - explained
-        lagged = np.searchsorted(ts, ts - cfg.motion_lag_s, side="right") - 1
-        moved = np.abs(rest - rest[np.maximum(lagged, 0)]).mean(axis=1)
-        if float(moved.max()) > ordinary:
-            return
-        _, strength, directions = np.linalg.svd(explained, full_matrices=False)
-        directions = directions[strength > 0.05 * strength[0]]
-        centre = features.mean(axis=0)
-        reach = float(np.linalg.norm((features - centre) @ directions.T, axis=1).max())
-        self._breathing = _Breathing(stretch[-1].ts, centre, directions, reach)
+        thirds = np.array_split(features, 3)
+        ranges = [_Positions.of(third) for third in thirds]
+        for i, positions in enumerate(ranges):
+            if not all(positions.hold(third, 1.3, ordinary) for k, third in enumerate(thirds) if k != i):
+                return
+        self._breathing = _Breathing(stretch[-1].ts, _Positions.of(features))
         for i in range(-len(stretch), 0):
             self._samples[i] = self._samples[i]._replace(gross=False)
+
+
+def _is_more_than_breathing(seen: _Positions, features: FloatArray, moved: FloatArray, limit: float) -> bool:
+    """Whether a child that was just breathing strongly has moved in another way.
+
+    Strong breathing goes on, or it ends. Either way the picture stays within
+    the positions it had while breathing. A child that turns or is lifted out
+    leaves them, however slowly.
+    """
+    if not seen.hold(features[None, :], 1.25, limit):
+        return True
+    beside = moved - (seen.directions @ moved) @ seen.directions
+    return float(np.abs(beside).mean()) > limit
 
 
 def _regular(ts: FloatArray, cfg: SignalConfig) -> bool:

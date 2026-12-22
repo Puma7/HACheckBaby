@@ -23,9 +23,10 @@ mode" in the integration (log only, evaluate for at least two weeks, then decide
   spectra averaged over the blocks, strongest component between 0.3 and 1.5 Hz (18 to 90
   breaths per minute). The confidence is the share of in-band power in that component that stands
   out above the noise floor.
-- Separately it measures gross motion: the mean change of the blocks over half a second. Strong,
-  regular breathing can exceed that threshold on its own. It does not count as gross motion as long
-  as one steady rhythm in the band explains it.
+- Separately it measures gross motion: the mean change of the blocks over half a second. Strong
+  breathing can exceed that threshold on its own. It does not count as gross motion as long as it has
+  a rhythm in the band and each third of the last 12 s stays within the positions of the other two.
+  Once strong breathing was recognised, leaving those positions is gross motion, however slowly.
 - It reports one of four statuses, and it is strict about one thing: missing or bad data is
   `unusable`, never `no_motion`.
 
@@ -66,7 +67,7 @@ establish live monitoring with this contract. The live prefix is fixed at `check
 | Status | Meaning |
 |---|---|
 | `periodic` | Breathing-like periodic motion with sufficient confidence. |
-| `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. Regular breathing seen from close up is `periodic` instead. |
+| `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. Breathing with a rhythm seen from close up is `periodic` instead. |
 | `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion nor a slower regular or an irregular movement in them. |
 | `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, a regular movement slower than the band (`below_band`), or a movement in the band without a steady rhythm (`irregular`). The log names the reason on every change. |
 
@@ -212,9 +213,18 @@ Known open points:
   Assistant only counts a stop after it has seen `periodic` with nothing `unusable` in between, so some
   stops right after irregular breathing are missed. In 480 synthetic scenes (25 to 75 per minute, 0.1 to
   1.2 px, breath length varying by 0 to 40 %) breathing children caused 4 false alerts by Home
-  Assistant's 20 s rule instead of 22, and 392 stops were found within 70 s instead of 405. For breaths
-  that vary by up to 20 %, 1 of 308 stops was lost. **For 30 to 40 % it was 8 of 79, one in ten.** Weak
-  irregular breathing in a noisy picture can still be `no_motion`.
+  Assistant's 20 s rule; without this check it was 22. The check on its own lost 9 of the 387 stops
+  that were found within 70 s before: 1 of 308 when the breaths varied by up to 20 %, but **8 of 79,
+  one in ten, when they varied by 30 to 40 %.** Of those children only 82 of 130 stops are found at
+  all. Weak irregular breathing in a noisy picture can still be `no_motion`.
+- **Strong breathing** (more than about 1 px) that varies a lot can still be `gross_motion`, for example
+  after one deep breath, and a stop after it then does not count. In 300 synthetic scenes (1 to 3 px,
+  25 to 75 per minute) 280 stops were found within 70 s: 235 of 240 when the breath length varied by up
+  to 15 %, 45 of 60 at 20 %.
+- **A slow turn right after strong breathing** is usually recognised because the child leaves its
+  earlier position. In 7 of 200 synthetic scenes (turns and shifts lasting 0.4 to 8 s) it was not, and
+  the still picture afterwards looked like a stop. After weak breathing a turn slower than about 1 px
+  per second is not recognised at all.
 - **Lighting changes** of the whole region (exposure steps, a lamp, day/night switch) are
   normalised out; a shadow or light moving across part of the region is not.
 - **Latency:** see "Consequences" above. With the integration's own waiting time on top, a hint can
@@ -252,7 +262,8 @@ Tested, automatically (`pytest`, synthetic data only):
   a still scene after low-bitrate MPEG-4 compression is not taken for irregular breathing.
 - Movement at 6 to 20 per minute is never `no_motion`. Settling after a movement is.
 - Gross motion, a single twitch and a slow turn are reported as `gross_motion`, and breathing is
-  found again afterwards.
+  found again afterwards. Strong breathing whose breaths vary by 5 to 10 % is `periodic`, its stop is
+  `no_motion`, and a child that leaves its position after it is `gross_motion`, also within 10 s.
 - Too little data, dark, saturated, contrast-free and very noisy pictures, a stalled stream, low or
   irregular frame rates, timestamps that repeat or jump back and a frozen picture all give
   `unusable`. A randomised test lets a breathing child run through dark, saturated, noisy, frozen
