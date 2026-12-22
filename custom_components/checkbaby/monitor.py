@@ -263,9 +263,11 @@ class Monitor:
         problems = self.watchdog.problems(now)
         if self.signals.microphone_flat(now):
             problems.append(MICROPHONE)
-        if self._breathing_unjudged(now):
+        # Both keep their own time, also while only the more serious one is shown.
+        unjudged, patchy = self._breathing_unjudged(now), self._breathing_patchy(now)
+        if unjudged:
             problems.append(BREATHING_UNJUDGED)
-        elif self._breathing_patchy(now):
+        elif patchy:
             problems.append(BREATHING_PATCHY)
         if problems != self.problems:
             self._log("problems", now, problems=list(problems))

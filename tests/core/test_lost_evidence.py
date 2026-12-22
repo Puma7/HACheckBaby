@@ -302,6 +302,13 @@ def test_total_blindness_is_the_serious_problem_and_not_both() -> None:
     assert night.monitor.problems == [BREATHING_UNJUDGED]
 
 
+def test_blind_time_counts_after_the_first_readable_moment() -> None:
+    night = Night(breathing_alert=True)
+    _vital(night, 3600, moving=True)
+    _vital(night, 40, breathing=True)
+    assert night.monitor.problems == [BREATHING_PATCHY]
+
+
 @pytest.mark.parametrize("why", ["somebody is there", "alert off", "privacy"])
 def test_the_share_starts_anew_when_somebody_was_there_or_nothing_depends_on_it(why: str) -> None:
     night = Night(breathing_alert=True)
