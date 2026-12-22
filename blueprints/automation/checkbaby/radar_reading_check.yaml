@@ -113,7 +113,9 @@ blueprint:
         missing_time:
           name: No reading for
           description: >-
-            The CheckBaby integration uses 120 seconds. The check runs at most
+            This time is only for the hint of this blueprint. The CheckBaby
+            integration itself no longer uses a rate that is more than 15
+            seconds old. The check runs at most
             once a minute while the value does not change, so the hint can
             come up to a minute later than this.
           default: 120

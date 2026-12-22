@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Documentation
+
+- New section [If the internet fails](docs/en/installation.md#if-the-internet-fails): a push message can get lost without CheckBaby noticing. It explains why a local alarm in your bedroom and an internet sensor belong together.
+- The guides use the names that the app shows today, list the pages of the setup and the fourth repair notice, and state the 15 seconds after which a radar rate counts as missing. A test now checks links, anchors and quoted labels.
+
 ## 0.1.0
 
 **In short:** CheckBaby becomes easier for people who do not know Home Assistant. There is one page for parents in the sidebar, a setup that asks only about what you have, and a look back at the last nights. After updating, restart Home Assistant, open **CheckBaby** in the sidebar and press **Test alert** once. Automatic switching, the video with a warning, talking to the child and Gemini Decision 2 stay off until you set them up. If you update from 0.0.6, read the section for 0.0.7 as well. Keep the breathing-movement alert off: it has not been tested on babies.

@@ -5,7 +5,7 @@
 Fang an zwei Stellen an:
 
 - Beim Sensor **Störungen der Überwachung** am Gerät. Sein Attribut `problems` nennt, was die Ausfallüberwachung gefunden hat.
-- Unter **Einstellungen → System → Reparaturen** bei den drei Reparaturhinweisen.
+- Unter **Einstellungen → System → Reparaturen** bei den vier Reparaturhinweisen.
 
 Bei allem Unerwarteten hilft **Diagnose herunterladen** am CheckBaby-Eintrag. Die Datei enthält das Ereignisprotokoll mit der Ursache jeder Entscheidung.
 
@@ -52,6 +52,7 @@ In den ersten zwei Minuten nach einem Start ist eine Quelle, die sich einfach no
 | CheckBaby kann für (Name) niemanden alarmieren | Es ist weder ein Handy noch ein lokaler Alarm eingerichtet. | Öffne am Eintrag **Konfigurieren → Wer benachrichtigt wird** und kreuze ein Handy an oder wähle einen lokalen Alarm. |
 | Für (Name) ist kein Schlafplatz eingerichtet | Der Eintrag hat keinen Schlafplatz, zum Beispiel weil du den einzigen gelöscht hast. | Füge am Eintrag mit „Schlafplatz hinzufügen" einen hinzu. |
 | CheckBaby braucht MQTT für (Name) | Der aktive Schlafplatz nutzt eine Frigate-Kamera oder die Vital-Engine, aber die MQTT-Integration ist nicht eingerichtet. | Richte MQTT ein. CheckBaby bemerkt das binnen Sekunden, abonniert seine Themen und entfernt den Hinweis. Bleibt der Hinweis stehen, lade den CheckBaby-Eintrag neu. |
+| Zeit für einen CheckBaby-Funktionstest für (Name) | Der letzte bestandene Funktionstest (oder die Einrichtung, falls noch keiner bestanden wurde) liegt länger zurück als unter „Erinnerung an den Funktionstest“ eingestellt (Standard 30 Tage). | Drücke auf der Geräteseite „Funktionstest starten“ und folge den Schritten. Der Hinweis verschwindet, sobald ein Test bestanden ist. Zum Abschalten stellst du die Erinnerung auf 0. Siehe [Mit echtem Weinen testen](installation.md#schritt-4-mit-echtem-weinen-testen). |
 
 ## Auf dem Handy kommt keine Benachrichtigung an
 
@@ -66,7 +67,7 @@ Fang mit dem Testalarm an, denn er berichtet, wohin er gegangen ist.
    |---|---|
    | „Es ist kein Handy gewählt, deshalb wurde kein Push gesendet." | Öffne am CheckBaby-Eintrag **Konfigurieren → Wer benachrichtigt wird** und kreuze das Handy unter „Handys" an. |
    | „NICHT gesendet an: notify.…" | Home Assistant hat diesen Benachrichtigungsdienst nicht mehr, oder der Dienst hat einen Fehler gemeldet. Das passiert zum Beispiel, nachdem ein Handy umbenannt oder die App neu installiert wurde. Öffne **Konfigurieren → Wer benachrichtigt wird**: Ein Ziel, das es nicht mehr gibt, steht weiter in der Liste, mit einem „?" hinter dem Namen. Entferne dort das Häkchen und kreuze das Handy unter seinem jetzigen Namen an. |
-   | „Gesendet an: notify.…" | Home Assistant hat die Nachricht übergeben. Erscheint auf dem Handy nichts, liegt der Grund am Handy oder auf dem Weg dorthin; weiter bei 4. |
+   | „Gesendet an: notify.…" | Home Assistant hat die Nachricht übernommen und keinen Fehler gemeldet. Erscheint auf dem Handy nichts, liegt der Grund am Handy oder auf dem Weg dorthin; weiter bei 4. |
    | „Lokaler Alarm NICHT erreichbar: …" | Siehe `local_alarm` in der Tabelle oben. |
 
 3. **Das Handy steht nicht in der Liste unter „Handys"?** Öffne auf diesem Handy die Home-Assistant-App und melde dich an deinem Home Assistant an. Danach erscheint das Handy mit seinem Gerätenamen in der Liste. Laut der Dokumentation der App kann ein Neustart von Home Assistant nötig sein, bevor ein neues Handy auftaucht.
@@ -74,7 +75,8 @@ Fang mit dem Testalarm an, denn er berichtet, wohin er gegangen ist.
    - Prüfe in den Einstellungen des Handys, ob die Home-Assistant-App Mitteilungen senden darf.
    - Erlaube unter iOS zusätzlich kritische Hinweise, siehe [Ein kritischer Alarm ertönt nicht](#ein-kritischer-alarm-ertönt-nicht).
    - Prüfe unter Android „Nicht stören" und die Akku-Optimierung: Erlaube der App, „Nicht stören" zu umgehen, und nimm sie von der Akku-Optimierung aus, damit das Handy sie nicht schlafen legt.
-   - Prüfe die Verbindung. Eine Push-Nachricht braucht normalerweise das Internet, zu Hause und am Handy.
+   - Prüfe die Verbindung. Eine Push-Nachricht braucht normalerweise das Internet, zu Hause und am Handy. Konnte Home Assistant die Nachricht nicht an Apple oder Google weitergeben, steht das nur in seinem Protokoll; suche dort nach `mobile_app`.
+   - Prüfe, ob das Handy sein Tageslimit erreicht hat, siehe [Das Limit von 500 Nachrichten pro Tag](#das-limit-von-500-nachrichten-pro-tag).
 5. **Sieh ins Protokoll.** Schalte das Debug-Protokoll ein: **Einstellungen → Geräte & Dienste → CheckBaby**, dann im Menü des Eintrags **Debug-Protokollierung aktivieren**. Oder trage das in `configuration.yaml` ein und starte neu:
 
    ```yaml
@@ -97,7 +99,7 @@ Dann ist der Weg zum Handy in Ordnung, und der Grund liegt in den Regeln.
 6. **Galt jemand als beim Kind?** Solange der Türkontakt offen ist oder die Kamera eine Person sieht und du diese Option eingeschaltet hast, ist der Zustand „Betreut", und kindbezogene Alarme pausieren. Steht der Zustand auf „Betreut", obwohl niemand im Raum ist, erkennt Frigate vermutlich das Kind als Person: Schalte die Option aus.
 7. **Ist diese Warnung gerade zu Ende gegangen?** Eine neue Meldung kann sich bis zum Ende der 120 Sekunden Sperrzeit verzögern.
 
-Kommt die Benachrichtigung ohne Bild an: Prüfe, ob **Kamerabild in Benachrichtigungen anhängen** unter **Konfigurieren → Wer benachrichtigt wird** eingeschaltet ist, der Schlafplatz eine Kamera-Entität hat und das Handy dein Home Assistant erreichen kann (von unterwegs über die externe Adresse).
+Kommt die Benachrichtigung ohne Bild an: Prüfe, ob **Kamerabild in Push-Nachrichten anzeigen** unter **Konfigurieren → Wer benachrichtigt wird** eingeschaltet ist, der Schlafplatz eine Kamera-Entität hat und das Handy dein Home Assistant erreichen kann (von unterwegs über die externe Adresse).
 
 **Auf dem Handy** quittiert „Gesehen“ nur den angezeigten Vorfall. „5 min Ruhe“ pausiert nur diese Warnung. Tasten einer älteren Benachrichtigung können keinen neuen Vorfall quittieren. **In Home Assistant** gelten die Tasten und Aktionen für alle entsprechenden Alarme des gewählten Kindes. Prüfe vorher alle offenen Alarme.
 
@@ -116,12 +118,24 @@ Ein kritischer Alarm soll ertönen, obwohl das Handy stumm ist oder „Nicht st�
 
 - CheckBaby sendet kritische Alarme über den Kanal `alarm_stream`, der mit der Wecker-Lautstärke abgespielt wird. Prüfe, dass die **Wecker-Lautstärke** nicht auf null steht.
 - Erlaube der Home-Assistant-App, **„Nicht stören" zu umgehen** (in den Einstellungen des Handys der Zugriff auf „Nicht stören"), und nimm die App von der **Akku-Optimierung** aus.
-- Bleibt `alarm_stream` unter „Nicht stören" (z. B. bei Pixel oder Samsung One UI) trotzdem stumm, hake das Android-Handy unter **Konfigurieren → Wer benachrichtigt wird → Android-Handys: kritische Alarme zusätzlich vorlesen (TTS)** an. CheckBaby sendet dann zusätzlich einen `TTS`-Befehl der Companion-App über `alarm_stream_max` (volle Wecker-Lautstärke). Hake hier **nur Android-Handys** an – ein iPhone versteht `TTS` nicht und zeigt sonst wörtlich „TTS" als Nachricht an.
+- Bleibt `alarm_stream` unter „Nicht stören" (z. B. bei Pixel oder Samsung One UI) trotzdem stumm, hake das Android-Handy unter **Konfigurieren → Wer benachrichtigt wird → Android-Sprachalarm bei kritischen Alarmen (optional)** an. CheckBaby sendet dann zusätzlich einen `TTS`-Befehl der Companion-App über `alarm_stream_max` (volle Wecker-Lautstärke). Hake hier **nur Android-Handys** an – ein iPhone versteht `TTS` nicht und zeigt sonst wörtlich „TTS" als Nachricht an.
 - Warnungen nutzen einen eigenen Kanal namens „CheckBaby". Ton und Wichtigkeit lassen sich in den Benachrichtigungseinstellungen der App ändern; sorge dafür, dass er nicht stummgeschaltet ist.
 
 Wiederhole dann den Test: Handy stumm, „Nicht stören" an, „Testalarm" drücken.
 
 Bleibt es weiter stumm, verlass dich auf den lokalen Alarm und dein Rückfall-Babyphone, und melde, was du gefunden hast.
+
+## Viele Kopien eines kritischen Alarms auf dem iPhone
+
+CheckBaby wiederholt einen kritischen Alarm alle 30 Sekunden, bis jemand reagiert. Ein Android-Handy ersetzt die alte Nachricht durch die neue. Ein iPhone tut das bei kritischen Alarmen nicht, deshalb sammeln sich die Nachrichten an. Endet der Alarm, verschwindet nur die neueste. Das ist eine Grenze der iPhone-App, die in ihrer Dokumentation steht, und kein Fehler.
+
+Wische die alten Nachrichten selbst weg. Eine alte Nachricht bedeutet nicht, dass der Alarm noch offen ist. Was gerade offen ist, siehst du auf der CheckBaby-Seite.
+
+## Das Limit von 500 Nachrichten pro Tag
+
+Der Push-Dienst der Home-Assistant-App nimmt höchstens 500 Nachrichten pro Handy und Tag an. Die Zählung beginnt um Mitternacht UTC neu. Laut der Dokumentation der App zählen kritische Alarme auf dem iPhone nicht mit. Für laute Alarme unter Android sagt sie das nicht eindeutig; geh deshalb davon aus, dass sie zählen.
+
+Im Alltag bleibst du weit unter diesem Limit. Ein kritischer Alarm, auf den niemand reagiert, sendet 120 Nachrichten pro Stunde. Ein Android-Handy könnte das Limit also nach etwa vier Stunden erreichen. Danach bekommt das Handy keine Nachrichten mehr, bis die Zählung neu beginnt, und CheckBaby merkt das nicht. Der [lokale Alarm](installation.md#wenn-das-internet-ausfällt) hängt nicht an diesem Limit.
 
 ## Weinen wird nicht erkannt
 
