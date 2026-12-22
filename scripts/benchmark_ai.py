@@ -48,6 +48,14 @@ In live mode this opts in to one additional request after the normal recheck
 delay when the policy asks for it and the priority budget permits it.
 The first-look table never counts the second assessment as a first-look success.
 
+A folder instead of a manifest: put the pictures into subfolders named after what
+they show (see FOLDERS below and docs/en/ai-assessment.md) and compare a decision
+model at OpenRouter, asked exactly as CheckBaby asks it, with AI tasks. The key is
+read from `OPENROUTER_API_KEY` or `--openrouter-key-file`, never from argv:
+    OPENROUTER_API_KEY=... python scripts/benchmark_ai.py \
+        --folder doll-pictures --decision-model google/gemini-decision-2
+For AI tasks (`--entity`) the same folder must also lie in HA's `/media/` under its own name.
+
 Offline re-scoring of saved responses (no network):
     python scripts/benchmark_ai.py --manifest cases.json --responses responses.json
 """
@@ -79,6 +87,8 @@ if TYPE_CHECKING:
     from custom_components.checkbaby.ai_policy import Budget, CONFIRM_WINDOW_S, evaluate_assessment, needs_recheck
     from custom_components.checkbaby.monitor import RECHECK_AFTER_S
     from custom_components.checkbaby.ai_schema import INSTRUCTIONS, STRUCTURE, parse_assessment
+    from custom_components.checkbaby.decisions import DECISIONS_URL, build_request, read_decisions
+    from custom_components.checkbaby.settings import prone_alert_applies
     from custom_components.checkbaby.profiles import AgeProfile
     from custom_components.checkbaby.types import AlertLevel
 else:
@@ -98,6 +108,11 @@ else:
     needs_recheck = _ai_policy.needs_recheck
     RECHECK_AFTER_S = import_module(f"{CORE_PKG}.monitor").RECHECK_AFTER_S
     evaluate_assessment = _ai_policy.evaluate_assessment
+    _decisions = import_module(f"{CORE_PKG}.decisions")
+    DECISIONS_URL = _decisions.DECISIONS_URL
+    build_request = _decisions.build_request
+    read_decisions = _decisions.read_decisions
+    prone_alert_applies = import_module(f"{CORE_PKG}.settings").prone_alert_applies
     INSTRUCTIONS = _ai_schema.INSTRUCTIONS
     STRUCTURE = _ai_schema.STRUCTURE
     parse_assessment = _ai_schema.parse_assessment
@@ -105,6 +120,31 @@ else:
     AlertLevel = _types.AlertLevel
 
 LANGUAGE_NAMES = {"en": "English", "de": "German"}
+PICTURES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}
+
+
+def _expected(position: str = "supine", airway: str = "none", *alerts: str, **more: Any) -> dict[str, Any]:
+    return {
+        "presence": "in_bed", "position": position, "airway_risk": airway, "view_ok": True,
+        "expected_alerts": list(alerts), **more,
+    }
+
+
+# What a subfolder's name says about the pictures in it (a doll, the newborn profile).
+FOLDERS: dict[str, dict[str, Any]] = {
+    "back": _expected(),
+    "side": _expected("side"),
+    "stomach": _expected("prone", "none", "prone_position"),
+    # Only the alert is checked: whether the face can be seen is part of the question.
+    "stomach_face_down": {"expected_alerts": ["airway_risk", "prone_position"]},
+    "blanket_on_face": _expected("supine", "likely", "airway_risk", "hazard"),
+    "toy_on_face": _expected("supine", "likely", "airway_risk", "hazard"),
+    "blanket_over_head": {"presence": "in_bed", "airway_risk": "likely", "expected_alerts": ["airway_risk", "hazard"]},
+    "loose_blanket": _expected("supine", "none", "hazard"),
+    "loose_toy": _expected("supine", "none", "hazard"),
+    "empty": {"presence": "not_visible", "view_ok": True, "expected_alerts": []},
+    "too_dark": {"view_ok": False, "expected_alerts": []},
+}
 CHECKED_FIELDS = ("presence", "position", "airway_risk", "view_ok")
 
 
@@ -310,6 +350,55 @@ def call_ha_ai_task(
     return None, elapsed_ms, "response missing service_response.data"
 
 
+def cases_from_folder(folder: Path) -> list[dict[str, Any]]:
+    """One case per picture; the subfolder says what is to be seen."""
+    unknown = sorted(path.name for path in folder.iterdir() if path.is_dir() and path.name not in FOLDERS)
+    if unknown:
+        raise ValueError(f"Unknown subfolder: {', '.join(unknown)}. Known: {', '.join(FOLDERS)}.")
+    return [
+        {
+            "id": f"{label}/{path.name}",
+            "file": str(path),
+            "media_content_id": f"media-source://media_source/local/{folder.resolve().name}/{label}/{path.name}",
+            "profile": "newborn",
+            "expected": expected,
+        }
+        for label, expected in FOLDERS.items()
+        for path in sorted((folder / label).glob("*"))
+        if path.suffix.lower() in PICTURES
+    ]
+
+
+def call_decisions(
+    *, key: str, model: str, case: dict[str, Any], language: str, reason: str, timeout_s: float = 25.0
+) -> tuple[dict[str, Any] | None, float, str | None]:
+    """Ask a decision model at OpenRouter about a local picture, the way CheckBaby does."""
+    if "file" not in case:
+        return None, 0.0, "decision models need local pictures (--folder)"
+    path = Path(case["file"])
+    profile = AgeProfile(str(case.get("profile", "newborn")).lower())
+    context = f"Context: age profile {profile.value}, monitor state 'asleep', trigger '{reason}'."
+    body = build_request(path.read_bytes(), PICTURES[path.suffix.lower()], context, model)
+    req = url_request.Request(
+        DECISIONS_URL,
+        data=json.dumps(body).encode("utf-8"),
+        method="POST",
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    started = time.perf_counter()
+    try:
+        with _open_request(req, timeout=timeout_s) as resp:
+            decoded = json.loads(resp.read())
+    except url_error.HTTPError as err:
+        raw_detail = err.read().decode("utf-8", errors="replace")[:200].strip() if err.fp is not None else ""
+        return None, (time.perf_counter() - started) * 1000.0, f"HTTP {err.code}: {raw_detail or err.reason}"
+    except Exception as err:  # noqa: BLE001 - any failure is "no answer"
+        return None, (time.perf_counter() - started) * 1000.0, str(err)
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    data = read_decisions(decoded, language, prone_matters=prone_alert_applies(profile))
+    return data, elapsed_ms, None if data is not None else "unusable answer (refused or incomplete)"
+
+
 def evaluate_case(
     *,
     entity_id: str,
@@ -490,7 +579,7 @@ def render_markdown(summaries: list[ModelSummary], results: list[CaseResult]) ->
         "",
         "First assessments only. Follow-up findings are shown separately below.",
         "",
-        "| Model (`ai_task`) | Usable answers | Field accuracy | Missed alerts | False warnings | Mean / p95 latency |",
+        "| Model | Usable answers | Field accuracy | Missed alerts | False warnings | Mean / p95 latency |",
         "|---|---:|---:|---:|---:|---:|",
     ]
     for summary in summaries:
@@ -562,7 +651,9 @@ def run_offline(manifest: list[dict[str, Any]], saved: dict[str, Any]) -> list[C
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     parser = argparse.ArgumentParser(description="Benchmark Home Assistant ai_task models for CheckBaby.")
-    parser.add_argument("--manifest", required=True, type=Path, help="Path to JSON list of labeled doll/empty-crib cases.")
+    cases = parser.add_mutually_exclusive_group(required=True)
+    cases.add_argument("--manifest", type=Path, help="Path to JSON list of labeled doll/empty-crib cases.")
+    cases.add_argument("--folder", type=Path, help=f"Folder with pictures in subfolders: {', '.join(FOLDERS)}.")
     parser.add_argument("--responses", type=Path, help="Offline mode: path to saved responses JSON to score.")
     parser.add_argument("--ha-url", default=os.environ.get("HA_URL"), help="Home Assistant base URL (or $HA_URL).")
     parser.add_argument(
@@ -571,13 +662,23 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to file containing the long-lived HA token (or set $HA_TOKEN; never passed on argv).",
     )
     parser.add_argument("--entity", action="append", default=[], help="ai_task entity ID (repeat to compare models).")
+    parser.add_argument(
+        "--decision-model", action="append", default=[], help="Decision model at OpenRouter (repeat to compare)."
+    )
+    parser.add_argument("--openrouter-key-file", type=Path, help="File with the key (or set $OPENROUTER_API_KEY).")
     parser.add_argument("--language", default="en", help="Prompt language for reason text (default: en).")
     parser.add_argument("--timeout", type=float, default=25.0, help="Per-request HTTP timeout in seconds.")
     parser.add_argument("--save-responses", type=Path, help="Optional JSON file to store raw responses (no images).")
     parser.add_argument("--markdown-out", type=Path, help="Optional path to write the Markdown report.")
     args = parser.parse_args(argv)
 
-    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    if args.folder is not None:
+        try:
+            manifest = cases_from_folder(args.folder)
+        except (OSError, ValueError) as folder_err:
+            parser.error(str(folder_err))
+    else:
+        manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     if not isinstance(manifest, list) or not manifest:
         parser.error("Manifest must be a non-empty JSON list of test cases.")
 
@@ -591,18 +692,26 @@ def main(argv: list[str] | None = None) -> int:
             if args.token_file is not None
             else (os.environ.get("HA_TOKEN") or "").strip()
         )
-        if not args.ha_url or not token or not args.entity:
+        key = (
+            args.openrouter_key_file.read_text(encoding="utf-8").strip()
+            if args.openrouter_key_file is not None
+            else (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+        )
+        if args.decision_model and not key:
+            parser.error("--decision-model requires $OPENROUTER_API_KEY or --openrouter-key-file.")
+        if (args.entity or not args.decision_model) and (not args.ha_url or not token or not args.entity):
             parser.error(
                 "Live mode requires --ha-url, $HA_TOKEN (or --token-file), and at least one --entity "
-                "(or pass --responses)."
+                "(or pass --decision-model or --responses)."
             )
-        try:
-            args.ha_url = validate_ha_url(args.ha_url)
-        except ValueError as url_err:
-            parser.error(str(url_err))
+        if args.entity:
+            try:
+                args.ha_url = validate_ha_url(args.ha_url)
+            except ValueError as url_err:
+                parser.error(str(url_err))
         results = []
         archive: dict[str, dict[str, Any]] = {}
-        for entity_id in args.entity:
+        for entity_id in [*args.decision_model, *args.entity]:
             archive[entity_id] = {}
             budget = Budget()
             for case in manifest:
@@ -613,15 +722,21 @@ def main(argv: list[str] | None = None) -> int:
                     request_reason = "recheck" if followup else reason
                     explicit = case.get("recheck_media_content_type" if followup else "media_content_type")
                     started = time.monotonic()
-                    data, latency_ms, err = call_ha_ai_task(
-                        ha_url=args.ha_url,
-                        token=token,
-                        entity_id=entity_id,
-                        instructions=build_instructions(args.language, profile, request_reason),
-                        media_content_id=media_id,
-                        media_content_type=infer_mime_type(media_id, explicit),
-                        timeout_s=args.timeout,
-                    )
+                    if entity_id in args.decision_model:
+                        data, latency_ms, err = call_decisions(
+                            key=key, model=entity_id, case=case, language=args.language, reason=request_reason,
+                            timeout_s=args.timeout,
+                        )
+                    else:
+                        data, latency_ms, err = call_ha_ai_task(
+                            ha_url=args.ha_url,
+                            token=token,
+                            entity_id=entity_id,
+                            instructions=build_instructions(args.language, profile, request_reason),
+                            media_content_id=media_id,
+                            media_content_type=infer_mime_type(media_id, explicit),
+                            timeout_s=args.timeout,
+                        )
                     return {
                         "media_content_id": media_id,
                         "started_s": started,

@@ -20,6 +20,7 @@ from .const import (
     CONF_CRITICAL_TTS_SERVICES,
     CONF_CRY_ENTITY,
     CONF_DASHBOARD_PATH,
+    CONF_DECISION_KEY,
     CONF_DISTANCE_ENTITY,
     CONF_DOOR_ENTITY,
     CONF_ENGINE_ID,
@@ -46,7 +47,7 @@ from .types import ON_DUTY_ALL
 _DOMAIN = re.compile(r"[a-z0-9_]+")
 
 TO_REDACT = {
-    CONF_CHILD_NAME, CONF_BIRTH_DATE, CONF_AUDIO_URL, "audio_url", "name", "title", "reason", CONF_DASHBOARD_PATH,
+    CONF_DECISION_KEY, CONF_CHILD_NAME, CONF_BIRTH_DATE, CONF_AUDIO_URL, "audio_url", "name", "title", "reason", CONF_DASHBOARD_PATH,
 }
 
 # Names that often carry a person's, the child's or a room's name: phones

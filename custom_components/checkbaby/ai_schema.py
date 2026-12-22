@@ -98,6 +98,8 @@ class Assessment:
     reason: str
     hazards: tuple[str, ...] = field(default_factory=tuple[str, ...])
     at: float = 0.0
+    # Known only from a decision model, which answers every question on its own.
+    hazard_confidence: float | None = None
 
 
 def _choice(value: Any, allowed: tuple[str, ...], fallback: str) -> str:
@@ -117,14 +119,19 @@ def _boolean(value: Any) -> bool | None:
     return None
 
 
+def _confidence(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (float, int)) or not 0 <= value <= 1:
+        return None
+    return float(value)
+
+
 def parse_assessment(data: Any, now: float) -> Assessment | None:
     """Read the AI answer. Returns None unless every required field is present."""
     if not isinstance(data, dict) or any(key not in data for key in REQUIRED):
         return None
-    value = data["confidence"]
-    if isinstance(value, bool) or not isinstance(value, (float, int)) or not 0 <= value <= 1:
+    confidence = _confidence(data["confidence"])
+    if confidence is None:
         return None
-    confidence = float(value)
     raw_hazards = data.get("hazards") or ""
     if isinstance(raw_hazards, (list, tuple)):
         parts = [str(part) for part in raw_hazards]
@@ -146,4 +153,5 @@ def parse_assessment(data: Any, now: float) -> Assessment | None:
         reason=str(data["reason"]).strip()[:300],
         hazards=hazards[:10],
         at=now,
+        hazard_confidence=_confidence(data.get("hazard_confidence")),
     )

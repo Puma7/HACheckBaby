@@ -146,13 +146,13 @@ If a sleep place has both a Frigate camera name and a crying sensor, only Frigat
 
 ## The AI assessment does nothing
 
-- **Press "AI check now"** on the device page and read the result in Home Assistant's notifications (the bell in the sidebar). It shows the AI's verdict, or it says why no check ran: no AI task chosen, sending pictures not confirmed, privacy mode on, the sleep place has no camera entity, a check is already running, or the AI gave no usable answer (with the provider's error).
-- An AI model **and** the consent tick are needed, from the setup or under **Configure → AI assessment**. The list under "AI model (an "AI task" of Home Assistant)" is empty until an AI integration has been added to Home Assistant (Google Gemini, OpenRouter, Ollama); see [AI assessment](ai-assessment.md#what-an-ai-task-is-and-where-it-comes-from).
+- **Press "AI check now"** on the device page and read the result in Home Assistant's notifications (the bell in the sidebar). It shows the AI's verdict, or it says why no check ran: no AI set up, sending pictures not confirmed, privacy mode on, the sleep place has no camera entity, a check is already running, or the AI gave no usable answer (with the provider's error).
+- An OpenRouter key or another AI model **and** the consent tick are needed, from the setup or under **Configure → AI assessment**. The list under "Other AI model (an "AI task" of Home Assistant)" is empty until an AI integration has been added to Home Assistant (Google Gemini, OpenRouter, Ollama); see [AI assessment](ai-assessment.md#what-an-ai-task-is-and-where-it-comes-from).
 - The switch "AI assessment" is on by default. If someone switched it off, the automatic assessments pause.
 - The sleep place needs a camera entity.
 - Automatic assessments run only while Monitoring is on, privacy mode is off and nobody is with the child.
 - The sensor "AI calls in the last hour" shows whether the budget is used up.
-- If "AI assessment available" is off, the last attempt failed: every AI task timed out after 20 seconds, returned an error or gave an answer without the required fields. The result of "AI check now" and the event log in the diagnostics name the error. Some providers may not accept a camera image through AI Task; that has not been tried yet.
+- If "AI assessment available" is off, the last attempt failed: every AI timed out after 20 seconds, returned an error or gave an answer without the required fields. The result of "AI check now" and the event log in the diagnostics name the error. Some providers may not accept a camera image through AI Task; that has not been tried yet.
 
 ## "Breathing movement" stays unknown
 

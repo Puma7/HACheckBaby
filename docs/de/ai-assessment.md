@@ -4,7 +4,7 @@
 
 Die KI-Bewertung ist optional. Sie schaut auf ein Standbild des Bettes und beantwortet eine feste Liste von Fragen: Ist das Kind da, wie liegt es, ist das Gesicht frei, liegen lose Gegenstände im Bett. Alles andere, auch jeder Wein-Alarm und die Ausfallüberwachung, funktioniert ohne sie und ohne Internet.
 
-**Was geprüft ist und was nicht.** Der Aufrufweg ist im Labor des Projekts mit einem Modell geprüft, das nach Drehbuch antwortet: CheckBaby ruft die echte Aktion `ai_task` von Home Assistant auf, und das Kamerabild kommt als JPEG-Datei beim Modell an. Ein echter Anbieter (Google Gemini, OpenRouter, Ollama) wurde noch nicht ausprobiert. Ob jeder von ihnen den Bildanhang annimmt und wie gut ein Modell ein Infrarot-Nachtbild beurteilt, ist noch offen. Prüfe das Ergebnis mit einer Puppe, bevor du ihm Gewicht gibst.
+**Was geprüft ist und was nicht.** Der Aufrufweg ist im Labor des Projekts mit einem Modell geprüft, das nach Drehbuch antwortet: CheckBaby ruft die echte Aktion `ai_task` von Home Assistant auf, und das Kamerabild kommt als JPEG-Datei beim Modell an. Die Verbindung zur Decisions API von OpenRouter ist nach deren Dokumentation geschrieben und mit vorgegebenen Antworten getestet. Ein echter Anbieter (Google Gemini, OpenRouter, Ollama) wurde noch nicht ausprobiert. Ob jeder von ihnen den Bildanhang annimmt und wie gut ein Modell ein Infrarot-Nachtbild beurteilt, ist noch offen. Prüfe das Ergebnis mit einer Puppe, bevor du ihm Gewicht gibst.
 
 ## Wofür die KI nicht verwendet wird
 
@@ -12,18 +12,32 @@ Die KI-Bewertung ist optional. Sie schaut auf ein Standbild des Bettes und beant
 
 Der Eindruck der KI, ob das Kind schläft oder weint, wird mit der Antwort gespeichert und nicht verwendet. Der Zustand des Kindes kommt aus Frigate und deinen Sensoren.
 
+## Zwei Wege zu einer KI
+
+**Ein Schlüssel von OpenRouter (der kurze Weg).** Leg ein Konto auf [openrouter.ai](https://openrouter.ai) an, lade ein paar Euro auf, kopiere einen Schlüssel von [openrouter.ai/keys](https://openrouter.ai/keys) und trag ihn in CheckBaby ein. CheckBaby fragt dann [Gemini Decision 2](https://openrouter.ai/google/gemini-decision-2). Das ist ein Entscheidungsmodell: Es schreibt keinen Text, sondern beantwortet feste Fragen jeweils mit einer Wahrscheinlichkeit. Das Urteil leitet CheckBaby selbst aus diesen Zahlen ab, und den Satz dazu setzt es aus den Befunden zusammen. Die Bilder gehen an OpenRouter in den USA und von dort an Google; eine Verarbeitung innerhalb der EU gibt es nicht. CheckBaby verlangt von OpenRouter, nur Anbieter zu nehmen, die die Daten nicht sammeln.
+
+**Eine KI-Aufgabe von Home Assistant.** Für jedes andere Modell, und der einzige Weg, bei dem die Bilder zu Hause bleiben (ein lokales Modell über Ollama). Beides zusammen geht auch: Zuerst wird das Entscheidungsmodell gefragt, und die KI-Aufgaben springen ein, wenn es keine Antwort gibt.
+
 ## Was eine KI-Aufgabe ist und woher sie kommt
 
-Eine „KI-Aufgabe" (englisch „AI Task") ist der Anschluss von Home Assistant an ein KI-Modell. CheckBaby spricht nicht selbst mit einem KI-Anbieter und fragt nie nach einem API-Schlüssel. Es übergibt das Kamerabild an eine KI-Aufgabe, und Home Assistant reicht es an das Modell weiter.
+Eine „KI-Aufgabe" (englisch „AI Task") ist der Anschluss von Home Assistant an ein KI-Modell. CheckBaby übergibt das Kamerabild an eine KI-Aufgabe, und Home Assistant reicht es an das Modell weiter.
 
 Eine KI-Aufgabe erscheint in der Liste von CheckBaby, sobald du in Home Assistant unter **Einstellungen → Geräte & Dienste** eine KI-Integration hinzugefügt hast, zum Beispiel Google Gemini, OpenRouter oder Ollama (für ein lokales Modell). Sie heißt meist wie der Anbieter. **Ist die Liste in CheckBaby leer, ist noch keine solche Integration eingerichtet.**
 
-## Einrichten
+## Einrichten mit einem Schlüssel
+
+1. Öffne **Einstellungen → Geräte & Dienste → CheckBaby → Konfigurieren → KI-Bewertung** (bei der ersten Einrichtung kommt dieselbe Seite von selbst).
+2. Füge den Schlüssel bei **OpenRouter-Schlüssel (für Gemini Decision 2)** ein und kreuze **Bilder des Kindes dürfen an diese KI gesendet werden** an. Beim Speichern prüft CheckBaby den Schlüssel; dafür wird kein Bild gesendet.
+3. Drücke auf der Geräteseite **KI-Check jetzt** und lies [das Ergebnis](#das-ergebnis-von-ki-check-jetzt).
+
+Der Schlüssel liegt in Home Assistant wie jedes andere Passwort dort und wird aus dem Diagnose-Download entfernt. Bei OpenRouter kannst du einem Schlüssel ein Ausgabenlimit geben.
+
+## Einrichten mit einer KI-Aufgabe
 
 1. **Füge die KI-Integration zu Home Assistant hinzu.** Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen**, wähle **Google Gemini** oder **OpenRouter** und trage dort den API-Schlüssel ein. Ein lokales Modell über **Ollama** fügst du genauso hinzu. Das ist der eine Schritt, der außerhalb von CheckBaby geschieht.
 2. **Öffne die Optionen von CheckBaby:** **Einstellungen → Geräte & Dienste → CheckBaby → Konfigurieren → KI-Bewertung**. Wenn du CheckBaby zum ersten Mal einrichtest, erscheint dieselbe Seite als „KI-Bewertung (optional)".
-3. **Wähle das Modell** im Feld „KI-Modell (eine „KI-Aufgabe" von Home Assistant)".
-4. **Bestätige, dass Bilder gesendet werden dürfen:** Kreuze „Bilder des Kindes dürfen an diese KI-Aufgaben gesendet werden" an. Ohne das Häkchen lässt sich die Seite nicht speichern, solange ein Modell gewählt ist.
+3. **Wähle das Modell** im Feld „Anderes KI-Modell (eine „KI-Aufgabe" von Home Assistant)".
+4. **Bestätige, dass Bilder gesendet werden dürfen:** Kreuze „Bilder des Kindes dürfen an diese KI gesendet werden“ an. Ohne das Häkchen lässt sich die Seite nicht speichern, solange ein Modell gewählt ist.
 5. **Drücke „KI-Check jetzt"** auf der Geräteseite und lies das Ergebnis in den Benachrichtigungen von Home Assistant (die Glocke in der Seitenleiste). Siehe [Das Ergebnis von „KI-Check jetzt"](#das-ergebnis-von-ki-check-jetzt).
 
 Das ist alles. Die Bewertung läuft jetzt von selbst, sobald die Überwachung an ist. Du brauchst weder die Entwicklerwerkzeuge noch eine Automation noch YAML.
@@ -63,9 +77,15 @@ Die Antwort gilt als nicht vertrauenswürdig. Fehlt ein Pflichtfeld, wird die ga
 
 Eine Anfrage liefert eine Bewertung. Für einen zweiten Blick kann CheckBaby nach 15 Sekunden eine neue Anfrage starten. Die Schnittstelle des Anbieters kann nicht garantieren, dass die Kamera dafür ein anderes Bild liefert.
 
+**Das Entscheidungsmodell wird dasselbe gefragt,** nur als einzelne Fragen und zusätzlich nach jeder Art von losem Gegenstand. Seine Antworten werden so gelesen:
+
+- Ab 50 % gilt etwas als gesehen. Bedeckte Atemwege oder Bauchlage sind schon ab 30 % ein **Hinweis**, auch wenn eine andere Antwort wahrscheinlicher ist.
+- Die angezeigte Sicherheit ist die Wahrscheinlichkeit der gefundenen Gefahr. Wurde keine gefunden, ist es die Sicherheit, dass keine da ist, und nie mehr als die, mit der das Bett zu erkennen war.
+- Wird auch nur eine Frage verweigert, ausgelassen oder mit einer unmöglichen Zahl beantwortet, wird die ganze Antwort verworfen. Sie zählt nie als „nichts gefunden“.
+
 ## Wann sie läuft
 
-Automatische Bewertungen brauchen all das: eine KI-Aufgabe und die Einwilligung (aus der Einrichtung oder den Optionen), eine Kamera-Entität, Überwachung an, Privatmodus aus, der Schalter „KI-Bewertung" ist nicht ausgeschaltet, und das Kind ist nicht „Betreut".
+Automatische Bewertungen brauchen all das: einen Schlüssel oder eine KI-Aufgabe, die Einwilligung (aus der Einrichtung oder den Optionen), eine Kamera-Entität, Überwachung an, Privatmodus aus, der Schalter „KI-Bewertung" ist nicht ausgeschaltet, und das Kind ist nicht „Betreut".
 
 | Auslöser | Wann |
 |---|---|
@@ -77,7 +97,7 @@ Automatische Bewertungen brauchen all das: eine KI-Aufgabe und die Einwilligung 
 
 Es läuft immer nur eine Bewertung gleichzeitig.
 
-Manuelle Anfragen umgehen das Budget und den Schalter „KI-Bewertung“. Sie erfordern eine freie KI-Aufgabe, Einwilligung, eine Kamera am aktiven Schlafplatz und ausgeschalteten Privatmodus. Bei ausgeschalteter Überwachung liefert die Prüfung ein Ergebnis, löst aber keinen Alarm aus.
+Manuelle Anfragen umgehen das Budget und den Schalter „KI-Bewertung“. Sie erfordern einen Schlüssel oder eine KI-Aufgabe, Einwilligung, eine Kamera am aktiven Schlafplatz und ausgeschalteten Privatmodus. Bei ausgeschalteter Überwachung liefert die Prüfung ein Ergebnis, löst aber keinen Alarm aus.
 
 **Der Privatmodus blockiert auch manuelle KI-Anfragen.** Ein Schnell-Check verwendet ausschließlich die Antwort seiner eigenen Anfrage. Wenn sie ausfällt, übersprungen oder blockiert wird, enthält die aktuelle Zusammenfassung kein früheres KI-Urteil.
 
@@ -86,8 +106,8 @@ Manuelle Anfragen umgehen das Budget und den Schalter „KI-Bewertung“. Sie er
 Die Taste „KI-Check jetzt“ meldet das Ergebnis in Home Assistant und auf dem Handy im Dienst. Ein neueres Ergebnis ersetzt das ältere. Antworten aus einem inzwischen ungültigen Kontext werden verworfen.
 
 - **Lief ein Check,** liest du das Urteil der KI, wie sicher sie ist, und ihre Begründung in einem Satz, zum Beispiel „Sieht gut aus (90 % sicher). Das Kind liegt auf dem Rücken, und das Gesicht ist frei." Die Urteile heißen „Sieht gut aus", „Einen Blick wert", „Bitte nachsehen" und „Mögliche Gefahr".
-- **Lief kein Check,** liest du den Grund: Es ist keine KI-Aufgabe gewählt, das Senden von Bildern ist nicht bestätigt, der Privatmodus ist an, der aktive Schlafplatz hat keine Kamera-Entität, oder es läuft schon ein Check.
-- **Gab die KI keine brauchbare Antwort,** liest du das zusammen mit dem Fehler der zuletzt versuchten KI-Aufgabe: eine Zeitüberschreitung, die Fehlermeldung des Anbieters oder „unusable answer" (unbrauchbare Antwort).
+- **Lief kein Check,** liest du den Grund: Es ist keine KI eingerichtet, das Senden von Bildern ist nicht bestätigt, der Privatmodus ist an, der aktive Schlafplatz hat keine Kamera-Entität, oder es läuft schon ein Check.
+- **Gab die KI keine brauchbare Antwort,** liest du das zusammen mit dem Fehler der zuletzt versuchten KI: eine Zeitüberschreitung, die Fehlermeldung des Anbieters oder „unusable answer" (unbrauchbare Antwort).
 
 Die Aktion `checkbaby.assess_now` verhält sich wie bisher: Sie gibt die Daten zurück und zeigt nichts an.
 
@@ -95,8 +115,8 @@ Die Aktion `checkbaby.assess_now` verhält sich wie bisher: Sie gibt die Daten z
 
 - **Normales Budget.** Die eingestellte Obergrenze gilt für automatische Routine- und Zustandsprüfungen in einem gleitenden Zeitfenster von 60 Minuten. Manuelle und priorisierte Aufrufe zählen beim Verbrauch mit.
 - **Priorität.** Für „Keine Atembewegung“ und den zweiten Blick gelten gemeinsam höchstens vier priorisierte Aufrufe in gleitenden 60 Minuten. Zwischen zwei Aufrufen aus demselben Grund müssen mindestens 120 Sekunden liegen. Das gilt auch bei freiem normalem Budget. Überschrittene Grenzen führen zum Auslassen der betreffenden Prüfung. Sie wird als `ai_skipped` protokolliert und nicht nachgeholt. Damit kann eine Bestätigung ausbleiben. Die deterministischen Alarme laufen weiter.
-- **Ausweichkette:** Die KI-Aufgaben werden in der Reihenfolge gefragt, die du gewählt hast. Die erste verwertbare Antwort gilt. So setzt du ein Cloud-Modell an die erste und ein lokales an die zweite Stelle, oder umgekehrt.
-- Jede KI-Aufgabe hat 20 Sekunden. Nach einer Zeitüberschreitung, einem Fehler oder einer unbrauchbaren Antwort prüft CheckBaby vor dem nächsten Versuch erneut Einwilligung, Privatmodus und aktiven Schlafplatz.
+- **Ausweichkette:** Zuerst das Entscheidungsmodell, wenn ein Schlüssel eingetragen ist. Dann werden die KI-Aufgaben in der Reihenfolge gefragt, die du gewählt hast. Die erste verwertbare Antwort gilt. So setzt du ein Cloud-Modell an die erste und ein lokales an die zweite Stelle, oder umgekehrt.
+- Jede KI hat 20 Sekunden. Nach einer Zeitüberschreitung, einem Fehler oder einer unbrauchbaren Antwort prüft CheckBaby vor dem nächsten Versuch erneut Einwilligung, Privatmodus und aktiven Schlafplatz.
 - Liefert kein Anbieter eine brauchbare Antwort, geht „KI-Bewertung verfügbar“ aus. Dieser Ausfall ist keine Entwarnung.
 
 Eine Bewertung zählt als ein Aufruf im Budget, egal wie viele KI-Aufgaben dafür versucht werden mussten.
@@ -130,14 +150,30 @@ Einmal ausgelöst, verhält sich ein KI-Alarm wie jeder andere Alarm seiner Stuf
 
 ## KI-Modelle vergleichen
 
+**Mit einer Puppe, ohne Konfigurationsdateien.** Noch hat niemand gemessen, wie gut ein Modell ein bedecktes Gesicht durch *deine* Kamera erkennt, nachts und in Infrarot. Das findest du in einer halben Stunde heraus:
+
+1. Leg eine Puppe (nie ein Kind) ins Bett, am besten so groß wie ein Baby. Mach mit deiner Kamera etwa fünf Bilder für jeden dieser Ordner, einige bei Tag und einige im Dunkeln: `back` (Rückenlage), `side` (Seitenlage), `stomach` (Bauchlage), `stomach_face_down` (Bauchlage, Gesicht nach unten), `blanket_on_face` (Decke auf dem Gesicht), `toy_on_face` (Kuscheltier auf dem Gesicht), `blanket_over_head` (Decke über dem Kopf), `loose_blanket` (lose Decke, Gesicht frei), `loose_toy` (Kuscheltier im Bett, Gesicht frei), `empty` (leeres Bett) und `too_dark` (zu dunkel). Ordner, für die du nichts hast, lässt du weg.
+2. Starte im Ordner dieses Repositorys (Python ab 3.13, sonst ist nichts zu installieren):
+
+```bash
+OPENROUTER_API_KEY=sk-or-... python scripts/benchmark_ai.py \
+    --folder doll-pictures --decision-model google/gemini-decision-2 --markdown-out ergebnis.md
+```
+
+3. Entscheidend ist die Spalte **Missed alerts** (verpasste Alarme). Jeder verpasste steht mit seinem Bild in der Liste. Die Bilder selbst sind nicht im Ergebnis; veröffentliche sie nicht, wenn deine Wohnung darauf zu sehen ist.
+
+Zum Vergleich mit einer KI-Aufgabe kopierst du denselben Ordner nach `/media/` in Home Assistant und ergänzt `--ha-url`, `--token-file` und `--entity ai_task.…`.
+
+**Mit einer Fall-Liste** (Manifest) für andere Beschriftungen:
+
 Verwende [`scripts/benchmark_ai.py`](../../scripts/benchmark_ai.py) nur mit Testbildern **einer Puppe oder eines leeren Bettes** aus dem Medienordner von Home Assistant. Die Tabelle wertet ausschließlich den ersten Blick aus. `expected_alerts` bezieht sich auf Warnungen und kritische Alarme bei diesem ersten Blick. Für Fälle ohne bewertete Felder steht dort `N/A`.
 
 Mit `"recheck_media_content_id": "media-source://media_source/local/bench/second.jpg"` wählst du pro Fall ein weiteres Testbild aus. Im Live-Betrieb kann dadurch nach 15 Sekunden ein weiterer kostenpflichtiger Aufruf erfolgen, sofern die Regeln und das Prioritätsbudget es erlauben. Die Beobachtungstabelle zeigt beide Antworten getrennt. Das Archiv speichert Medienkennungen und Zeitpunkte. Im Offline-Betrieb fehlt ohne passende zweite Antwort eine Bestätigung. Unterschiedliche Kennungen beweisen keine unterschiedlichen Bildinhalte.
 
 ## Datenschutz und Einwilligung
 
-- **Cloud oder lokal entscheidest du mit der KI-Aufgabe.** Bei einem Cloud-Anbieter wie Gemini oder OpenRouter verlässt mit jeder Bewertung ein Bild deines Kindes und seines Bettes dein Zuhause. Bei einem lokalen Modell, zum Beispiel über Ollama auf deinem eigenen Rechner, bleibt es in deinem Netz.
-- **Die Einwilligung ist Pflicht.** KI-Aufgaben lassen sich ohne das Häkchen nicht speichern, und ohne das Häkchen wird kein Bild gesendet.
+- **Cloud oder lokal entscheidest du.** Mit einem OpenRouter-Schlüssel oder einer Cloud-KI-Aufgabe verlässt mit jeder Bewertung ein Bild deines Kindes und seines Bettes dein Zuhause. Bei einem lokalen Modell, zum Beispiel über Ollama auf deinem eigenen Rechner, bleibt es in deinem Netz.
+- **Die Einwilligung ist Pflicht.** Weder ein Schlüssel noch eine KI-Aufgabe lässt sich ohne das Häkchen speichern, und ohne das Häkchen wird kein Bild gesendet.
 - **Prüfe die Bedingungen deines Anbieters.** Je nach Tarif kann ein Anbieter eingesandte Bilder zum Training seiner Modelle verwenden. Prüfe bei Gemini, ob du einen bezahlten Tarif nutzt und was er dazu sagt.
 - **CheckBaby speichert keine Bilder.** Es behält die letzte Antwort im Arbeitsspeicher (die Felder und den einen Satz) und zeigt sie in den Sensoren „KI-Bewertung" und „Lage". Der Satz erscheint in Benachrichtigungen. Das geplante Fehlersuch-Archiv für Bilder ist nicht umgesetzt.
 - **Home Assistant kann den Satz in seinem Verlauf behalten**, weil er ein Attribut des Sensors „KI-Bewertung" ist.

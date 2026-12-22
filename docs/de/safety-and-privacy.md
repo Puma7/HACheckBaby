@@ -52,14 +52,14 @@ Alles wird bei dir zu Hause verarbeitet, mit einer Ausnahme, die du selbst einsc
 | Name und Geburtsdatum des Kindes | In der Konfiguration von Home Assistant. |
 | Einstellungen, aktive Alarme, Schlafprotokoll, gelernter Grundpegel | In einer Datei im Speicherordner von Home Assistant. Wird gelöscht, wenn du den Eintrag entfernst. |
 | Ereignisprotokoll (die letzten 300 Entscheidungen mit ihrer Ursache) | Nur im Arbeitsspeicher; bei einem Neustart verloren. Im Diagnose-Download enthalten. |
-| Bilder für die KI-Bewertung | Werden von CheckBaby nicht gespeichert. Werden an die KI-Aufgabe gesendet, die du gewählt hast. |
+| Bilder für die KI-Bewertung | Werden von CheckBaby nicht gespeichert. Werden an die KI gesendet, die du gewählt hast. |
 | Alarme und Ergebnisse in den Benachrichtigungen von Home Assistant (die Glocke in der Seitenleiste) | In Home Assistant, sichtbar für alle, die dort angemeldet sind. Nur Text, kein Bild; das Ergebnis eines KI-Checks enthält den Satz der KI. Der Eintrag eines Alarms verschwindet, wenn der Alarm endet oder beantwortet wird; Ergebnisse und der Zustellbericht eines Testalarms bleiben, bis du sie wegklickst oder ein neuerer Eintrag sie ersetzt. |
 
 Den Verlauf der Sensoren bewahrt der Recorder von Home Assistant auf wie bei jeder anderen Entität.
 
 ### Keine Telemetrie
 
-CheckBaby sendet nichts an das Projekt oder an Dritte, und der Code enthält keinen eigenen Netzzugriff. Die einzigen Daten, die dein Zuhause über CheckBaby verlassen können, sind die Benachrichtigungen an deine Handys und, wenn du es einschaltest, die Bilder für eine Cloud-KI.
+CheckBaby sendet nichts an das Projekt oder an Dritte, und es spricht nur dann selbst mit einem Server im Internet, wenn du einen OpenRouter-Schlüssel einträgst. Die einzigen Daten, die dein Zuhause über CheckBaby verlassen können, sind die Benachrichtigungen an deine Handys und, wenn du es einschaltest, die Bilder für eine Cloud-KI.
 
 ### Die Kamera vom Internet fernhalten
 
@@ -76,13 +76,13 @@ Push-Nachrichten laufen normalerweise über die Server von Apple oder Google.
 
 ### Cloud-KI braucht deine Einwilligung
 
-Bei einem Cloud-Anbieter verlässt mit jeder Bewertung ein Bild deines Kindes und seines Bettes dein Zuhause. CheckBaby sendet kein Bild, bevor du eine KI-Aufgabe gewählt und „Bilder des Kindes dürfen an diese KI-Aufgaben gesendet werden" angekreuzt hast, in der Einrichtung oder in den Optionen. Je nach Tarif kann ein Anbieter Bilder zum Training verwenden; lies seine Bedingungen. Ein lokales Modell behält die Bilder im Haus. Einzelheiten stehen unter [KI-Bewertung](ai-assessment.md#datenschutz-und-einwilligung).
+Bei einem Cloud-Anbieter verlässt mit jeder Bewertung ein Bild deines Kindes und seines Bettes dein Zuhause. CheckBaby sendet kein Bild, bevor du einen OpenRouter-Schlüssel eingetragen oder eine KI-Aufgabe gewählt und „Bilder des Kindes dürfen an diese KI gesendet werden“ angekreuzt hast, in der Einrichtung oder in den Optionen. Je nach Tarif kann ein Anbieter Bilder zum Training verwenden; lies seine Bedingungen. Mit einem OpenRouter-Schlüssel gehen die Bilder an OpenRouter in den USA und an Google; eine Verarbeitung innerhalb der EU gibt es nicht. Ein lokales Modell behält die Bilder im Haus. Einzelheiten stehen unter [KI-Bewertung](ai-assessment.md#datenschutz-und-einwilligung).
 
 ### Eine Kamera im eigenen Schlafzimmer
 
 In den ersten Monaten schläft das Kind meist im Elternschlafzimmer, und damit hängt auch die Kamera dort.
 
-- Nutze den **Privatmodus** für Momente vor der Kamera. Solange er an ist, pausieren die Erkennung und die Benachrichtigungen von CheckBaby, und es wird kein Bild an eine KI-Aufgabe gesendet, auch nicht auf Anforderung. Kenne seine Grenze: Er schaltet weder die Kamera noch die Aufzeichnung von Frigate ab.
+- Nutze den **Privatmodus** für Momente vor der Kamera. Solange er an ist, pausieren die Erkennung und die Benachrichtigungen von CheckBaby, und es wird kein Bild an eine KI gesendet, auch nicht auf Anforderung. Kenne seine Grenze: Er schaltet weder die Kamera noch die Aufzeichnung von Frigate ab.
 - Stelle Frigate für diese Kamera so ein, dass es **nichts oder nur kurz** aufzeichnet.
 
 ### Aufnehmen oder Mithören anderer Personen

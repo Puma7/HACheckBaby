@@ -146,13 +146,13 @@ Hat ein Schlafplatz sowohl den Namen einer Frigate-Kamera als auch einen Wein-Se
 
 ## Die KI-Bewertung tut nichts
 
-- **Drücke „KI-Check jetzt"** auf der Geräteseite und lies das Ergebnis in den Benachrichtigungen von Home Assistant (die Glocke in der Seitenleiste). Dort steht das Urteil der KI oder der Grund, warum kein Check lief: keine KI-Aufgabe gewählt, das Senden von Bildern nicht bestätigt, Privatmodus an, der Schlafplatz hat keine Kamera-Entität, es läuft schon ein Check, oder die KI hat keine brauchbare Antwort gegeben (mit der Fehlermeldung des Anbieters).
-- Es braucht ein KI-Modell **und** das Häkchen für die Einwilligung, aus der Einrichtung oder unter **Konfigurieren → KI-Bewertung**. Die Liste unter „KI-Modell (eine „KI-Aufgabe" von Home Assistant)" ist leer, bis eine KI-Integration zu Home Assistant hinzugefügt wurde (Google Gemini, OpenRouter, Ollama); siehe [KI-Bewertung](ai-assessment.md#was-eine-ki-aufgabe-ist-und-woher-sie-kommt).
+- **Drücke „KI-Check jetzt"** auf der Geräteseite und lies das Ergebnis in den Benachrichtigungen von Home Assistant (die Glocke in der Seitenleiste). Dort steht das Urteil der KI oder der Grund, warum kein Check lief: keine KI eingerichtet, das Senden von Bildern nicht bestätigt, Privatmodus an, der Schlafplatz hat keine Kamera-Entität, es läuft schon ein Check, oder die KI hat keine brauchbare Antwort gegeben (mit der Fehlermeldung des Anbieters).
+- Es braucht einen OpenRouter-Schlüssel oder ein anderes KI-Modell **und** das Häkchen für die Einwilligung, aus der Einrichtung oder unter **Konfigurieren → KI-Bewertung**. Die Liste unter „Anderes KI-Modell (eine „KI-Aufgabe" von Home Assistant)" ist leer, bis eine KI-Integration zu Home Assistant hinzugefügt wurde (Google Gemini, OpenRouter, Ollama); siehe [KI-Bewertung](ai-assessment.md#was-eine-ki-aufgabe-ist-und-woher-sie-kommt).
 - Der Schalter „KI-Bewertung" ist standardmäßig an. Hat ihn jemand ausgeschaltet, pausieren die automatischen Bewertungen.
 - Der Schlafplatz braucht eine Kamera-Entität.
 - Automatische Bewertungen laufen nur, solange die Überwachung an, der Privatmodus aus und niemand beim Kind ist.
 - Der Sensor „KI-Aufrufe in der letzten Stunde" zeigt, ob das Budget verbraucht ist.
-- Ist „KI-Bewertung verfügbar" aus, ist der letzte Versuch gescheitert: Jede KI-Aufgabe hat nach 20 Sekunden die Zeit überschritten, einen Fehler geliefert oder eine Antwort ohne die Pflichtfelder gegeben. Das Ergebnis von „KI-Check jetzt" und das Ereignisprotokoll in der Diagnose nennen den Fehler. Manche Anbieter nehmen über AI Task möglicherweise kein Kamerabild an; das wurde noch nicht ausprobiert.
+- Ist „KI-Bewertung verfügbar" aus, ist der letzte Versuch gescheitert: Jede KI hat nach 20 Sekunden die Zeit überschritten, einen Fehler geliefert oder eine Antwort ohne die Pflichtfelder gegeben. Das Ergebnis von „KI-Check jetzt" und das Ereignisprotokoll in der Diagnose nennen den Fehler. Manche Anbieter nehmen über AI Task möglicherweise kein Kamerabild an; das wurde noch nicht ausprobiert.
 
 ## „Atembewegung" bleibt unbekannt
 

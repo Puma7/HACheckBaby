@@ -64,7 +64,9 @@ def evaluate_assessment(
     if current.hazards:
         # Loose blankets, pillows or toys in a newborn's bed are a direct safe-sleep
         # risk and merit a warning push; for older profiles they stay a hint.
-        hazard_level = AlertLevel.WARNING if confident and profile is AgeProfile.NEWBORN else AlertLevel.INFO
+        sure = current.confidence if current.hazard_confidence is None else current.hazard_confidence
+        certain = current.view_ok and sure >= MIN_CONFIDENCE
+        hazard_level = AlertLevel.WARNING if certain and profile is AgeProfile.NEWBORN else AlertLevel.INFO
         desired.append(Desired(AlertKind.HAZARD, hazard_level, {**detail, "hazards": list(current.hazards)}))
 
     if not current.view_ok:

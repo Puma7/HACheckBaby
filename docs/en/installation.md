@@ -111,9 +111,10 @@ This page appears only with a camera.
 
 An AI model can look at a camera picture and say whether the child lies on its back, whether the face is free and whether loose things are in the bed. If you want that:
 
-1. The model itself is added once in Home Assistant, not in CheckBaby: **Settings → Devices & services → Add integration → Google Gemini** or **OpenRouter**. That is where you enter the API key. A local model through **Ollama** is added the same way. If you have not done this yet, skip this page now and do it afterwards.
-2. On this page, choose the model in the field **AI model (an "AI task" of Home Assistant)**. An empty list means that no AI integration is set up yet.
-3. Tick **Images of the child may be sent to these AI tasks**. With a cloud model, pictures of your child leave your home; read [AI assessment](ai-assessment.md#privacy-and-consent) first.
+1. Choose one of two ways. **A key from OpenRouter:** create an account at [openrouter.ai](https://openrouter.ai), load a few euros, copy a key from [openrouter.ai/keys](https://openrouter.ai/keys) and paste it here. **Or an "AI task" of Home Assistant** that you have already set up, for example a local model through **Ollama** that keeps the pictures at home. An empty list means that there is none yet.
+2. Tick **Images of the child may be sent to this AI**. With a cloud model, pictures of your child leave your home; read [AI assessment](ai-assessment.md#privacy-and-consent) first.
+
+Nobody has measured yet how reliable the answers are. [Try it with a doll](ai-assessment.md#comparing-ai-models) before you give them any weight.
 
 Nothing else is needed. From then on the assessment runs by itself while Monitoring is on.
 
@@ -161,7 +162,7 @@ Go to **Settings → Devices & services → CheckBaby** and choose **Configure**
 | Page | What is on it |
 |---|---|
 | Who is told | Phones, local alarm, babysitters' phones, sign of life for an outage buzzer |
-| AI assessment | AI model (an "AI task" of Home Assistant), the consent to send images, AI calls per hour at most (default 30) |
+| AI assessment | OpenRouter key, other AI model (an "AI task" of Home Assistant), the consent to send images, AI calls per hour at most (default 30) |
 | Other devices and settings | Smoke and CO detectors, internet connectivity sensor, speaker for the audio relay, Frigate MQTT topic prefix (default `frigate`), dashboard that a notification opens (default: the CheckBaby page) |
 
 The page "Who is told" has two fields that the setup does not ask for:
