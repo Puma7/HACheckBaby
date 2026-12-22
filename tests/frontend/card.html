@@ -1,0 +1,201 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>running</title>
+<!-- Tests of the parents' view in a real browser, with a stand-in for Home Assistant.
+     Run them with: python scripts/check_card.py -->
+<body></body>
+<script type="module">
+  import "/custom_components/checkbaby/frontend/checkbaby.js";
+
+  const results = [];
+  const check = (name, ok, got = "") => results.push(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : ` [${got}]`}`);
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const PICTURE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>');
+  const LABELS = Object.fromEntries(["seen", "quiet", "monitoring", "privacy", "live", "no_picture", "offline", "offline_detail",
+    "loading", "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed"].map((name) => [name, `L:${name}`]));
+  LABELS.old_picture = "old {seconds}";
+
+  const child = (changes = {}) => ({
+    entry_id: "a", name: "Mia", device_id: "dev", camera: "camera.a", settings: ["select.a"],
+    entities: { state: "sensor.a", seen: "button.seen", quiet: "button.quiet", function_test: "button.test",
+      monitoring: "switch.mon", privacy: "switch.priv", auto_arm: "select.a" },
+    tone: "ok", headline: "Mia sleeps", detail: "All report", monitoring: true, privacy: false, answer: false, can_wait: false,
+    faults: [], facts: [], todo: [], test: null, note: "Not a medical device", ...changes,
+  });
+
+  /** A Home Assistant that records what the card asks of it. */
+  const stand = (tag = "checkbaby-card", config = {}) => {
+    const calls = [];
+    const world = { calls, picture: PICTURE, fail: false, subscriptions: 0, closed: 0 };
+    const hass = {
+      connected: true, language: "de", user: { is_admin: true },
+      states: {
+        "camera.a": { state: "idle", attributes: { entity_picture: "/p" } },
+        "select.a": { entity_id: "select.a", state: "off", attributes: { friendly_name: "Mia Automatic" } },
+      },
+      hassUrl: () => world.picture,
+      callService: async (...call) => { calls.push(call); if (world.fail) throw new Error("no"); },
+      connection: {
+        subscribeMessage: async (callback, message) => {
+          world.subscriptions += 1;
+          world.message = message;
+          if (world.refuse) throw new Error("unknown_command");
+          world.send = (...children) => callback({ labels: LABELS, children });
+          return () => { world.closed += 1; };
+        },
+      },
+    };
+    const view = document.createElement(tag);
+    view.setConfig?.(config);
+    view.hass = hass;
+    document.body.append(view);
+    const root = view.shadowRoot;
+    return { world, hass, view, root, text: () => root.lastElementChild.textContent, button: (label) =>
+      [...root.querySelectorAll("button")].find((button) => button.textContent.includes(label)) };
+  };
+
+  const tests = {
+    async "shows the sentence, the picture and the note"() {
+      const { world, root, text } = stand();
+      await wait(10);
+      check("asks in the user's language", world.message.type === "checkbaby/view" && world.message.language === "de");
+      world.send(child());
+      await wait(300);
+      check("headline", root.querySelector("h2").textContent === "Mia sleeps");
+      check("note", text().includes("Not a medical device"));
+      check("picture is there", root.querySelector("img").src.startsWith("blob:"), root.querySelector("img").src);
+      check("no hint over a fresh picture", root.querySelector(".hint").textContent === "", root.querySelector(".hint").textContent);
+      check("nothing to answer", !text().includes("L:seen"));
+      check("one child needs no name", root.querySelector(".name").hidden);
+    },
+    async "answers an alert"() {
+      const { world, root, button } = stand();
+      await wait(10);
+      world.send(child({ tone: "critical", answer: true }));
+      check("a critical alarm cannot be put off", !button("L:quiet"));
+      button("L:seen").click();
+      await wait(10);
+      check("Seen presses the button entity", JSON.stringify(world.calls[0]) === '["button","press",{"entity_id":"button.seen"}]', JSON.stringify(world.calls));
+      world.send(child({ tone: "warning", answer: true, can_wait: true }));
+      button("L:quiet").click();
+      await wait(10);
+      check("a warning can wait", world.calls[1][2].entity_id === "button.quiet");
+      world.fail = true;
+      button("L:seen").click();
+      await wait(10);
+      check("a press that failed is said", root.querySelector(".error")?.textContent === "L:failed");
+    },
+    async "switches monitoring"() {
+      const { world, button, root } = stand();
+      await wait(10);
+      world.send(child({ monitoring: false, tone: "off", todo: [{ key: "function_test", title: "T", text: "t" }] }));
+      const row = root.querySelector('[role="switch"]');
+      check("off is readable for a screen reader", row.getAttribute("aria-checked") === "false");
+      check("the switch comes before the tips", !!(row.compareDocumentPosition(root.querySelector(".todo")) & Node.DOCUMENT_POSITION_FOLLOWING));
+      row.click();
+      button("L:start").click();
+      await wait(10);
+      check("turns on", world.calls[0].slice(0, 2).join() === "switch,turn_on" && world.calls[0][2].entity_id === "switch.mon");
+      check("starts the function test", world.calls[1][2].entity_id === "button.test");
+    },
+    async "text from outside stays text"() {
+      const { world, root } = stand();
+      await wait(10);
+      world.send(child({ headline: "<img src=x onerror=1>", faults: [{ name: "<b>x</b>", fix: "<i>y</i>" }] }));
+      check("no markup is created", root.querySelectorAll("img").length === 1 && !root.querySelector("i"));
+    },
+    async "silence is not a quiet night"() {
+      const { world, root, text } = stand();
+      await wait(10);
+      world.send(child({ answer: true }));
+      await wait(45_000);
+      check("45 s are normal", root.querySelector("h2").textContent === "Mia sleeps");
+      await wait(8_000);
+      check("after that it says so", root.querySelector("h2").textContent === "L:offline", root.querySelector("h2").textContent);
+      check("and does not look fine", root.querySelector(".child").dataset.tone === "warning");
+      check("nothing can be pressed in vain", !text().includes("L:seen"));
+      world.send(child());
+      check("it recovers", root.querySelector("h2").textContent === "Mia sleeps");
+    },
+    async "a lost connection is said at once"() {
+      const { world, hass, root } = stand();
+      await wait(10);
+      world.send(child());
+      hass.connected = false;
+      await wait(1_500);
+      check("disconnected", root.querySelector("h2").textContent === "L:offline");
+    },
+    async "an old picture is not passed off as live"() {
+      const { world, root } = stand();
+      await wait(10);
+      world.send(child());
+      await wait(300);
+      world.picture = "data:broken";
+      await wait(20_000);
+      const hint = root.querySelector(".hint").textContent;
+      check("its age is shown", /^old (1[5-9]|2\d)$/.test(hint), hint);
+      check("it is dimmed", root.querySelector(".picture").classList.contains("old"));
+    },
+    async "a missing camera is said"() {
+      const { world, hass, root } = stand();
+      hass.states["camera.a"].state = "unavailable";
+      world.picture = "data:broken";
+      await wait(10);
+      world.send(child());
+      await wait(1_500);
+      check("no picture", root.querySelector(".hint").textContent === "L:no_picture");
+      world.send(child({ camera: null, privacy: true }));
+      check("privacy mode shows none", root.querySelector(".picture").hidden);
+    },
+    async "options of the card"() {
+      const { world, root, text } = stand("checkbaby-card", { child: "b", camera: false });
+      await wait(10);
+      world.send(child(), child({ entry_id: "b", name: "Ben", headline: "Ben sleeps" }));
+      check("only the chosen child", root.querySelectorAll("h2").length === 1 && text().includes("Ben sleeps"));
+      check("without a camera", root.querySelector(".picture").hidden);
+      check("settings are for the page", root.querySelector("details").hidden);
+      world.send();
+      check("nobody to show", text().includes("L:none"));
+    },
+    async "the page in the sidebar"() {
+      const { world, view, root, text, button } = stand("checkbaby-panel");
+      let opened;
+      view.addEventListener("hass-more-info", (event) => { opened = event.detail.entityId; });
+      await wait(10);
+      world.send(child(), child({ entry_id: "b", name: "Ben", settings: [] }));
+      check("every child with its name", [...root.querySelectorAll(".name")].every((name) => !name.hidden));
+      check("settings without the child's name", text().includes("Automatic") && !text().includes("Mia Automatic"));
+      button("Automatic").click();
+      check("a setting opens its dialog", opened === "select.a");
+      view.narrow = false;
+      check("no menu button beside the sidebar", root.querySelector(".menu").hidden);
+    },
+    async "keeps asking until CheckBaby runs"() {
+      const { world, view } = stand();
+      world.refuse = true;
+      view.remove();
+      document.body.append(view);
+      await wait(100);
+      world.refuse = false;
+      const before = world.subscriptions;
+      await wait(11_000);
+      check("asks again", world.subscriptions === before + 1, `${before} ${world.subscriptions}`);
+      view.remove();
+      await wait(10);
+      check("lets go when it is removed", world.closed >= 2, world.closed);
+    },
+  };
+
+  for (const [name, test] of Object.entries(tests)) {
+    try {
+      await test();
+    } catch (error) {
+      results.push(`FAIL ${name}: ${error.stack}`);
+    }
+    document.querySelectorAll("checkbaby-card, checkbaby-panel").forEach((view) => view.remove());
+  }
+  const output = document.createElement("pre");
+  output.textContent = results.join("\n");
+  document.body.append(output);
+  document.title = "done";
+</script>

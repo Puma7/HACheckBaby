@@ -41,6 +41,12 @@ jobs:
       # the Python version this job runs.
       - run: mypy --python-version ${{ matrix.python-version }} custom_components/checkbaby/
       - run: pyright --pythonversion ${{ matrix.python-version }}
+  card:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The parents' view in the Chrome that the runner brings along.
+      - run: python3 scripts/check_card.py
   bench:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

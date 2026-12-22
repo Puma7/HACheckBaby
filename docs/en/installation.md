@@ -162,7 +162,7 @@ Go to **Settings → Devices & services → CheckBaby** and choose **Configure**
 |---|---|
 | Who is told | Phones, local alarm, babysitters' phones, sign of life for an outage buzzer |
 | AI assessment | AI model (an "AI task" of Home Assistant), the consent to send images, AI calls per hour at most (default 30) |
-| Other devices and settings | Smoke and CO detectors, internet connectivity sensor, speaker for the audio relay, Frigate MQTT topic prefix (default `frigate`), dashboard that a notification opens (default `/lovelace`) |
+| Other devices and settings | Smoke and CO detectors, internet connectivity sensor, speaker for the audio relay, Frigate MQTT topic prefix (default `frigate`), dashboard that a notification opens (default: the CheckBaby page) |
 
 The page "Who is told" has two fields that the setup does not ask for:
 
@@ -182,6 +182,20 @@ Add the model's integration as described under page 6, then open **Configure →
 Use **Add sleep place** on the CheckBaby entry, and **Change sleep place** to edit one. Exactly one sleep place is monitored at a time; you choose it with the select **Active sleep place** on the device page.
 
 Changing a setting or a sleep place reloads the entry. Your settings, active alerts and the sleep log survive that.
+
+### The CheckBaby page
+
+After the setup there is a page **CheckBaby** in the sidebar. It shows the picture of the camera, one sentence such as "Mia has been asleep for 40 minutes" and a big button **Seen** while an alert is unanswered. A tap on a notification opens it.
+
+![The CheckBaby page: calm, crying, and a fault with what to do](../assets/screenshots/parents-view.en.png)
+
+- **"All sensors are reporting"** appears only if every device you set up has reported since the start and none is faulty. Otherwise the page names what is missing and what you can do about it.
+- **If the page itself is cut off**, it says "No connection to Home Assistant" instead of showing the last state. A picture older than 15 seconds is dimmed and shows its age.
+- The picture is renewed about once a second. **Live with sound** opens the live view of your camera.
+- What is still missing after the setup is listed there too: a phone, the function test, or Monitoring that switches itself on.
+- **Settings** at the bottom holds what a family changes now and then. Administrators get to every setting and value from there.
+
+The same view is available as a card for your own dashboards: **Edit dashboard → Add card → CheckBaby**. In the card you can choose one child, leave out the picture or show the settings.
 
 ### Dashboard and automations
 

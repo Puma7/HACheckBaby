@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Final
 
 from homeassistant.const import Platform
@@ -60,7 +61,13 @@ DEFAULT_BED_DISTANCE_MAX: Final = 120
 
 DEFAULT_TOPIC_PREFIX: Final = "frigate"
 DEFAULT_ENGINE_PREFIX: Final = "checkbaby/engine"
-DEFAULT_DASHBOARD_PATH: Final = "/lovelace"
+# The parents' view; notifications open it unless another dashboard was chosen.
+PANEL_PATH: Final = DOMAIN
+DEFAULT_DASHBOARD_PATH: Final = f"/{PANEL_PATH}"
+# What setups before the parents' view stored without anybody choosing it.
+OLD_DASHBOARD_PATH: Final = "/lovelace"
+# A view that hears nothing for longer than this says that it is out of date.
+VIEW_KEEPALIVE: Final = timedelta(seconds=20)
 DEFAULT_AI_BUDGET: Final = 30
 
 TICK_SECONDS: Final = 2

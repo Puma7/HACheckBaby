@@ -2,6 +2,8 @@
   "domain": "checkbaby",
   "name": "CheckBaby",
   "after_dependencies": [
+    "frontend",
+    "http",
     "mqtt"
   ],
   "categories": [
