@@ -113,6 +113,14 @@ A forgotten switch is a night without monitoring. The select **Switch Monitoring
 
 Both only switch off what they switched on themselves, and never while an alert is unanswered or the state is unknown. If you use the switch yourself, your choice stands until the next scheduled evening or until the child is put to bed again. A quiet note on the phone on duty tells about every change. Check it on the first evening. If privacy mode is on at that moment, the note says that **nothing** is being monitored: the automatic never ends privacy mode.
 
+## Batteries that run out
+
+A phone that has switched itself off takes no alert, and Home Assistant does not say so. CheckBaby therefore reads the battery level that the companion app reports:
+
+- At 20 percent or less, and not on a charger, the page for parents says "Charge the phone" with the name and what is left. While Monitoring is on, the phone on duty also gets one message. The next one comes only after it was charged or above 30 percent.
+- The app reports the level now and then, not every minute. If its battery sensors are switched off in the app, CheckBaby knows nothing about the battery and says nothing.
+- The page also names sensors of the active sleep place and smoke detectors whose device reports 10 percent or less, or a low battery. This sends no message.
+
 ## Buttons
 
 **On a phone**, Seen acknowledges only the incident shown. Quiet for 5 min pauses only that warning. Buttons on an older notification cannot dismiss a new incident. **In Home Assistant**, the buttons and services apply across the selected child's alerts. Review every open alert before using them.

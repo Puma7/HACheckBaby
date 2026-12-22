@@ -45,6 +45,9 @@ class ViewInput:
     serious: Collection[str]
     waiting: Sequence[str]
     has_phone: bool
+    # Phones that may not last the night, with what is left; sensors that need a new battery.
+    low_phones: Sequence[tuple[str, int]]
+    low_sensors: Sequence[str]
     watches_breathing: bool
     bed_known: bool
     in_window: bool
@@ -154,6 +157,10 @@ def _todo(language: str, child: str, data: ViewInput) -> list[dict[str, str]]:
 
     if not data.has_phone:
         add("phone", "phone")
+    for name, percent in data.low_phones:
+        add("charge", "charge", name=name, percent=percent)
+    if data.low_sensors:
+        add("batteries", "batteries", names=", ".join(data.low_sensors))
     test = data.function_test
     if not test.running:
         failed = [step for step, passed in test.last_steps.items() if passed is False]

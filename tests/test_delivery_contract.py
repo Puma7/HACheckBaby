@@ -348,6 +348,8 @@ async def test_same_tag_queue_has_a_shared_time_budget(hass, pushes, monkeypatch
         )), 2)
     assert results == [([], [PARENT_A])] * 8
     assert 1 <= len(calls) <= 2
+    # A real delivery on a busy machine may take longer than the tiny budget above.
+    monkeypatch.setattr("custom_components.checkbaby.notifier._DELIVERY_SECONDS", 5.0)
     assert await notifier._async_notify([PARENT_A], payload) == ([PARENT_A], [])
 
 

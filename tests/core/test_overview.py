@@ -26,6 +26,8 @@ def view(night: Night, language: str = "en", **changes: Any) -> dict[str, Any]:
         "serious": night.monitor.serious_problems(),
         "waiting": night.monitor.watchdog.waiting(night.now),
         "has_phone": True,
+        "low_phones": [],
+        "low_sensors": [],
         "watches_breathing": False,
         "bed_known": True,
         "in_window": False,
@@ -273,3 +275,13 @@ def test_a_new_warning_is_shown_although_a_worse_one_has_been_seen() -> None:
     assert (shown["tone"], shown["answer"], shown["can_wait"]) == ("warning", True, True)
     assert "pet" in shown["headline"].lower()
     assert "1" in shown["detail"]  # the smoke is still mentioned
+
+
+def test_batteries_that_run_out_are_named_with_what_to_do() -> None:
+    night = asleep()
+    shown = view(night, low_phones=[("Pixel 8", 14)], low_sensors=["Door contact", "Thermometer"])
+    assert [(item["key"], item["text"]) for item in shown["todo"]][:2] == [
+        ("charge", "Pixel 8 has 14 % left. Once it is empty, no alert reaches it."),
+        ("batteries", "Almost empty: Door contact, Thermometer."),
+    ]
+    assert shown["tone"] == "ok"  # nothing is broken yet

@@ -36,6 +36,7 @@ from .ai_policy import Budget
 from .ai_schema import INSTRUCTIONS, STRUCTURE, Assessment, parse_assessment
 from .alerts import Notification
 from .auto_arm import AutoArm, window_id
+from .batteries import PhoneWatch, find_phones, low_sensors
 from .const import (
     ACTION_ACK,
     ACTION_SNOOZE,
@@ -158,6 +159,8 @@ _SAVE_DELAY_SECONDS = 15
 # While armed, refresh last_alive on disk at most this often when nothing else changed.
 _SAVE_ALIVE_SECONDS = 45.0
 _HEARTBEAT_PRESS_TIMEOUT_S = 5.0
+# Batteries empty over hours; looking them up is not worth more.
+_BATTERIES_S = 60.0
 
 
 def _heartbeat_failure(language: str, domain: str) -> str:
@@ -215,6 +218,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.notifier = Notifier(hass, self)
         self.auto_arm = AutoArm()
         self.relay = AudioRelay(hass, self._schedule_save)
+        self.phone_watch = PhoneWatch()
+        self.low_sensors: list[str] = []
+        self._batteries_at: float | None = None
         self._leftovers_cleared = False
         self.budget = Budget(int(entry.options.get(CONF_AI_BUDGET, DEFAULT_AI_BUDGET)))
         self.heart_rate: float | None = None
@@ -1205,6 +1211,26 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
 
+    def _follow_batteries(self, now: float) -> None:
+        """Look for batteries that run out, and tell a phone on duty once that it should be charged."""
+        if self._batteries_at is None or not 0 <= now - self._batteries_at < _BATTERIES_S:
+            self._batteries_at = now
+            place = self.active_place
+            entities = [
+                getattr(place, field.name) for field in fields(SleepPlace) if field.name.endswith("_entity")
+            ] if place else []
+            self.low_sensors = low_sensors(
+                self.hass, [entity_id for entity_id in (*entities, *self._options(CONF_SMOKE_ENTITIES, [])) if entity_id]
+            )
+            self.phone_watch.update(find_phones(self.hass, self.notifier.all_services()))
+        if not self.settings.armed or self.settings.privacy:
+            return
+        for service, phone in self.phone_watch.untold(self.notifier.services_for(Audience.ON_DUTY)).items():
+            message = text(self.language, "phone_battery", child=self.child_name, percent=round(phone.percent))
+            self.config_entry.async_create_background_task(
+                self.hass, self.notifier.async_tell_phone(service, message, topic="battery"), f"{DOMAIN} battery note"
+            )
+
     @callback
     def async_refresh_now(self) -> None:
         """Re-evaluate the monitor and carry out what it decided."""
@@ -1220,6 +1246,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._update_issues()
         self._poll_entities(now)
         self._follow_phones()
+        self._follow_batteries(now)
         self.monitor.tick(now, self.profile)
         # After the evaluation: switching off needs the state and the alerts of this moment.
         switched = self._auto_arm(now)
@@ -1811,6 +1838,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 serious=self.monitor.serious_problems(),
                 waiting=self.monitor.watchdog.waiting(now),
                 has_phone=self.notifier.has_target(),
+                low_phones=[(phone.name, round(phone.percent)) for phone in self.phone_watch.low.values()],
+                low_sensors=self.low_sensors,
                 watches_breathing=bool(
                     place and (place.breath_rate_entity or place.vital_status_entity or place.engine_id)
                 ),

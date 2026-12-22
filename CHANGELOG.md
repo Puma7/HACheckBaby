@@ -10,6 +10,10 @@
 - A new alert is shown first, on the CheckBaby page and in **Alert reason**, although a more severe one is still active that somebody has seen.
 - A critical alert that nobody answers is repeated every 30 seconds for ten minutes, then every minute, and after an hour every five minutes. At 30 seconds all night, the 500 messages a phone may get per day were gone after about four hours, and new alerts would have been lost with them. The local alarm goes on without a break.
 
+### Batteries that run out
+
+- **The phone on duty is told once to be charged** when it has 20 percent or less left while Monitoring is on. A phone that is empty takes no alert, and nothing said so until now. The page for parents names the phone, and also sensors of the sleep place and smoke detectors with an almost empty battery. It uses what the companion app and the sensors report to Home Assistant; there is nothing to set up.
+
 ### Nothing stays on, nothing stays dark
 
 - **A siren that is taken out of the options while it sounds** is switched off. Until now it went on, and CheckBaby no longer knew about it.
