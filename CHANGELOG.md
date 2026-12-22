@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.0.7
+
+**In short:** this release makes alerts harder to lose. A sensor that drops out no longer ends an alert, further faults after "Seen" are reported again, and every configured sensor is watched. After updating, press **Test alert** once and look at **Monitoring problems**: a sensor that has been missing unnoticed now shows up there. Leave the breathing-movement alert off. Read [Before upgrading](#before-upgrading) if you use the video engine or a radar.
+
 ### Home Assistant integration: what is lost is not over
 
 - **A dropout no longer ends an alert.** Crying, room climate, smoke, an empty bed and the internet hint stay until their source reports something new. Crying that lost its source needs an answer, a visit or a quiet minute, and a room that simply stays loud raises the alert ([#116](https://github.com/Puma7/HACheckBaby/issues/116), [#119](https://github.com/Puma7/HACheckBaby/issues/119)).
