@@ -564,6 +564,14 @@
           "all": "Alle Quellen"
         }
       },
+      "auto_arm": {
+        "name": "Überwachung automatisch einschalten",
+        "state": {
+          "off": "Nie, nur von Hand",
+          "schedule": "Nach Zeitplan",
+          "in_bed": "Wenn das Kind im Bett liegt"
+        }
+      },
       "on_duty": {
         "name": "Hat Dienst",
         "state": {
@@ -572,6 +580,14 @@
       },
       "active_place": {
         "name": "Aktiver Schlafplatz"
+      }
+    },
+    "time": {
+      "auto_arm_from": {
+        "name": "Zeitplan: Überwachung ab"
+      },
+      "auto_arm_to": {
+        "name": "Zeitplan: Überwachung bis"
       }
     },
     "button": {

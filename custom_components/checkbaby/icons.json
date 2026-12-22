@@ -162,6 +162,9 @@
       },
       "active_place": {
         "default": "mdi:bed"
+      },
+      "auto_arm": {
+        "default": "mdi:shield-sync-outline"
       }
     },
     "button": {
@@ -190,6 +193,14 @@
     "event": {
       "alert": {
         "default": "mdi:bell-alert"
+      }
+    },
+    "time": {
+      "auto_arm_from": {
+        "default": "mdi:weather-night"
+      },
+      "auto_arm_to": {
+        "default": "mdi:weather-sunset-up"
       }
     }
   },

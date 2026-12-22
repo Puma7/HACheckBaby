@@ -13,11 +13,12 @@ from .const import CONF_NOTIFY_SERVICES
 from .coordinator import CheckBabyCoordinator
 from .entity import CheckBabyEntity
 from .models import CheckBabyConfigEntry
-from .types import ON_DUTY_ALL, Mode, Sensitivity, VitalFusion
+from .types import ON_DUTY_ALL, AutoArmMode, Mode, Sensitivity, VitalFusion
 
 ENUM_SELECTS: tuple[tuple[str, type[StrEnum], EntityCategory | None], ...] = (
     ("mode", Mode, None),
     ("sensitivity", Sensitivity, EntityCategory.CONFIG),
+    ("auto_arm", AutoArmMode, EntityCategory.CONFIG),
     ("vital_fusion", VitalFusion, EntityCategory.CONFIG),
 )
 

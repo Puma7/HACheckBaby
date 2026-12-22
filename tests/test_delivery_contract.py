@@ -37,7 +37,9 @@ def test_engine_id_is_one_mqtt_topic_segment():
 def test_stored_limits_match_the_number_entities():
     from custom_components.checkbaby.number import NUMBERS
     from custom_components.checkbaby.settings import LIMITS
-    assert LIMITS == {d.key: (d.native_min_value, d.native_max_value) for d in NUMBERS}
+    from custom_components.checkbaby.time import TIMES
+    numbers = {d.key: (d.native_min_value, d.native_max_value) for d in NUMBERS}
+    assert LIMITS == {**numbers, **dict.fromkeys(TIMES, (0, 1439))}
 
 
 def owner(hass, name):

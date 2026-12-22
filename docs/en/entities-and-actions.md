@@ -91,9 +91,26 @@ In automations and dashboards, check the real IDs on the device page before you 
 |---|---|---|---|
 | Mode | `select.baby_mode` | `night`, `nap`, `babysitter` | See [How it works](how-it-works.md#modes-and-sensitivity). |
 | Sensitivity | `select.baby_sensitivity` | `low`, `medium`, `high` | Doubles, keeps or halves the crying time before a warning. |
+| Switch Monitoring on by itself | `select.baby_switch_monitoring_on_by_itself` | `off` (Never, by hand only), `schedule` (By schedule), `in_bed` (When the child is in bed) | See [Monitoring that switches itself on](#monitoring-that-switches-itself-on). Default `off`. |
 | Vital sources must agree | `select.baby_vital_sources_must_agree` | `any` (One source is enough), `all` (All sources) | How several vital sources combine. Default `all`. |
 | On duty | `select.baby_on_duty` | `all` (Everyone) and each configured phone | Who gets warnings first. |
 | Active sleep place | `select.baby_active_sleep_place` | The names of your sleep places | Which sleep place is monitored. |
+
+## Times
+
+| Name | Entity ID | Default | Meaning |
+|---|---|---|---|
+| Schedule: Monitoring from | `time.baby_schedule_monitoring_from` | 19:00 | Beginning of the daily schedule. |
+| Schedule: Monitoring until | `time.baby_schedule_monitoring_until` | 07:00 | End of the schedule; past midnight if it is earlier than the beginning. The two must differ. |
+
+## Monitoring that switches itself on
+
+A forgotten switch is a night without monitoring. The select **Switch Monitoring on by itself** offers two ways out:
+
+- **By schedule** switches on at the beginning of the schedule every day, also if Home Assistant only starts later. After its end Monitoring stays on until the child has been awake, attended or out of bed for ten minutes.
+- **When the child is in bed** needs a sensor that tells so: a bed sensor, the radar distance or the vital status of the radar. It switches on after two minutes in bed, at once if the child cries there, and off after 15 minutes of an empty bed. If the sensor cannot be read for ten minutes, Monitoring switches on to be safe.
+
+Both only switch off what they switched on themselves, and never while an alert is unanswered or the state is unknown. If you use the switch yourself, your choice stands until the next scheduled evening or until the child is put to bed again. A quiet note on the phone on duty tells about every change. Check it on the first evening. If privacy mode is on at that moment, the note says that **nothing** is being monitored: the automatic never ends privacy mode.
 
 ## Buttons
 

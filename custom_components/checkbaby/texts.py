@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .auto_arm import ArmAction
 from .types import AlertKind, AlertLevel, ChildState
 
 _EN: dict[str, str] = {
@@ -111,6 +112,14 @@ _EN: dict[str, str] = {
     "report_coughs": " Coughing heard {coughs} time(s).",
     "awake_note": "{child} is awake but calm.",
     "tired_note": "{child} has been awake for {minutes} min. The usual wake window at this age begins now; watch for yawning, rubbing eyes or looking away.",
+    "auto_arm_schedule": "Monitoring of {child} is on (schedule).",
+    "auto_arm_in_bed": "Monitoring of {child} is on: in bed.",
+    "auto_arm_crying": "Monitoring of {child} is on: crying.",
+    "auto_arm_bed_unknown": "Monitoring of {child} is on to be safe: the bed sensor does not say whether the bed is empty.",
+    "auto_arm_child_up": "Monitoring of {child} is off: the scheduled time is over and {child} is up.",
+    "auto_arm_bed_empty": "Monitoring of {child} is off: the bed has been empty for a while.",
+    "auto_arm_privacy": "Monitoring of {child} should start now, but privacy mode is on: NOTHING is being monitored. Switch privacy mode off.",
+    "auto_arm_no_bed_sensor": "The active sleep place has no sensor that tells whether the child is in bed. Choose “By schedule” instead, or add a bed sensor to the sleep place.",
     "morning_title": "Good morning. ",
     "morning_coughs": " The {nights} nights before: {mean} on average.",
     "morning_rate": " Average {name} while asleep: {value} per minute (own average {mean}).",
@@ -241,6 +250,14 @@ _DE: dict[str, str] = {
     "report_coughs": " {coughs}-mal Husten gehört.",
     "awake_note": "{child} ist wach, aber ruhig.",
     "tired_note": "{child} ist seit {minutes} min wach. Das übliche Wachfenster in diesem Alter beginnt jetzt; achte auf Gähnen, Augenreiben oder Wegschauen.",
+    "auto_arm_schedule": "Die Überwachung von {child} ist an (Zeitplan).",
+    "auto_arm_in_bed": "Die Überwachung von {child} ist an: Das Kind liegt im Bett.",
+    "auto_arm_crying": "Die Überwachung von {child} ist an: Weinen erkannt.",
+    "auto_arm_bed_unknown": "Die Überwachung von {child} ist vorsichtshalber an: Der Bettsensor sagt nicht, ob das Bett leer ist.",
+    "auto_arm_child_up": "Die Überwachung von {child} ist aus: Die geplante Zeit ist vorbei und {child} ist wach.",
+    "auto_arm_bed_empty": "Die Überwachung von {child} ist aus: Das Bett ist schon eine Weile leer.",
+    "auto_arm_privacy": "Die Überwachung von {child} sollte jetzt starten, aber der Privatmodus ist an: Es wird NICHTS überwacht. Schalte den Privatmodus aus.",
+    "auto_arm_no_bed_sensor": "Der aktive Schlafplatz hat keinen Sensor, der sagt, ob das Kind im Bett liegt. Wähle stattdessen „Nach Zeitplan“ oder ergänze am Schlafplatz einen Bettsensor.",
     "morning_title": "Guten Morgen. ",
     "morning_coughs": " In den {nights} Nächten davor im Schnitt {mean}-mal.",
     "morning_rate": " Mittlere {name} im Schlaf: {value} pro Minute (eigener Schnitt {mean}).",
@@ -287,6 +304,11 @@ def function_test_text(language: str, child: str, result: dict[str, Any]) -> str
     for step, value in result["steps"].items():
         lines.append(f"{marks[value]} {text(language, f'function_test_step_{step}')}")
     return "\n".join(lines)
+
+
+def auto_arm_text(language: str, child: str, action: ArmAction, *, privacy: bool) -> str:
+    """Say that Monitoring switched by itself, and why."""
+    return text(language, "auto_arm_privacy" if privacy else f"auto_arm_{action.reason.value}", child=child)
 
 
 def state_name(language: str, state: ChildState) -> str:

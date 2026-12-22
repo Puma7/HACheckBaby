@@ -60,3 +60,11 @@ def test_invalid_fields_do_not_reset_unrelated_preferences() -> None:
     assert rejected == set(bad)
     assert cfg == Settings(privacy=True, humidity_min=40, humidity_max=55, cry_warning_s=18)
     cfg.validate()
+
+
+def test_a_schedule_without_length_is_replaced() -> None:
+    cfg, rejected = Settings.restore_checked({"auto_arm": "schedule", "auto_arm_from": 600, "auto_arm_to": 600})
+    assert (cfg.auto_arm.value, cfg.auto_arm_from, cfg.auto_arm_to) == ("schedule", 1140.0, 420.0)
+    assert rejected == {"auto_arm_from", "auto_arm_to"}
+    with pytest.raises(ValueError):
+        Settings(auto_arm_from=60.0, auto_arm_to=60.0).validate()
