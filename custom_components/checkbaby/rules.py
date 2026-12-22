@@ -252,7 +252,8 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
         level = AlertLevel.WARNING
         if crying is not None:
             # Snoozing is an answer too: the clock for "nobody reacts" starts when it ends.
-            unanswered_since = max(crying.raised_at, settings.snooze_until, crying.held_until)
+            # `level_since` rather than `raised_at`: a reminder after "Seen" starts it again.
+            unanswered_since = max(crying.level_since, settings.snooze_until, crying.held_until)
             unanswered = not crying.acked and now - unanswered_since >= settings.cry_critical_s
             if crying.level is AlertLevel.CRITICAL or unanswered:
                 level = AlertLevel.CRITICAL

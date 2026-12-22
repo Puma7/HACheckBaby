@@ -21,6 +21,9 @@ LOCAL_WARNING_KINDS = frozenset(
     {AlertKind.CRYING, AlertKind.LEFT_BED, AlertKind.BED_EMPTY_UNSEEN, AlertKind.PET_IN_BED, AlertKind.AIRWAY_RISK}
 )
 
+# "Seen" does not end the danger of these. If one goes on for long, somebody is told again.
+REMIND_KINDS = frozenset({AlertKind.CRYING, AlertKind.NO_BREATHING, AlertKind.PET_IN_BED, AlertKind.SMOKE})
+
 # Watchdog names of sources that fail together with another one.
 CONSEQUENCES = {"mqtt": ("audio_level", "engine", "frigate"), "frigate": ("audio_level",)}
 
@@ -34,9 +37,13 @@ def _times(raw: Any) -> dict[str, float]:
 class AlertTimes:
     """Durations in seconds that drive notification behaviour."""
 
-    critical_repeat_s: float = 30.0
+    # How often a critical alert is repeated, by the time it has gone unanswered. The push
+    # service allows 500 messages a day per phone: at 30 s forever they are gone after four hours.
+    critical_repeat_s: tuple[tuple[float, float], ...] = ((600.0, 30.0), (3600.0, 60.0), (float("inf"), 300.0))
     local_after_s: float = 60.0
     warning_escalate_s: float = 180.0
+    # An acknowledged alert that goes on this long notifies again; 0 = never.
+    remind_s: float = 600.0
     cooldown_s: float = 120.0
     one_shot_ttl_s: float = 600.0
 
@@ -51,6 +58,7 @@ class Alert:
     raised_at: float
     level_since: float
     acked: bool = False
+    acked_at: float | None = None
     notified: bool = False
     last_push: float = 0.0
     escalated: bool = False
@@ -128,11 +136,14 @@ class AlertManager:
 
     @property
     def top(self) -> Alert | None:
-        """The most severe real alert; the oldest one wins a tie."""
+        """The alert to show: one that nobody has answered first, then the most severe, then the oldest."""
         real = [alert for alert in self.active.values() if not alert.shadow]
         if not real:
             return None
-        return max(real, key=lambda alert: (alert.level, -alert.raised_at))
+        return max(
+            real,
+            key=lambda alert: (not alert.acked and alert.level >= AlertLevel.WARNING, alert.level, -alert.raised_at),
+        )
 
     def needs_attention(self) -> bool:
         """True while a warning or critical alert is unacknowledged."""
@@ -299,6 +310,7 @@ class AlertManager:
             if alert.shadow or alert.acked or alert.level < AlertLevel.WARNING:
                 continue
             alert.acked = True
+            alert.acked_at = now
             alert.unanswered_since = None
             causes = alert.detail.get("problems", ())
             alert.covered |= dict.fromkeys(causes, now)
@@ -334,20 +346,27 @@ class AlertManager:
                 )
 
     def tick(self, now: float) -> None:
-        """Advance repeats, escalation, the local channel and one-shot expiry."""
+        """Advance repeats, escalation, reminders, the local channel and one-shot expiry."""
         for alert in list(self.active.values()):
             if alert.kind in ONE_SHOT_KINDS and now - alert.raised_at >= self.times.one_shot_ttl_s:
                 self.clear(alert.kind, now)
                 continue
-            if alert.shadow or alert.acked or alert.level < AlertLevel.WARNING:
+            if alert.shadow or alert.level < AlertLevel.WARNING:
                 continue
             if alert.level is AlertLevel.WARNING and now < max(self.snooze_until, alert.held_until):
                 continue
+            if alert.acked:
+                if not self._reminder_due(alert, now):
+                    continue
+                alert.acked = alert.escalated = alert.local_fired = False
+                alert.level_since = now
+                self._push(alert, Stage.UPGRADE, now)
             if not alert.notified and (self.local_immediately or now >= alert.deferred_until):
                 self._push(alert, Stage.FIRST, now)
             age = now - alert.level_since
             if alert.level is AlertLevel.CRITICAL:
-                if now - alert.last_push >= self.times.critical_repeat_s:
+                interval = next(every for until, every in self.times.critical_repeat_s if age < until)
+                if now - alert.last_push >= interval:
                     self._push(alert, Stage.REPEAT, now)
             elif not alert.escalated and age >= self.times.warning_escalate_s:
                 alert.escalated = True
@@ -364,6 +383,13 @@ class AlertManager:
                 alert.local_fired = True
                 self._out.append(Notification(alert.kind, alert.level, Stage.LOCAL, Audience.ALL, alert.detail))
 
+    def _reminder_due(self, alert: Alert, now: float) -> bool:
+        """True once an alert has gone on for long although somebody has seen it."""
+        if alert.acked_at is None:
+            # Stored by a version that did not keep the time.
+            alert.acked_at = now
+        return alert.kind in REMIND_KINDS and 0 < self.times.remind_s <= now - alert.acked_at
+
     def _push(self, alert: Alert, stage: Stage, now: float) -> None:
         if alert.level < AlertLevel.CRITICAL and now < max(self.snooze_until, alert.held_until):
             alert.notified = False
@@ -377,8 +403,8 @@ class AlertManager:
         self._queue_push(alert, stage)
 
     def _queue_push(self, alert: Alert, stage: Stage) -> None:
-        if self.reissue_ready:
-            alert.pending_reissue = False
+        # Before the phones are there it only reaches Home Assistant itself; send it again then.
+        alert.pending_reissue = not self.reissue_ready
         # Include both phones when replacing a previously escalated warning
         # or a critical push that has since dropped to warning.
         alert.sent_to_all = (
@@ -402,6 +428,7 @@ class AlertManager:
                     "raised_at": alert.raised_at,
                     "level_since": alert.level_since,
                     "acked": alert.acked,
+                    "acked_at": alert.acked_at,
                     "notified": alert.notified,
                     "sent_to_all": alert.sent_to_all,
                     "last_push": alert.last_push,
@@ -436,6 +463,7 @@ class AlertManager:
                     raised_at=float(item["raised_at"]),
                     level_since=float(item["level_since"]),
                     acked=bool(item.get("acked", False)),
+                    acked_at=None if item.get("acked_at") is None else float(item["acked_at"]),
                     notified=bool(item.get("notified", False)),
                     sent_to_all=bool(item.get("sent_to_all", False)),
                     last_push=float(item.get("last_push", 0.0)),

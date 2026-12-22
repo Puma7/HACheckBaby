@@ -73,7 +73,7 @@ Screaming does not go straight to critical. It is treated like crying with a sho
 
 ## The three alert levels
 
-The sensor **Alert level** shows the highest level among the active alerts, **Alert reason** shows which alert that is.
+The sensor **Alert level** shows the highest level among the active alerts, **Alert reason** shows the alert that needs you most: one that nobody has answered comes before one that somebody has seen, then the higher level counts.
 
 ### Hint
 
@@ -90,7 +90,7 @@ If a notified warning returns within 120 seconds of clearing, the first push can
 ### Critical
 
 1. **At once:** a notification to all phones, whoever is on duty, with the buttons **Seen** and **Live**. A critical alert cannot be held back, so there is no button for it. On iOS it is sent as a critical alert at full volume, on Android on the channel `alarm_stream`, so that it sounds through silent mode and Do Not Disturb. For Android phones whose Do Not Disturb still mutes `alarm_stream`, you can additionally tick them under **Configure → Who is told → Android phones: also read critical alerts aloud (TTS)** (`alarm_stream_max`). Both need permissions on the phone, see [Troubleshooting](troubleshooting.md#a-critical-alert-does-not-sound).
-2. **Every 30 seconds:** the notification is repeated until someone acknowledges it or the cause ends.
+2. **Every 30 seconds** the notification is repeated until someone acknowledges it or the cause ends. After ten minutes it is repeated once a minute, and after an hour every five minutes, because the push service accepts only 500 messages per phone and day. The local alarm goes on without a break.
 3. **Local alarm.** The normal delay is 60 seconds from the first unanswered notification, including a preceding warning. CheckBaby can request the local alarm immediately if there is no phone route, internet loss is detected or all critical push calls fail. Check the physical output separately.
 
 Critical alerts are never held back by snooze or by the 120-second rule.
@@ -109,7 +109,7 @@ With the default settings, counted from the moment Frigate reports crying:
 | 15 s | Warning to the phone on duty. |
 | 75 s | Local alarm on. |
 | 195 s | The alert becomes critical: notification to all phones. The local alarm stays on. |
-| every 30 s after that | The critical notification is repeated. |
+| every 30 s after that | The critical notification is repeated, less often after ten minutes. |
 
 The repeat to all phones after 180 seconds coincides with the step to critical here, so you see one notification, not two.
 
@@ -165,13 +165,15 @@ None of this has been tried with a particular product. Whether a panel wakes its
 
 Acknowledgement stops repeats for the affected alert. Monitoring continues. A test alert or interruption ends on acknowledgement. If another acknowledged alert rises in severity it can notify again. Only **Seen on the test notification** confirms the phone response during the guided function test.
 
+**If it goes on after "Seen":** when crying, missing breathing movement, a pet in the bed or smoke goes on for 10 minutes after someone tapped **Seen**, the alert notifies again and starts from the beginning, with the local alarm and the step to critical. So a tap half asleep does not end the night watch. You can change the time with the number **Remind again after "Seen"** (0 switches it off). It does not happen while CheckBaby knows that someone is with the child. Alerts that a tap really settles, such as a child who has left the bed, are not repeated.
+
 **Monitoring failure:** Seen covers the problems that were listed at that moment. If a further serious problem appears, you are notified again, first with a warning and after 5 minutes critically. A problem that only comes and goes within two minutes stays quiet, and so does one that follows from a known one (Frigate down, therefore no sound).
 
 Snooze leaves the affected warning unanswered. If it persists it can notify again when the pause ends. For crying, the timer for critical escalation starts again after the pause. **Critical alerts cannot be snoozed.**
 
 ## On duty
 
-The select **On duty** lists "Everyone" and each configured phone. It decides who gets a warning first. Critical alerts, the repeat after 180 seconds, and the removal of notifications always go to all phones. The results of the quick check, the night report and "AI check now" also go to whoever is on duty.
+The select **On duty** lists "Everyone" and each configured phone. It decides who gets a warning first. Critical alerts, the repeat after 180 seconds, and the removal of notifications always go to all phones. If Home Assistant does not know the phone on duty any more, for example after it was renamed in the app, a warning goes to all phones at once. The results of the quick check, the night report and "AI check now" also go to whoever is on duty.
 
 ## Modes and sensitivity
 

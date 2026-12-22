@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Alerts that arrive
+
+- **Crying that goes on after "Seen" warns again**, after 10 minutes by default. Until now one tap half asleep silenced the alert for as long as the child cried. The same holds for missing breathing movement, a pet in the bed and smoke. New number **Remind again after "Seen"**; 0 brings back the old behaviour.
+- **A warning raised while Home Assistant starts** reaches the phone as soon as the companion app has loaded. "Monitoring was interrupted" often reached nobody.
+- **If the phone on duty no longer exists** in Home Assistant, for example after it was renamed in the app, a warning goes to all phones at once instead of after three minutes.
+- A new alert is shown first, on the CheckBaby page and in **Alert reason**, although a more severe one is still active that somebody has seen.
+- A critical alert that nobody answers is repeated every 30 seconds for ten minutes, then every minute, and after an hour every five minutes. At 30 seconds all night, the 500 messages a phone may get per day were gone after about four hours, and new alerts would have been lost with them. The local alarm goes on without a break.
+
 ## 0.1.0
 
 **In short:** CheckBaby becomes easier for people who do not know Home Assistant. There is one page for parents in the sidebar, a setup that asks only about what you have, and a look back at the last nights. After updating, restart Home Assistant, open **CheckBaby** in the sidebar and press **Test alert** once. Automatic switching, the video with a warning, talking to the child and Gemini Decision 2 stay off until you set them up. If you update from 0.0.6, read the section for 0.0.7 as well. Keep the breathing-movement alert off: it has not been tested on babies.

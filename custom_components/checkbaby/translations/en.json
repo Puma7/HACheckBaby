@@ -758,6 +758,9 @@
       "escalate_s": {
         "name": "Escalate to everyone after"
       },
+      "remind_min": {
+        "name": "Remind again after \"Seen\""
+      },
       "morning_report_hour": {
         "name": "Morning report hour"
       },

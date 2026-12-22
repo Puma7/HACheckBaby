@@ -148,11 +148,51 @@ def test_acknowledged_crying_never_becomes_critical() -> None:
     night.cry()
     night.advance(20)
     night.monitor.acknowledge(night.now)
-    night.advance(600)
+    night.advance(590)
 
     levels = {note.level for note in night.pushes(AlertKind.CRYING)}
     assert levels == {AlertLevel.WARNING}
     assert len(night.pushes(AlertKind.CRYING)) == 1
+
+
+def test_crying_that_goes_on_after_seen_warns_again() -> None:
+    """Somebody tapped "Seen" half asleep and fell asleep again."""
+    night = Night()
+    night.cry()
+    night.advance(20)
+    night.monitor.acknowledge(night.now)
+    night.sent.clear()
+    night.advance(605)
+    assert [(note.stage, note.level) for note in night.pushes(AlertKind.CRYING)] == [(Stage.UPGRADE, AlertLevel.WARNING)]
+
+    # It is a new question: the full time to answer, then everything an unanswered alert does.
+    night.advance(170)
+    assert [note.level for note in night.pushes(AlertKind.CRYING)] == [AlertLevel.WARNING]
+    assert Stage.LOCAL in night.stages(AlertKind.CRYING)
+    night.advance(20)
+    assert night.pushes(AlertKind.CRYING)[-1].level is AlertLevel.CRITICAL
+
+
+@pytest.mark.parametrize(("remind_min", "reminders"), [(0.0, 0), (5.0, 1), (60.0, 0)])
+def test_the_reminder_after_seen_is_a_setting(remind_min: float, reminders: int) -> None:
+    night = Night(remind_min=remind_min)
+    night.cry()
+    night.advance(20)
+    night.monitor.acknowledge(night.now)
+    night.sent.clear()
+    night.advance(310)
+    assert len(night.pushes(AlertKind.CRYING)) == reminders
+
+
+def test_no_reminder_once_the_child_is_calm() -> None:
+    night = Night()
+    night.cry()
+    night.advance(20)
+    night.monitor.acknowledge(night.now)
+    night.cry(False)
+    night.sent.clear()
+    night.advance(1200, step=2)
+    assert not night.pushes(AlertKind.CRYING)
 
 
 def test_crying_alert_ends_after_a_minute_of_quiet() -> None:
