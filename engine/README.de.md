@@ -45,7 +45,7 @@ Aktualisiere Integration und Engine zusammen und synchronisiere beide Systemuhre
 
 ## Konfiguration & Start mit Docker
 
-Jede Einstellung kann per Umgebungsvariable (`CHECKBABY_` + Schlüssel in Großbuchstaben), per YAML/JSON-Datei (`--config DATEI` oder `CHECKBABY_CONFIG`) oder als Add-on-Option übergeben werden (vollständige Schlüssel-Tabelle in [`README.md`](README.md#configuration)). Zugangsdaten und RTSP-Passwörter werden niemals im Klartext geloggt.
+Jede Einstellung kann per Umgebungsvariable (`CHECKBABY_` + Schlüssel in Großbuchstaben), per YAML/JSON-Datei (`--config DATEI` oder `CHECKBABY_CONFIG`) oder als Add-on-Option übergeben werden (vollständige Schlüssel-Tabelle in [`README.md`](README.md#configuration)). Zugangsdaten werden niemals geloggt. Viele Kameras nehmen das Passwort im Pfad oder in der Query der URL entgegen; Logs zeigen deshalb nur Schema, Host und Port (`rtsp://host:554/***`), und in Fehlertexten von FFmpeg wird jeder Teil von Benutzername, Passwort, Pfad und Query ersetzt.
 
 ```bash
 cd engine

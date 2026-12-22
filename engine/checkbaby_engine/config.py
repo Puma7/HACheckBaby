@@ -15,6 +15,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -24,7 +25,11 @@ ENV_PREFIX = "CHECKBABY_"
 ADDON_OPTIONS = Path("/data/options.json")  # written by the Home Assistant Supervisor
 RUN_AS_UID = ENV_PREFIX + "RUN_AS_UID"  # set in the image: the user to change to when started as root
 
-_LOOPBACK = re.compile(r"\w+://([^/?#]*@)?(127\.0\.0\.1|localhost|\[::1\])(?![\w.-])", re.IGNORECASE)
+_ADDRESS = re.compile(
+    r"(?P<scheme>[a-z][a-z0-9+.-]*://)(?:(?P<user>[^/?#]*)@)?(?P<host>(?:[\w.-]+|\[[0-9a-f:.]+\])(?::[0-9]+)?)(?=[/?#]|$)",
+    re.IGNORECASE,
+)
+_LOOPBACK = re.compile(r"(127\.[0-9.]+|localhost|\[::1\])(:|$)", re.IGNORECASE)
 _SIGNAL_KEYS = tuple(f.name for f in dataclasses.fields(SignalConfig))
 
 DEFAULTS: dict[str, str | int | float] = {
@@ -93,29 +98,39 @@ class Config:
 
 
 def mask_url(url: str) -> str:
-    """Hide the password (and any query string) of a URL for logging.
+    """Scheme, host and port of a URL for logging; ``***`` stands for the rest.
 
-    Errs on the side of hiding too much: everything up to the last ``@`` counts
-    as credentials, so passwords containing ``@`` or ``/`` are covered too.
+    Cameras take passwords in the path and the query too, and some paths are
+    secrets as a whole, so nothing but the address is shown. When it is not
+    clear where the address ends (an ``@`` after the first ``/``), not even that.
     """
-    head, sep, rest = url.partition("://")
-    if not sep:
-        head, rest = "", url
-    rest, query, _ = rest.partition("?")
-    creds, at, location = rest.rpartition("@")
-    if at:
-        user, colon, _ = creds.partition(":")
-        rest = f"{user}:***@{location}" if colon else f"***@{location}"
-    return head + sep + rest + ("?***" if query else "")
+    found = _ADDRESS.match(url)
+    if found is None:
+        return "***" if url else ""
+    rest = url[found.end() :]
+    if "@" in rest:
+        return f"{found['scheme']}***"
+    return found["scheme"] + found["host"] + ("/***" if rest.strip("/") else rest)
 
 
 def redact(text: str, url: str) -> str:
-    """Remove the secrets of ``url`` from a text, such as an FFmpeg error that quotes it."""
+    """Remove the secrets of ``url`` from a text, such as an FFmpeg error that quotes it.
+
+    Every part of the credentials, the path and the query counts as a secret,
+    as it is written and decoded.
+    """
     text = text.replace(url, mask_url(url))
-    rest, _, query = url.partition("://")[2].partition("?")
-    creds = rest.rpartition("@")[0]
-    for secret in (creds.partition(":")[2] or creds, query):
-        if secret:
+    found = _ADDRESS.match(url)
+    secrets = [url.partition("://")[2]]
+    if found is not None:
+        secrets = [found["user"] or "", url[found.end() :]]
+    secrets += [unquote(secret) for secret in secrets]
+    secrets += [part for secret in secrets for part in re.split(r"[/?&;#=:@]", secret)]
+    secrets += [part for secret in secrets for part in secret.split("_")]
+    # Long ones first: a short one may be part of them. One or two characters
+    # say nothing on their own, and hiding them would garble every message.
+    for secret in sorted(set(secrets), key=len, reverse=True):
+        if len(secret) > 2:
             text = text.replace(secret, "***")
     return text
 
@@ -152,7 +167,8 @@ def load_config(path: str | None = None, env: Mapping[str, str] | None = None) -
         log_level=str(values["log_level"]).upper(),
     )
     _validate(config)
-    if file_path == str(ADDON_OPTIONS) and _LOOPBACK.match(config.rtsp_url):
+    address = _ADDRESS.match(config.rtsp_url)
+    if file_path == str(ADDON_OPTIONS) and address and _LOOPBACK.match(address["host"]):
         raise ConfigError("rtsp_url: inside the add-on, 127.0.0.1 is the add-on itself; use the host of the camera stream")
     return config
 

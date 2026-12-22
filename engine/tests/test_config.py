@@ -165,36 +165,63 @@ def test_a_secret_in_the_wrong_field_is_not_echoed() -> None:
 @pytest.mark.parametrize(
     ("url", "masked"),
     [
-        ("rtsp://viewer:c4m-s3cr3t@192.168.1.20:554/stream2", "rtsp://viewer:***@192.168.1.20:554/stream2"),
-        ("rtsp://admin:p@ss/w:rd@cam.local/live", "rtsp://admin:***@cam.local/live"),
-        ("rtsp://t0ken-only@cam.local/live", "rtsp://***@cam.local/live"),
-        ("rtsp://cam.local:8554/nursery_sub", "rtsp://cam.local:8554/nursery_sub"),
-        ("rtsp://cam.local/live?user=admin&password=hunter2", "rtsp://cam.local/live?***"),
-        ("rtsp://u:pw@cam/live?token=abc", "rtsp://u:***@cam/live?***"),
-        ("u:pw@cam/live", "u:***@cam/live"),
+        ("rtsp://viewer:c4m-s3cr3t@192.168.1.20:554/stream2", "rtsp://192.168.1.20:554/***"),
+        ("rtsp://t0ken-only@cam.local/live", "rtsp://cam.local/***"),
+        ("rtsp://viewer:p%40ss@[fe80::1]:554/live", "rtsp://[fe80::1]:554/***"),
+        ("rtsp://cam.local:8554/nursery_sub", "rtsp://cam.local:8554/***"),
+        ("rtsp://cam.local:8554", "rtsp://cam.local:8554"),
+        # Cameras that take the credentials in the path or the query.
+        ("rtsp://10.0.0.9:554/user=admin&password=hunter2&channel=1&stream=1.sdp?real_stream", "rtsp://10.0.0.9:554/***"),
+        ("rtsp://10.0.0.9:554/user=admin_password=hunter2_channel=1_stream=1.sdp", "rtsp://10.0.0.9:554/***"),
+        ("rtsps://192.168.1.1:7441/hunter2Alias?enableSrtp", "rtsps://192.168.1.1:7441/***"),
+        ("rtsp://cam.local/live?user=admin&password=hunter2", "rtsp://cam.local/***"),
+        ("rtsp://cam.local?password=hunter2", "rtsp://cam.local/***"),
+        # Not clear where the address ends: a part of the password could pass for a host.
+        ("rtsp://admin:p@ss/w:rd@cam.local/live", "rtsp://***"),
+        ("rtsp://admin:1234?p@ss@cam.local/live", "rtsp://***"),
+        ("rtsp://cam.local/user=admin&password=hunter2@home", "rtsp://***"),
+        ("rtsp://admin:hunter2/live", "***"),
+        ("u:hunter2@cam/live", "***"),
         ("synthetic://40", "synthetic://40"),
         ("", ""),
     ],
 )
-def test_mask_url(url: str, masked: str) -> None:
+def test_mask_url_shows_only_the_address(url: str, masked: str) -> None:
     assert mask_url(url) == masked
-    for secret in ("c4m-s3cr3t", "p@ss/w:rd", "t0ken-only", "hunter2", "pw", "abc"):
-        assert secret not in mask_url(url)
 
 
-def test_redact_removes_a_urls_secrets_from_other_text() -> None:
+@pytest.mark.parametrize(
+    "url",
+    [
+        "rtsp://viewer:S3cret@cam/live?token=S3cret",
+        "rtsp://S3cret@cam/live",
+        "rtsp://viewer:S3cret%40x@cam/live",
+        "rtsp://cam/user=admin&password=S3cret&channel=1&stream=1.sdp?real_stream",
+        "rtsp://cam/user=admin_password=S3cret_channel=1_stream=1.sdp",
+        "rtsps://192.168.1.1:7441/S3cret?enableSrtp",
+        "rtsp://admin:p@ss/S3cret@cam/live",
+        "S3cret",
+    ],
+)
+def test_redact_removes_every_secret_of_a_url_from_other_text(url: str) -> None:
+    rest = url.partition("://")[2]
+    for text in (f"open '{url}' failed", f"could not find {rest}", f"no stream {rest.partition('/')[2]}", "bad S3cret"):
+        assert "S3cret" not in redact(text, url)
+    assert "S3cret@x" not in redact("401 for S3cret@x", url)
+    assert redact("Connection refused", url) == "Connection refused"
+
+
+def test_redact_keeps_the_rest_of_the_message() -> None:
     url = "rtsp://viewer:c4m-s3cr3t@cam/live?token=abc123"
-    text = f"open '{url}' failed: bad password c4m-s3cr3t, query token=abc123"
-    assert redact(text, url) == "open 'rtsp://viewer:***@cam/live?***' failed: bad password ***, query ***"
-    assert redact("401 for t0ken", "rtsp://t0ken@cam/live") == "401 for ***"
-    assert redact("nothing secret here", "rtsp://cam/live") == "nothing secret here"
+    text = f"[Errno 111] Connection refused: '{url}' (viewer, c4m-s3cr3t)"
+    assert redact(text, url) == "[Errno 111] Connection refused: 'rtsp://cam/***' (***, ***)"
 
 
 def test_config_never_shows_credentials() -> None:
     config = load_config(env={**ENV, "CHECKBABY_MQTT_USERNAME": "cb"})
     for text in (repr(config), str(config), repr(config.mqtt), config.describe(), f"{config}"):
         assert "c4m-s3cr3t" not in text and "mqtt-s3cr3t" not in text
-    assert "rtsp://viewer:***@192.168.1.20:554/stream2" in config.describe()
+    assert "source=rtsp://192.168.1.20:554/*** " in config.describe()
     assert "user=cb" in config.describe()
     # The values themselves are intact for the code that needs them.
     assert config.rtsp_url == SECRET_URL and config.mqtt.password == "mqtt-s3cr3t"

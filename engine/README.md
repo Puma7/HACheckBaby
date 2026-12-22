@@ -134,9 +134,9 @@ least three cycles at the lower edge. Windows are limited to 60 s and `stale_aft
 | `min_fps`, `max_gap_s`, `stale_after_s`, `frozen_after_s` | `4`, `1`, `2`, `5` | Timing rules: effective frame rate, longest gap that is bridged, age of the newest frame, identical frames. |
 | `peak_halfwidth_hz`, `grid` | `0.1`, `8` | Tolerated wobble of the rate; blocks per axis. |
 
-Credentials are never logged. The RTSP URL appears in logs with its password masked
-(`rtsp://user:***@host/path`), query strings are masked entirely, and error texts from FFmpeg have
-the URL and its password replaced before they are logged.
+Credentials are never logged. Many cameras take the password in the path or the query of the URL, so
+logs show only its scheme, host and port (`rtsp://host:554/***`). Every part of the user name, password,
+path and query is replaced in error texts from FFmpeg before they are logged.
 
 ## Running with Docker
 

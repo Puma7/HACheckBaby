@@ -185,8 +185,8 @@ def test_rtsp_source_reconnects_with_backoff_and_masks_the_url(caplog: pytest.Lo
     text = caplog.text
     assert "stream error" in text and "stream open" in text
     assert "s3cr3t-pw" not in text
-    assert "401 Unauthorized (viewer / ***)" in text
-    assert "rtsp://viewer:***@camera.local:554/sub" in text
+    assert "401 Unauthorized (*** / ***)" in text
+    assert "rtsp://camera.local:554/***" in text
 
 
 def test_rtsp_source_close_stops_the_reader_thread() -> None:
