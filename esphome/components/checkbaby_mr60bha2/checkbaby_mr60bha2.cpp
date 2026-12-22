@@ -29,8 +29,11 @@ void CheckBabyMR60BHA2Component::setup() {
 #ifdef USE_CHECKBABY_UPDATE_GUARD
   // Read before anything confirms the image. ESPHome leaves a pending image
   // unconfirmed when OTA rollback is built in and safe_mode waits long enough.
+  // The define covers the whole image, so a second hub without a guard of its own
+  // gets here too. The image is not its business.
+  const bool guarded = this->safe_mode_ != nullptr;
   esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
-  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK) {
+  if (guarded && esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK) {
     if (state == ESP_OTA_IMG_PENDING_VERIFY) {
       boot = Boot::PENDING;
     } else if (state == ESP_OTA_IMG_NEW) {
@@ -38,7 +41,7 @@ void CheckBabyMR60BHA2Component::setup() {
       boot = Boot::NO_ROLLBACK;
     }
   }
-  if (boot == Boot::NORMAL && esp_ota_get_last_invalid_partition() != nullptr) boot = Boot::ROLLED_BACK;
+  if (guarded && boot == Boot::NORMAL && esp_ota_get_last_invalid_partition() != nullptr) boot = Boot::ROLLED_BACK;
   if (!this->guard_config_.valid()) this->guard_config_ = {};
 #endif
   this->guard_.begin(boot, this->guard_config_);
@@ -53,7 +56,7 @@ void CheckBabyMR60BHA2Component::publish_update_status_() {
 
 void CheckBabyMR60BHA2Component::step_update_guard_(uint32_t now_ms) {
 #ifdef USE_CHECKBABY_UPDATE_GUARD
-  if (this->guard_.done()) return;
+  if (this->safe_mode_ == nullptr || this->guard_.done()) return;
   const bool api = api::global_api_server != nullptr && api::global_api_server->is_connected_with_state_subscription();
   const Action action = this->guard_.step(now_ms, api, this->radar_frames_);
   if (action == Action::CONFIRM) {
@@ -62,7 +65,7 @@ void CheckBabyMR60BHA2Component::step_update_guard_(uint32_t now_ms) {
                static_cast<unsigned>(this->radar_frames_));
     }
     // Resets the boot-loop counter and, after an update, confirms the image.
-    if (this->safe_mode_ != nullptr) this->safe_mode_->mark_successful();
+    this->safe_mode_->mark_successful();
     this->publish_update_status_();
   } else if (action == Action::ROLL_BACK) {
     ESP_LOGE(TAG, "New firmware failed its check (%s); returning to the previous firmware", this->guard_.failure());
