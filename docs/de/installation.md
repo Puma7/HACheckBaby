@@ -201,6 +201,8 @@ Nach der Einrichtung steht in der Seitenleiste die Seite **CheckBaby**. Sie zeig
 
 Dieselbe Ansicht gibt es als Karte für eigene Dashboards: **Dashboard bearbeiten → Karte hinzufügen → CheckBaby**. In der Karte kannst du ein Kind auswählen, das Bild weglassen oder die Einstellungen einblenden.
 
+![Sprechen mit dem Kind, die letzten Nächte und die Tabelle für die Arztpraxis](../assets/screenshots/nights-and-talk.de.png)
+
 ### Mit dem Kind sprechen
 
 Hast du einen Lautsprecher im Zimmer gewählt, steht auf der CheckBaby-Seite der Knopf **Mit dem Kind sprechen**. Tippe darauf, sag etwas und tippe auf **Senden**. Nach 15 Sekunden wird von selbst gesendet. **Abbrechen** verwirft die Aufnahme.

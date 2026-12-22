@@ -19,7 +19,7 @@ from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
 from homeassistant.components.media_player import MediaPlayerEntityFeature, async_process_play_media_url
 from homeassistant.const import ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE
-from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.core import Context, HassJob, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 
@@ -101,7 +101,7 @@ def _keep(hass: HomeAssistant, data: bytes) -> str:
     def forget(_: datetime) -> None:
         del recordings[name]
 
-    async_call_later(hass, KEEP_SECONDS, forget)
+    async_call_later(hass, KEEP_SECONDS, HassJob(forget, cancel_on_shutdown=True))
     return f"/api/{DOMAIN}/recording/{name}"
 
 

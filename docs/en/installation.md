@@ -201,6 +201,8 @@ After the setup there is a page **CheckBaby** in the sidebar. It shows the pictu
 
 The same view is available as a card for your own dashboards: **Edit dashboard → Add card → CheckBaby**. In the card you can choose one child, leave out the picture or show the settings.
 
+![Talking to the child, the last nights, and the table for the doctor](../assets/screenshots/nights-and-talk.en.png)
+
 ### Talking to the child
 
 If you chose a speaker in the room, the CheckBaby page has the button **Talk to the child**. Tap it, say something, tap **Send**. After 15 seconds it is sent by itself. **Cancel** throws the recording away.

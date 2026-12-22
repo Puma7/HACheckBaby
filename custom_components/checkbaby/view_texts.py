@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 VIEW_EN: dict[str, str] = {
-    "duration_now": "just now",
     "duration_minute": "1 minute",
     "duration_minutes": "{minutes} minutes",
     "duration_hours": "{hours} h {minutes} min",
@@ -168,7 +167,6 @@ VIEW_EN: dict[str, str] = {
 }
 
 VIEW_DE: dict[str, str] = {
-    "duration_now": "gerade eben",
     "duration_minute": "1 Minute",
     "duration_minutes": "{minutes} Minuten",
     "duration_hours": "{hours} Std. {minutes} Min.",

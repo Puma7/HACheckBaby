@@ -170,7 +170,7 @@ h1 {{ font-size: 1.4rem; margin: 0 0 .3rem; }} p {{ margin: 0 0 .7rem; }}
 table {{ border-collapse: collapse; width: 100%; margin: 1rem 0; font-variant-numeric: tabular-nums; }}
 th, td {{ border-bottom: 1px solid #bbb; padding: .3rem .5rem; text-align: right; }}
 th:first-child, td:first-child, td[colspan] {{ text-align: left; }} th {{ vertical-align: bottom; }}
-th:last-child {{ width: 25%; text-align: left; }} td[colspan] {{ color: #555; }} .small {{ font-size: .85rem; color: #444; }}
+td:first-child {{ white-space: nowrap; }} th:last-child {{ width: 25%; text-align: left; }} td[colspan] {{ color: #555; }} .small {{ font-size: .85rem; color: #444; }}
 @media print {{ body {{ margin: 0; max-width: none; }} tr {{ break-inside: avoid; }} .screen {{ display: none; }} }}
 </style></head><body>
 <h1>{title}</h1>
