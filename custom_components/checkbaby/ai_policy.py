@@ -24,9 +24,16 @@ MIN_CONFIDENCE = 0.5
 
 
 def _airway(assessment: Assessment) -> bool:
-    return assessment.presence == "in_bed" and (
-        assessment.airway_risk == "likely"
-        or (assessment.face_visible is False and assessment.verdict in ("warning", "critical"))
+    if assessment.presence != "in_bed":
+        return False
+    if assessment.airway_risk == "likely":
+        return True
+    # A model that answers in one go may say it with its verdict only. One that was
+    # asked about the airway has answered, and its verdict may be about the position.
+    return (
+        assessment.airway_confidence is None
+        and assessment.face_visible is False
+        and assessment.verdict in ("warning", "critical")
     )
 
 

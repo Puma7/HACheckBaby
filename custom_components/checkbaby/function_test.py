@@ -57,6 +57,11 @@ class FunctionTest:
         if self.running:
             self.steps["push_seen"] = True
 
+    def change_place(self) -> None:
+        """Another sleep place is active: what the old one heard proves nothing about it."""
+        if self.running:
+            self.steps["sound"] = self.steps["crying"] = False
+
     def update(
         self,
         now: float,

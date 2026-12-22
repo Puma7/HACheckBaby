@@ -206,6 +206,60 @@ async def test_a_start_overtakes_a_stop_that_was_not_carried_out(hass: HomeAssis
     assert not stop and relay.player == PLAYER
 
 
+async def test_a_failed_restart_does_not_forget_what_still_plays(hass: HomeAssistant) -> None:
+    refuse = False
+    stop: list[ServiceCall] = []
+
+    async def play(call: ServiceCall) -> None:
+        if refuse:
+            raise HomeAssistantError("busy")
+
+    async def media_stop(call: ServiceCall) -> None:
+        stop.append(call)
+        if refuse:
+            raise HomeAssistantError("busy")
+
+    hass.services.async_register("media_player", "play_media", play)
+    hass.services.async_register("media_player", "media_stop", media_stop)
+    relay = relay_module.AudioRelay(hass, lambda: None)
+    await relay.async_start(PLAYER, URL)
+    relay.stream = URL
+    # Quiet, but the speaker does not stop; then noise again, and it does not start either.
+    refuse = True
+    relay.request_stop()
+    pending = relay.due()
+    assert pending is not None
+    await pending
+    await relay.async_start(PLAYER, URL)
+    assert (relay.player, relay.stream) == (PLAYER, URL)
+    assert relay.due() is None
+    refuse = False
+    await relay.async_release()
+    assert len(stop) == 2 and relay.player is None
+
+
+@pytest.mark.parametrize("end", ["stops", "does not stop", "no longer wanted"])
+async def test_another_speaker_starts_only_after_the_old_one_is_silent(hass: HomeAssistant, end: str) -> None:
+    play = async_mock_service(hass, "media_player", "play_media")
+    stop: list[str] = []
+    relay = relay_module.AudioRelay(hass, lambda: None)
+
+    async def media_stop(call: ServiceCall) -> None:
+        stop.append(call.data["entity_id"])
+        if end == "does not stop":
+            raise HomeAssistantError("busy")
+        if end == "no longer wanted":
+            relay.request_stop()
+
+    hass.services.async_register("media_player", "media_stop", media_stop)
+    relay.restore({"relay_player": PLAYER})
+    relay.request_stop()
+    await relay.async_start("media_player.kitchen", URL)
+    assert stop == [PLAYER]
+    assert len(play) == (1 if end == "stops" else 0)
+    assert relay.player == {"stops": "media_player.kitchen", "does not stop": PLAYER}.get(end)
+
+
 async def test_a_stop_asked_for_while_a_start_waits_drops_the_start(hass: HomeAssistant) -> None:
     play = async_mock_service(hass, "media_player", "play_media")
     stopping, stopped = asyncio.Event(), asyncio.Event()
@@ -378,7 +432,7 @@ async def test_an_incident_that_begins_during_the_cleanup_keeps_its_notification
     count = len(pushes[PARENT_A])
     cleanup = hass.async_create_task(notifier.async_clear_leftovers())
     await waiting.wait()
-    active[later] = Alert(later, AlertLevel.CRITICAL, {}, 0.0, 0.0)
+    active[later] = Alert(later, AlertLevel.CRITICAL, {}, 0.0, 0.0, notified=True)
     answer.set()
     await cleanup
     assert [call.data["data"]["tag"] for call in pushes[PARENT_A][count:]] == [
@@ -418,3 +472,92 @@ async def test_only_a_warning_offers_to_be_held_back(
     await hass.async_block_till_done()
     assert entry.runtime_data.coordinator.monitor.alerts.level is AlertLevel.CRITICAL
     assert entry.runtime_data.coordinator.monitor.alerts.needs_attention()
+
+
+@pytest.mark.parametrize("why", ["missing", "failing"])
+async def test_a_phone_that_could_not_be_cleared_is_told_later(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes,
+    hass_storage: dict[str, Any], why: str,
+) -> None:
+    """One phone is back after the restart, the other needs longer."""
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: [PARENT_A, PARENT_B]})
+    _stored(hass_storage, entry, reached={"test": [PARENT_A, PARENT_B]})
+    refused: list[ServiceCall] = []
+
+    async def refuse(call: ServiceCall) -> None:
+        refused.append(call)
+        raise HomeAssistantError("not yet")
+
+    hass.services.async_remove("notify", PARENT_B)
+    if why == "failing":
+        hass.services.async_register("notify", PARENT_B, refuse)
+    await _start(hass, entry, freezer)
+    notifier = entry.runtime_data.coordinator.notifier
+    await _sound(hass, freezer, 4)
+    assert _messages(pushes[PARENT_A]) == ["clear_notification"]
+    assert notifier.reached() == {"test": [PARENT_B]}
+    await _sound(hass, freezer, 100)
+    # Again after 30 and then 60 seconds, not with every tick.
+    assert len(refused) == (3 if why == "failing" else 0)
+    # Not lost with another restart either.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.coordinator.notifier.reached() == {"test": [PARENT_B]}
+    back = async_mock_service(hass, "notify", PARENT_B)
+    await _sound(hass, freezer, 130)
+    assert _messages(back) == ["clear_notification"]
+    assert entry.runtime_data.coordinator.notifier.reached() == {}
+
+
+async def test_a_phone_is_not_cleared_while_the_same_alert_is_back(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: [PARENT_A, PARENT_B]})
+    await _start(hass, entry, freezer)
+    await _cry(hass, freezer)
+    hass.services.async_remove("notify", PARENT_B)
+    await _cry(hass, freezer, False)
+    notifier = entry.runtime_data.coordinator.notifier
+    assert notifier.reached()["crying"] == [PARENT_B]
+    back = async_mock_service(hass, "notify", PARENT_B)
+    entry.runtime_data.coordinator.monitor.alerts.active[AlertKind.CRYING] = Alert(
+        AlertKind.CRYING, AlertLevel.WARNING, {}, 0.0, 0.0, notified=True
+    )
+    notifier._clear_at = 0.0
+    assert notifier.retry_clears() is None
+    del entry.runtime_data.coordinator.monitor.alerts.active[AlertKind.CRYING]
+    retry = notifier.retry_clears()
+    assert retry is not None
+    await retry
+    assert _messages(back) == ["clear_notification"]
+
+
+@pytest.mark.parametrize("answer", ["acknowledge", "snooze"])
+@pytest.mark.parametrize("restart", [False, True])
+async def test_an_answered_alert_that_goes_on_is_cleared_on_a_phone_that_comes_back(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes,
+    answer: str, restart: bool,
+) -> None:
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: [PARENT_A, PARENT_B]})
+    await _start(hass, entry, freezer)
+    await _cry(hass, freezer)
+    hass.services.async_remove("notify", PARENT_B)
+    coordinator = entry.runtime_data.coordinator
+    if answer == "acknowledge":
+        coordinator.acknowledge()
+    else:
+        coordinator.snooze(300)
+    await _sound(hass, freezer, 10)
+    assert AlertKind.CRYING in coordinator.monitor.alerts.active
+    assert coordinator.notifier.reached()["crying"] == [PARENT_B]
+    back = async_mock_service(hass, "notify", PARENT_B)
+    if restart:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        async_fire_mqtt_message(hass, "frigate/available", "online")
+        async_fire_mqtt_message(hass, f"frigate/{CAMERA}/audio/crying", "ON")
+    await _sound(hass, freezer, 32)
+    assert AlertKind.CRYING in entry.runtime_data.coordinator.monitor.alerts.active
+    tag = notification_tag(entry.entry_id, AlertKind.CRYING)
+    assert [call.data["message"] for call in back if call.data["data"]["tag"] == tag] == ["clear_notification"]
+    assert "crying" not in entry.runtime_data.coordinator.notifier.reached()

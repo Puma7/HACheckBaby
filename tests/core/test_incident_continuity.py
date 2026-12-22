@@ -166,15 +166,17 @@ def test_source_lost_before_the_alert_was_due(loud: bool) -> None:
         assert not night.monitor.signals.distress_lost()
 
 
-def test_a_reported_end_settles_crying_that_was_not_due_yet() -> None:
+@pytest.mark.parametrize("detector", ["crying", "scream"])
+def test_a_reported_end_settles_crying_that_was_not_due_yet(detector: str) -> None:
     night = Night()
     night.level_db = -18.0
-    night.cry()
+    flag = getattr(night.monitor.signals, detector)
+    flag.set(True, night.now)
     night.advance(8)
     lose_sound(night)
     night.advance(4)
     sound_back(night)
-    night.cry(False)
+    flag.set(False, night.now)
     night.advance(120)
     assert not night.pushes(CRYING)
 
@@ -250,6 +252,29 @@ def test_acknowledged_failure_flaps_quietly_but_is_new_after_a_long_recovery() -
     health(night, "frigate", False)
     night.advance(2)
     assert len(night.pushes(FAILURE)) == 1
+
+
+def test_a_failure_that_is_new_again_is_told_once_what_hid_it_is_over() -> None:
+    night = acked_critical()
+    health(night, "frigate", False)
+    night.advance(302)
+    night.monitor.acknowledge(night.now)
+    health(night, "frigate", True)
+    night.advance(130)
+    health(night, "mqtt", False)
+    night.advance(4)
+    night.monitor.acknowledge(night.now)
+    night.advance(2)
+    night.sent.clear()
+    # Without the broker Frigate cannot be seen either: nothing new for now.
+    health(night, "frigate", False)
+    night.advance(60)
+    health(night, "mqtt", True)
+    night.advance(100)
+    assert not night.pushes(FAILURE)
+    night.advance(30)
+    assert len(night.pushes(FAILURE)) == 1
+    assert alert(night, FAILURE).level is AlertLevel.WARNING
 
 
 def test_further_failure_acknowledged_as_a_warning_speaks_up_when_critical() -> None:

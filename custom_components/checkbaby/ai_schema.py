@@ -100,6 +100,7 @@ class Assessment:
     at: float = 0.0
     # Known only from a decision model, which answers every question on its own.
     hazard_confidence: float | None = None
+    airway_confidence: float | None = None
 
 
 def _choice(value: Any, allowed: tuple[str, ...], fallback: str) -> str:
@@ -154,4 +155,5 @@ def parse_assessment(data: Any, now: float) -> Assessment | None:
         hazards=hazards[:10],
         at=now,
         hazard_confidence=_confidence(data.get("hazard_confidence")),
+        airway_confidence=_confidence(data.get("airway_confidence")),
     )

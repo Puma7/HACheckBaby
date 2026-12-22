@@ -147,6 +147,8 @@ class Monitor:
         self._restored_problems: set[str] = set()
         # The source of an alerted crying went away: since when it has been quiet again.
         self._crying_unconfirmed = False
+        # It went away with a restart, so which detector had heard it is not known.
+        self._crying_restored = False
         self._quiet_since: float | None = None
         self._last_observation = now
         self.local_only = False
@@ -236,6 +238,7 @@ class Monitor:
         self._crying_unconfirmed = False
         self.assessment = None
         self.watchdog.restart_grace(now)
+        self.function_test.change_place()
         self._log("place_changed", now, place=self.settings.active_place)
 
     # -- the clock ---------------------------------------------------------
@@ -438,7 +441,7 @@ class Monitor:
         signals = self.signals
         incident = self.alerts.active.get(AlertKind.CRYING)
         lost = signals.distress_lost()
-        unreported = lost or signals.crying.updated is None
+        unreported = lost or (self._crying_restored and signals.crying.updated is None)
         if (
             (incident is not None and (incident.shadow or incident.acked))
             or self.state in (ChildState.CRYING, ChildState.ATTENDED)
@@ -447,7 +450,7 @@ class Monitor:
             signals.forget_lost_distress()
             return False
         if lost and not self._crying_unconfirmed:
-            self._crying_unconfirmed = True
+            self._crying_unconfirmed, self._crying_restored = True, False
             self._quiet_since = None
         if not self._crying_unconfirmed:
             return False
@@ -797,7 +800,7 @@ class Monitor:
             kind in self.alerts.active for kind in (AlertKind.LEFT_BED, AlertKind.BED_EMPTY_UNSEEN)
         )
         # The ON behind an unanswered crying alert is not repeated after a restart.
-        self._crying_unconfirmed = AlertKind.CRYING in self.alerts.active
+        self._crying_unconfirmed = self._crying_restored = AlertKind.CRYING in self.alerts.active
         self.sleep_log.restore(raw.get("sleep_log"))
         self.sleep_log.interrupt(observed, resumed_at=self._last_observation)
         self.vital_log.restore(raw.get("vital_log"), resumed_at=self._last_observation)

@@ -49,6 +49,7 @@ from custom_components.checkbaby.const import (
     CONF_PRESENCE_ENTITY,
     CONF_SMOKE_ENTITIES,
     CONF_TEMPERATURE_ENTITY,
+    CONF_VITAL_STATUS_ENTITY,
     CONF_VOX_PLAYER,
     DOMAIN,
 )
@@ -1331,6 +1332,51 @@ async def test_an_unsure_classification_keeps_the_distance_from_emptying_the_bed
     hass.states.async_set("sensor.nursery_crib", "empty")
     await _sound(hass, freezer, 2)
     assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
+
+
+@pytest.mark.parametrize(
+    ("distance", "status", "warned"),
+    [("silent", None, True), ("outside", None, False), (None, "silent", True), (None, "bed_empty", False)],
+)
+async def test_only_a_late_reading_looks_further_back_for_a_parent(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes,
+    distance: str | None, status: str | None, warned: bool,
+) -> None:
+    """The door closed 40 s before the bed sensor says "empty"."""
+    place: dict[str, Any] = {
+        CONF_FRIGATE_CAMERA: CAMERA, CONF_PRESENCE_ENTITY: "binary_sensor.crib", CONF_DOOR_ENTITY: "binary_sensor.door",
+    }
+    if distance:
+        place |= {CONF_DISTANCE_ENTITY: "sensor.radar_distance", CONF_BED_DISTANCE_MIN: 30, CONF_BED_DISTANCE_MAX: 90}
+    if status:
+        place |= {CONF_VITAL_STATUS_ENTITY: "sensor.radar_status"}
+
+    async def rest(seconds: int, cm: str, radar: str) -> None:
+        for _ in range(seconds // 2):
+            hass.states.async_set("sensor.radar_distance", cm, {"unit_of_measurement": "cm"}, force_update=True)
+            hass.states.async_set("sensor.radar_status", radar, force_update=True)
+            await _sound(hass, freezer, 2)
+
+    entry = make_entry(place=place)
+    hass.states.async_set("binary_sensor.crib", "on")
+    hass.states.async_set("binary_sensor.door", "on")
+    hass.states.async_set("sensor.radar_distance", "60", {"unit_of_measurement": "cm"})
+    hass.states.async_set("sensor.radar_status", "periodic")
+    await _start(hass, entry, freezer)
+    await rest(70, "60", "periodic")
+    hass.states.async_set("binary_sensor.door", "off")
+    gone = ("150" if distance == "outside" else "unavailable", "bed_empty" if status == "bed_empty" else "unavailable")
+    if distance == "outside":
+        # The window needs its minute, so the door closes later.
+        hass.states.async_set("binary_sensor.door", "on")
+        await rest(40, *gone)
+        hass.states.async_set("binary_sensor.door", "off")
+    await rest(40, *gone)
+    assert not entry.runtime_data.coordinator.monitor.left_unattended
+    hass.states.async_set("binary_sensor.crib", "off")
+    await rest(4, *gone)
+    assert state_of(hass, entry, "binary_sensor", "in_bed") == "off"
+    assert entry.runtime_data.coordinator.monitor.left_unattended is warned
 
 
 async def test_a_binary_sensor_ignores_state_lists_kept_from_a_sensor(

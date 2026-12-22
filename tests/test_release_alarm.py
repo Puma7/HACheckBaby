@@ -155,3 +155,50 @@ async def test_an_unloaded_child_still_vetoes_the_shared_heartbeat(
     await _sound(hass, freezer, 4)
     assert await hass.config_entries.async_unload(first.entry_id)
     assert second.runtime_data.coordinator.notifier.heartbeat_targets(True, True) == []
+
+
+async def test_an_alarm_somebody_already_switched_off_is_no_longer_ours(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory, pushes: Pushes, local_alarm: Pushes, hass_storage: dict[str, Any],
+) -> None:
+    await _sounding(hass, config_entry, freezer)
+    hass.states.async_set(SIREN, "off")
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    assert hass_storage[f"{DOMAIN}.{config_entry.entry_id}"]["data"]["pending_outputs"] == []
+    # Somebody uses it for something else.
+    hass.states.async_set(SIREN, "on")
+    await hass.config_entries.async_remove(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert _siren(hass) == "on"
+
+
+async def test_off_does_not_settle_a_switch_on_that_was_never_confirmed(hass: HomeAssistant) -> None:
+    """The siren may still be about to report "on"."""
+    calls: list[str] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(call.service)
+
+    hass.services.async_register("homeassistant", "turn_off", record)
+    hass.states.async_set(SIREN, "off")
+    bus = hass.data.setdefault(f"{DOMAIN}_outputs", notifier._Outputs())
+    bus.channels[SIREN] = notifier._Channel(managed=True, failed=True)
+    await notifier.async_switch_off_unwanted(hass, [SIREN])
+    assert calls == ["turn_off"]
+    assert not bus.channels[SIREN].managed
+
+
+async def test_two_children_that_stop_at_once_ask_a_failing_siren_only_once(hass: HomeAssistant) -> None:
+    calls: list[ServiceCall] = []
+
+    async def record(call: ServiceCall) -> None:
+        calls.append(call)
+        await asyncio.sleep(0)
+
+    hass.services.async_register("homeassistant", "turn_off", record)
+    hass.states.async_set(SIREN, "on")
+    bus = hass.data.setdefault(f"{DOMAIN}_outputs", notifier._Outputs())
+    bus.channels[SIREN] = notifier._Channel(managed=True)
+    await asyncio.gather(*(notifier.async_switch_off_unwanted(hass, [SIREN]) for _ in range(2)))
+    assert len(calls) == 1
+    assert bus.channels[SIREN].managed

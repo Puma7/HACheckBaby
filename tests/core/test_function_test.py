@@ -154,3 +154,29 @@ def test_radar_only_function_test_skips_sound_and_crying() -> None:
         "seconds": 2,
     }
 
+
+def test_a_new_sleep_place_has_to_be_heard_itself() -> None:
+    """Sound and crying from the old camera say nothing about the new one."""
+    test = FunctionTest(created=0.0)
+    test.change_place()
+    assert test.steps == {}
+    test.start(10.0)
+    heard = {"sound_expected": True, "problems": False}
+    assert test.update(12.0, level_changed=11.0, crying_since=11.0, **heard) is None
+    test.change_place()
+    test.seen()
+    assert test.update(20.0, level_changed=None, crying_since=None, **heard) is None
+    result = test.update(30.0, level_changed=25.0, crying_since=26.0, **heard)
+    assert result is not None and result["passed"] is True
+
+
+def test_the_monitor_starts_listening_again_after_a_change_of_place() -> None:
+    night = Night()
+    night.monitor.start_function_test(night.now)
+    night.advance(1)
+    night.cry()
+    night.advance(1)
+    assert night.monitor.function_test.steps["crying"] is True
+    night.monitor.change_place(night.now)
+    night.advance(1)
+    assert night.monitor.function_test.steps["crying"] is False
