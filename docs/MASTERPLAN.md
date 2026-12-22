@@ -663,11 +663,13 @@ Beim Nachstellen im Labor zusätzlich gefunden: Direkt nach einem Neustart von H
 | Kalibrier-Assistent für Schwellen | Nicht gebaut; die Grundlinie lernt selbst |
 | Sprachbefehl „Wie geht es dem Kind?" | Nicht als eigener Befehl; die Aktion `quick_check` lässt sich in ein Skript für den Sprachassistenten legen |
 | Husten-Erkennung, Meilenstein „dreht sich", Spucken | Nicht gebaut |
-| Eigene Dashboard-Karte | Nicht gebaut; es gibt ein Beispiel-Dashboard aus Standardkarten |
-| Baby-Buddy-Anbindung, Schnell-Protokoll, Export, Erinnerungsalbum, Wachfenster, Dienst-Statistik | Nicht gebaut |
+| Eigene Dashboard-Karte | Gebaut, als Seite in der Seitenleiste und als Karte; dort stehen auch die letzten Nächte |
+| Gegensprechen | Als Nachricht an einen Lautsprecher im Zimmer gebaut, nicht als Gespräch in beide Richtungen; mit echtem Lautsprecher noch nicht geprüft |
+| Export für die Kinderarztpraxis | Gebaut, zum Drucken und als Tabelle; ohne Atem- und Herzfrequenz, weil sie nicht geprüft sind |
+| Baby-Buddy-Anbindung, Schnell-Protokoll, Erinnerungsalbum, Dienst-Statistik | Nicht gebaut |
 | Raumklima aktiv regeln, Nachtlicht, Einschlafhilfe | Nicht gebaut; der Ruhezeit-Sensor und das Alarm-Ereignis sind die Bausteine für eigene Automationen |
 | Telefonanruf als Eskalation, Smartwatch, Fernseher | Nicht gebaut |
-| Modell-Vergleich mit eigenem Szenensatz | Nicht gebaut; braucht echte Bilder vom Schlafplatz |
+| Modell-Vergleich mit eigenem Szenensatz | Werkzeug gebaut (`scripts/benchmark_ai.py`); noch nichts gemessen, dafür fehlen Bilder mit einer Puppe |
 | Szenario-Labor | Gebaut, mit echtem Home Assistant, echtem MQTT-Broker und simuliertem Frigate (`lab/`). Ein echtes Frigate ist nicht Teil davon. |
 | Roh-Radar mit eigener Auswertung | Nicht gebaut, laut Plan nur falls die fertigen Sensoren nicht tragen |
 | Markenbilder, HACS-Standardliste, rechtliche Prüfung | Vor v1.0 |
