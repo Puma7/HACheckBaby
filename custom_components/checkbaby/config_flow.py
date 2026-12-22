@@ -27,6 +27,8 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 from homeassistant.util import slugify
 
@@ -41,6 +43,7 @@ from .const import (
     CONF_CHILD_NAME,
     CONF_CRITICAL_TTS_SERVICES,
     CONF_DASHBOARD_PATH,
+    CONF_DECISION_KEY,
     CONF_HEARTBEAT_BUTTONS,
     CONF_INTERNET_ENTITY,
     CONF_LOCAL_ALARM,
@@ -57,6 +60,7 @@ from .const import (
     SUBENTRY_PLACE,
 )
 from .notifier import as_list
+from .openrouter import async_key_refused
 from .push import build_setup_test
 from .schema_compat import vol
 from .setup_pages import (
@@ -123,6 +127,7 @@ def _notify_fields(hass: HomeAssistant, chosen: list[str]) -> dict[Any, Any]:
 
 def _ai_fields() -> dict[Any, Any]:
     return {
+        vol.Optional(CONF_DECISION_KEY): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
         vol.Optional(CONF_AI_ENTITIES, default=[]): entity("ai_task", multiple=True),
         vol.Optional(CONF_AI_CONSENT, default=False): BooleanSelector(),
     }
@@ -168,7 +173,7 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
         CONF_CRITICAL_TTS_SERVICES,
         CONF_HEARTBEAT_BUTTONS,
     ),
-    "ai": (CONF_AI_ENTITIES, CONF_AI_CONSENT, CONF_AI_BUDGET),
+    "ai": (CONF_DECISION_KEY, CONF_AI_ENTITIES, CONF_AI_CONSENT, CONF_AI_BUDGET),
     "devices": (CONF_SMOKE_ENTITIES, CONF_INTERNET_ENTITY, CONF_VOX_PLAYER, CONF_TOPIC_PREFIX, CONF_DASHBOARD_PATH),
 }
 
@@ -190,10 +195,22 @@ def validate_devices(user_input: dict[str, Any]) -> dict[str, str]:
 
 
 def validate_ai(user_input: dict[str, Any]) -> dict[str, str]:
-    """Report AI tasks chosen without the consent to send them pictures."""
-    if user_input.get(CONF_AI_ENTITIES) and not user_input.get(CONF_AI_CONSENT):
+    """Report an AI chosen without the consent to send it pictures."""
+    if (user_input.get(CONF_AI_ENTITIES) or user_input.get(CONF_DECISION_KEY)) and not user_input.get(CONF_AI_CONSENT):
         return {CONF_AI_CONSENT: "ai_consent_required"}
     return {}
+
+
+async def async_validate_ai(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]:
+    """Also ask OpenRouter about the key; no picture is sent for that.
+
+    Only a clear no is an error: without internet the setup still has to work.
+    """
+    errors = validate_ai(user_input)
+    key = str(user_input.get(CONF_DECISION_KEY) or "").strip()
+    if errors or not key:
+        return errors
+    return {CONF_DECISION_KEY: "openrouter_key_refused"} if await async_key_refused(hass, key) else {}
 
 
 class CheckBabyConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -366,7 +383,7 @@ class CheckBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         """Offer the AI assessment. Leaving the page empty skips it."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            errors = validate_ai(user_input)
+            errors = await async_validate_ai(self.hass, user_input)
             if not errors:
                 self._options.update(user_input)
                 return await self.async_step_disclaimer()
@@ -415,7 +432,8 @@ class CheckBabyOptionsFlow(OptionsFlow):
 
     async def async_step_ai(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The AI assessment."""
-        return self._section("ai", user_input, validate_ai)
+        errors = {} if user_input is None else await async_validate_ai(self.hass, user_input)
+        return self._section("ai", user_input, lambda _: errors)
 
     async def async_step_devices(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Other connected devices and settings."""

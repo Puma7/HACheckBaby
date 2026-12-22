@@ -378,3 +378,110 @@ def test_live_pair_uses_two_requests_and_saved_times(tmp_path: Path, monkeypatch
     [row] = benchmark_ai.run_offline([case], json.loads(archive.read_text(encoding="utf-8")))
     assert "airway_risk=warning" in row.first_levels
     assert "airway_risk=critical" in row.recheck_levels
+
+
+# -- a folder of pictures and a decision model ---------------------------------
+
+
+def _folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "dolls"
+    for name in ("back/one.jpg", "toy_on_face/two.PNG", "toy_on_face/notes.txt"):
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(name.encode())
+    return folder
+
+
+def _decisions(req: Any) -> dict[str, Any]:
+    """Every picture shows a doll on its back with nothing on it."""
+    from .core.test_decisions import answer  # noqa: PLC0415
+
+    assert req.full_url == "https://openrouter.ai/api/v1/decisions"
+    assert req.headers["Authorization"] == "Bearer sk-test"
+    return answer()
+
+
+def test_a_folder_compares_a_decision_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from io import BytesIO  # noqa: PLC0415
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setattr(
+        benchmark_ai, "_open_request", lambda req, *, timeout: BytesIO(json.dumps(_decisions(req)).encode())
+    )
+    folder = _folder(tmp_path)
+    archive = tmp_path / "saved.json"
+    arguments = ["--folder", str(folder)]
+    assert benchmark_ai.main(
+        [*arguments, "--decision-model", "google/gemini-decision-2", "--save-responses", str(archive)]
+    ) == 0
+    report = capsys.readouterr().out
+    # The doll on its back is right; the toy on the face was missed, and the report says so.
+    assert "| `google/gemini-decision-2` | 2/2 (100%) | 7/8 (88%) | 2 | 0 |" in report
+    assert "`toy_on_face/two.PNG`: missed: airway_risk, hazard" in report
+    assert "sk-test" not in archive.read_text()
+    # What was saved can be scored again without asking anybody.
+    assert benchmark_ai.main([*arguments, "--responses", str(archive)]) == 0
+    assert capsys.readouterr().out == report
+
+
+def test_the_first_picture_never_confirms_itself(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO  # noqa: PLC0415
+
+    from .core.test_decisions import answer, odds  # noqa: PLC0415
+
+    asked: list[Any] = []
+
+    def open_request(req: Any, *, timeout: float) -> Any:
+        asked.append(req)
+        return BytesIO(json.dumps(answer(airway_risk=odds("airway_risk", likely=0.9))).encode())
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setattr(benchmark_ai, "_open_request", open_request)
+    monkeypatch.setattr(benchmark_ai, "RECHECK_AFTER_S", 0)
+    case = {**benchmark_ai.cases_from_folder(_folder(tmp_path))[0], "recheck_media_content_id": "second.jpg"}
+    manifest, archive = tmp_path / "manifest.json", tmp_path / "saved.json"
+    manifest.write_text(json.dumps([case]))
+    assert benchmark_ai.main(["--manifest", str(manifest), "--decision-model", "m", "--save-responses", str(archive)]) == 0
+    assert len(asked) == 1
+    [saved] = json.loads(archive.read_text())["m"].values()
+    assert (saved["recheck"]["data"], saved["recheck"]["error"]) == (None, "decision models need local pictures (--folder)")
+
+
+def test_a_refused_or_failed_decision_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO  # noqa: PLC0415
+
+    [case, _] = benchmark_ai.cases_from_folder(_folder(tmp_path))
+    ask = {"key": "sk-test", "model": "m", "case": case, "language": "en", "reason": "routine"}
+
+    def reply(result: Any) -> str | None:
+        def open_request(req: Any, *, timeout: float) -> Any:
+            if isinstance(result, Exception):
+                raise result
+            return BytesIO(result)
+
+        monkeypatch.setattr(benchmark_ai, "_open_request", open_request)
+        data, _latency, error = benchmark_ai.call_decisions(**ask)
+        assert data is None
+        return error
+
+    assert reply(b'{"answers": {"view_ok": {"type": "refusal"}}}') == "unusable answer (refused or incomplete)"
+    assert reply(url_error.HTTPError("u", 402, "Payment Required", None, None)) == "HTTP 402: Payment Required"  # type: ignore[arg-type]
+    assert reply(OSError("offline")) == "offline"
+    ask["case"] = MANIFEST[0]
+    assert benchmark_ai.call_decisions(**ask)[2] == "decision models need local pictures (--folder)"
+
+
+def test_a_folder_with_a_typo_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    folder = _folder(tmp_path)
+    with pytest.raises(SystemExit):
+        benchmark_ai.main(["--folder", str(folder), "--decision-model", "m"])
+    assert "requires $OPENROUTER_API_KEY" in capsys.readouterr().err
+    (folder / "bakc").mkdir()
+    with pytest.raises(SystemExit):
+        benchmark_ai.main(["--folder", str(folder), "--decision-model", "m"])
+    assert "Unknown subfolder: bakc" in capsys.readouterr().err

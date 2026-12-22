@@ -227,7 +227,7 @@ async def test_buttons(
     assert notices(hass)["night_report"].startswith("Testkind")
     await press("assess_now")  # no AI configured: it says so
     assert state_of(hass, config_entry, "sensor", "ai_assessment") == "unknown"
-    assert notices(hass)["ai_check"].startswith("No AI check: no AI task is chosen.")
+    assert notices(hass)["ai_check"].startswith("No AI check: no AI is set up.")
     assert _real(pushes[PARENT_A])[-1]["data"]["tag"].endswith("_ai_check")
 
 

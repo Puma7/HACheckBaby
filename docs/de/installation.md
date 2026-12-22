@@ -111,9 +111,10 @@ Diese Seite erscheint nur mit einer Kamera.
 
 Ein KI-Modell kann ein Kamerabild ansehen und sagen, ob das Kind auf dem Rücken liegt, ob das Gesicht frei ist und ob lose Dinge im Bett liegen. Wenn du das möchtest:
 
-1. Das Modell selbst wird einmal in Home Assistant hinzugefügt, nicht in CheckBaby: **Einstellungen → Geräte & Dienste → Integration hinzufügen → Google Gemini** oder **OpenRouter**. Dort trägst du den API-Schlüssel ein. Ein lokales Modell über **Ollama** fügst du genauso hinzu. Hast du das noch nicht getan, überspringe diese Seite jetzt und hole es danach nach.
-2. Wähle auf dieser Seite das Modell im Feld **KI-Modell (eine „KI-Aufgabe" von Home Assistant)**. Eine leere Liste bedeutet, dass noch keine KI-Integration eingerichtet ist.
-3. Kreuze **Bilder des Kindes dürfen an diese KI-Aufgaben gesendet werden** an. Bei einem Cloud-Modell verlassen Bilder deines Kindes dein Zuhause; lies vorher [KI-Bewertung](ai-assessment.md#datenschutz-und-einwilligung).
+1. Nimm einen von zwei Wegen. **Ein Schlüssel von OpenRouter:** Leg ein Konto auf [openrouter.ai](https://openrouter.ai) an, lade ein paar Euro auf, kopiere einen Schlüssel von [openrouter.ai/keys](https://openrouter.ai/keys) und füge ihn hier ein. **Oder eine „KI-Aufgabe“ von Home Assistant,** die du schon eingerichtet hast, zum Beispiel ein lokales Modell über **Ollama**, bei dem die Bilder zu Hause bleiben. Eine leere Liste bedeutet, dass es noch keine gibt.
+2. Kreuze **Bilder des Kindes dürfen an diese KI gesendet werden** an. Bei einem Cloud-Modell verlassen Bilder deines Kindes dein Zuhause; lies vorher [KI-Bewertung](ai-assessment.md#datenschutz-und-einwilligung).
+
+Wie zuverlässig die Antworten sind, hat noch niemand gemessen. [Probier es mit einer Puppe aus](ai-assessment.md#ki-modelle-vergleichen), bevor du dich danach richtest.
 
 Mehr ist nicht nötig. Von da an läuft die Bewertung von selbst, solange die Überwachung an ist.
 
@@ -161,7 +162,7 @@ Gehe zu **Einstellungen → Geräte & Dienste → CheckBaby** und wähle **Konfi
 | Seite | Was darauf steht |
 |---|---|
 | Wer benachrichtigt wird | Handys, lokaler Alarm, Handys der Babysitter, Lebenszeichen für einen Ausfall-Summer |
-| KI-Bewertung | KI-Modell (eine „KI-Aufgabe" von Home Assistant), die Einwilligung zum Senden von Bildern, KI-Aufrufe pro Stunde höchstens (Standard 30) |
+| KI-Bewertung | OpenRouter-Schlüssel, anderes KI-Modell (eine „KI-Aufgabe" von Home Assistant), die Einwilligung zum Senden von Bildern, KI-Aufrufe pro Stunde höchstens (Standard 30) |
 | Weitere Geräte und Einstellungen | Rauch- und CO-Melder, Sensor für die Internetverbindung, Lautsprecher für die Ton-Weiterleitung, MQTT-Präfix von Frigate (Standard `frigate`), Dashboard, das eine Benachrichtigung öffnet (Standard: die CheckBaby-Seite) |
 
 Die Seite „Wer benachrichtigt wird" hat zwei Felder, nach denen die Einrichtung nicht fragt:

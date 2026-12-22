@@ -171,12 +171,14 @@
       },
       "ai": {
         "title": "KI-Bewertung (optional)",
-        "description": "Ein KI-Modell kann ein Kamerabild ansehen und sagen, ob das Kind auf dem Rücken liegt, ob das Gesicht frei ist und ob lose Dinge im Bett liegen. Lass die Seite leer, um das zu überspringen; alles andere funktioniert auch ohne.\n\nDas Modell selbst wird einmal in Home Assistant hinzugefügt, nicht hier: Einstellungen > Geräte & Dienste > Integration hinzufügen > Google Gemini oder OpenRouter (dort trägst du den API-Schlüssel ein). Danach erscheint die KI-Aufgabe in der Liste unten. Ein lokales Modell über Ollama funktioniert genauso.",
+        "description": "Ein KI-Modell kann ein Kamerabild ansehen und sagen, ob das Kind auf dem Rücken liegt, ob das Gesicht frei ist und ob lose Dinge im Bett liegen. Lass die Seite leer, um das zu überspringen; alles andere funktioniert auch ohne.\n\nNimm einen von zwei Wegen: Trag einen Schlüssel von OpenRouter ein, oder wähle ein Modell, das schon mit Home Assistant verbunden ist (zum Beispiel Ollama, dann bleiben die Bilder zu Hause). Das geht auch später unter Einstellungen > Geräte & Dienste > CheckBaby > Konfigurieren > KI-Bewertung.\n\nWie zuverlässig die Antworten bei Babys sind, hat noch niemand geprüft. Die KI kann einen Alarm auslösen, aber nie einen aufheben.",
         "data": {
-          "ai_task_entities": "KI-Modell (eine „KI-Aufgabe“ von Home Assistant)",
-          "ai_consent": "Bilder des Kindes dürfen an diese KI-Aufgaben gesendet werden"
+          "openrouter_key": "OpenRouter-Schlüssel (für Gemini Decision 2)",
+          "ai_task_entities": "Anderes KI-Modell (eine „KI-Aufgabe“ von Home Assistant)",
+          "ai_consent": "Bilder des Kindes dürfen an diese KI gesendet werden"
         },
         "data_description": {
+          "openrouter_key": "Der einfachste Weg: Leg ein Konto auf openrouter.ai an, lade ein paar Euro auf und kopiere einen Schlüssel von openrouter.ai/keys. CheckBaby fragt dann das Modell Gemini Decision 2, das für Ja/Nein-Fragen zu Bildern gemacht ist. Jedes Bild geht an OpenRouter in den USA und von dort an Google; es wird nicht innerhalb der EU verarbeitet. Lass das Feld leer, wenn du das nicht möchtest.",
           "ai_task_entities": "Eine „KI-Aufgabe“ ist der Anschluss von Home Assistant an ein KI-Modell. Sie erscheint in dieser Liste, sobald du unter Einstellungen > Geräte & Dienste eine KI-Integration hinzugefügt hast, zum Beispiel Google Gemini, OpenRouter oder Ollama; sie heißt meist wie der Anbieter. Eine leere Liste bedeutet, dass noch keine solche Integration eingerichtet ist. Wählst du mehrere, werden sie in dieser Reihenfolge gefragt, und die erste, die antwortet, wird verwendet. Ein Cloud-Modell erhält Kamerabilder des Kindes; ein lokales Modell behält sie im Haus.",
           "ai_consent": "Nötig, um die KI-Bewertung zu nutzen. Prüfe in den Bedingungen deines Anbieters, wie Bilder verwendet werden. Ist das gesetzt, läuft die Bewertung von selbst, solange die Überwachung an ist; der Schalter „KI-Bewertung“ pausiert sie."
         }
@@ -202,7 +204,8 @@
       "choose_equipment": "Hake mindestens eine Kamera oder ein Radar an.",
       "no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
       "only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.",
-      "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
+      "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder Schlüssel und KI-Modell leer lassen.",
+      "openrouter_key_refused": "OpenRouter kennt diesen Schlüssel nicht. Kopiere ihn noch einmal von openrouter.ai/keys; er beginnt mit sk-or-.",
       "bad_topic_prefix": "Ein Topic-Präfix wie „frigate“ eingeben: nicht leer, ohne Leerzeichen, „+“, „#“ oder leere Ebenen („//“).",
       "must_acknowledge": "Bitte den Hinweis bestätigen, um fortzufahren."
     },
@@ -246,13 +249,15 @@
       },
       "ai": {
         "title": "KI-Bewertung (optional)",
-        "description": "Ein KI-Modell kann ein Kamerabild ansehen und sagen, ob das Kind auf dem Rücken liegt, ob das Gesicht frei ist und ob lose Dinge im Bett liegen. Lass die Seite leer, um das zu überspringen; alles andere funktioniert auch ohne.\n\nDas Modell selbst wird einmal in Home Assistant hinzugefügt, nicht hier: Einstellungen > Geräte & Dienste > Integration hinzufügen > Google Gemini oder OpenRouter (dort trägst du den API-Schlüssel ein). Danach erscheint die KI-Aufgabe in der Liste unten. Ein lokales Modell über Ollama funktioniert genauso.",
+        "description": "Ein KI-Modell kann ein Kamerabild ansehen und sagen, ob das Kind auf dem Rücken liegt, ob das Gesicht frei ist und ob lose Dinge im Bett liegen. Lass die Seite leer, um das zu überspringen; alles andere funktioniert auch ohne.\n\nNimm einen von zwei Wegen: Trag einen Schlüssel von OpenRouter ein, oder wähle ein Modell, das schon mit Home Assistant verbunden ist (zum Beispiel Ollama, dann bleiben die Bilder zu Hause). Das geht auch später unter Einstellungen > Geräte & Dienste > CheckBaby > Konfigurieren > KI-Bewertung.\n\nWie zuverlässig die Antworten bei Babys sind, hat noch niemand geprüft. Die KI kann einen Alarm auslösen, aber nie einen aufheben.",
         "data": {
-          "ai_task_entities": "KI-Modell (eine „KI-Aufgabe“ von Home Assistant)",
-          "ai_consent": "Bilder des Kindes dürfen an diese KI-Aufgaben gesendet werden",
+          "openrouter_key": "OpenRouter-Schlüssel (für Gemini Decision 2)",
+          "ai_task_entities": "Anderes KI-Modell (eine „KI-Aufgabe“ von Home Assistant)",
+          "ai_consent": "Bilder des Kindes dürfen an diese KI gesendet werden",
           "ai_calls_per_hour": "KI-Aufrufe pro Stunde höchstens"
         },
         "data_description": {
+          "openrouter_key": "Der einfachste Weg: Leg ein Konto auf openrouter.ai an, lade ein paar Euro auf und kopiere einen Schlüssel von openrouter.ai/keys. CheckBaby fragt dann das Modell Gemini Decision 2, das für Ja/Nein-Fragen zu Bildern gemacht ist. Jedes Bild geht an OpenRouter in den USA und von dort an Google; es wird nicht innerhalb der EU verarbeitet. Lass das Feld leer, wenn du das nicht möchtest.",
           "ai_task_entities": "Eine „KI-Aufgabe“ ist der Anschluss von Home Assistant an ein KI-Modell. Sie erscheint in dieser Liste, sobald du unter Einstellungen > Geräte & Dienste eine KI-Integration hinzugefügt hast, zum Beispiel Google Gemini, OpenRouter oder Ollama; sie heißt meist wie der Anbieter. Eine leere Liste bedeutet, dass noch keine solche Integration eingerichtet ist. Wählst du mehrere, werden sie in dieser Reihenfolge gefragt, und die erste, die antwortet, wird verwendet. Ein Cloud-Modell erhält Kamerabilder des Kindes; ein lokales Modell behält sie im Haus.",
           "ai_consent": "Nötig, um die KI-Bewertung zu nutzen. Prüfe in den Bedingungen deines Anbieters, wie Bilder verwendet werden. Ist das gesetzt, läuft die Bewertung von selbst, solange die Überwachung an ist; der Schalter „KI-Bewertung“ pausiert sie."
         }
@@ -276,7 +281,8 @@
     "error": {
       "no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
       "only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.",
-      "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
+      "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder Schlüssel und KI-Modell leer lassen.",
+      "openrouter_key_refused": "OpenRouter kennt diesen Schlüssel nicht. Kopiere ihn noch einmal von openrouter.ai/keys; er beginnt mit sk-or-.",
       "bad_topic_prefix": "Ein Topic-Präfix wie „frigate“ eingeben: nicht leer, ohne Leerzeichen, „+“, „#“ oder leere Ebenen („//“)."
     }
   },

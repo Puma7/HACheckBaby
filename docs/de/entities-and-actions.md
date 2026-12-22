@@ -62,7 +62,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 |---|---|---|---|
 | Überwachung | `switch.baby_uberwachung` | aus | Schaltet die Überwachung scharf. Solange sie aus ist, melden sich nur Rauch/CO und der Testalarm. |
 | Privatmodus | `switch.baby_privatmodus` | aus | Pausiert Erkennung und Benachrichtigungen, siehe [So funktioniert es](how-it-works.md#privatmodus). |
-| KI-Bewertung | `switch.baby_ki_bewertung` | an | Eine Pausentaste: Ausschalten hält die automatischen KI-Bewertungen an. „An" bewirkt für sich nichts; die Bewertung läuft, sobald eine KI-Aufgabe gewählt und die Einwilligung gegeben ist, in der Einrichtung oder unter Konfigurieren → KI-Bewertung. |
+| KI-Bewertung | `switch.baby_ki_bewertung` | an | Eine Pausentaste: Ausschalten hält die automatischen KI-Bewertungen an. „An" bewirkt für sich nichts; die Bewertung läuft, sobald eine KI eingerichtet und die Einwilligung gegeben ist, in der Einrichtung oder unter Konfigurieren → KI-Bewertung. |
 | Atembewegungs-Alarm | `switch.baby_atembewegungs_alarm` | aus | Im Schattenmodus wird die Regel nur aufgezeichnet. Bei aktiviertem Schalter kann sie einen kritischen Alarm auslösen. **Lass ihn ausgeschaltet.** Siehe [Vitalquellen](vital-sources.md). |
 | Radar-Rate unter 5 heißt keine Atembewegung | `switch.baby_radar_rate_unter_5_heisst_keine_atembewegung` | aus | An: Eine Radar-Rate über 0 und unter 5 (die 1,0 des MR60BHA2) zählt als „keine Atembewegung“, solange ein Bett-Sensor „im Bett“ sagt. Aus: Sie ist kein Messwert. Siehe [Vitalquellen](vital-sources.md). |
 | Ton-Weiterleitung | `switch.baby_ton_weiterleitung` | aus | Spielt den Ton-Stream des Zimmers auf dem Lautsprecher, solange es Geräusch gibt. |
@@ -153,13 +153,13 @@ Jede Aktion nimmt das optionale Feld `config_entry_id` an (angezeigt als „Kind
 | `checkbaby.test_alert` | `level`: `critical` (Standard) oder `warning` | Durchläuft die Benachrichtigungskette mit einem Testalarm, bis quittiert wird, höchstens 10 Minuten. Funktioniert auch bei ausgeschalteter Überwachung. Schreibt wie die Taste den Zustellbericht in die Benachrichtigungen von Home Assistant. | Nichts |
 | `checkbaby.start_sleep` | – | Setzt den Zustand jetzt auf „Schläft". | Nichts |
 | `checkbaby.end_sleep` | – | Setzt den Zustand jetzt auf „Wach". | Nichts |
-| `checkbaby.assess_now` | – | Fragt die eingerichteten KI-Aufgaben zu einem frischen Kamerabild. Anders als die Taste zeigt sie nichts an; sie gibt nur die Daten zurück. | `assessment` |
+| `checkbaby.assess_now` | – | Fragt die eingerichtete KI zu einem frischen Kamerabild. Anders als die Taste zeigt sie nichts an; sie gibt nur die Daten zurück. | `assessment` |
 | `checkbaby.quick_check` | `with_ai` (Standard false): zuerst einen frischen KI-Blick einholen (entfällt, solange der Privatmodus an ist). `notify` (Standard false): die Zusammenfassung zusätzlich an das Handy im Dienst senden und in die Benachrichtigungen von Home Assistant schreiben. | Meldet, wie es dem Kind gerade geht. | Siehe unten |
 | `checkbaby.night_report` | `notify` (Standard false): die Zusammenfassung zusätzlich an das Handy im Dienst senden und in die Benachrichtigungen von Home Assistant schreiben. | Meldet die Nacht seit dem letzten 18:00 Uhr. | Siehe unten |
 
 ### Was `assess_now` zurückgibt
 
-`assessment` ist leer (`null`), wenn keine KI-Aufgabe eingerichtet ist, die Einwilligung fehlt, der Schlafplatz keine Kamera-Entität hat, der Privatmodus an ist, gerade eine andere Bewertung läuft oder keine KI-Aufgabe eine verwertbare Antwort gegeben hat. Sonst enthält es:
+`assessment` ist leer (`null`), wenn keine KI eingerichtet ist, die Einwilligung fehlt, der Schlafplatz keine Kamera-Entität hat, der Privatmodus an ist, gerade eine andere Bewertung läuft oder keine KI eine verwertbare Antwort gegeben hat. Sonst enthält es:
 
 | Schlüssel | Wert |
 |---|---|

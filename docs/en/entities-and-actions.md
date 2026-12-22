@@ -60,7 +60,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 |---|---|---|---|
 | Monitoring | `switch.baby_monitoring` | off | Arms the monitor. While off, only smoke/CO and the test alert notify. |
 | Privacy mode | `switch.baby_privacy_mode` | off | Pauses detection and notifications, see [How it works](how-it-works.md#privacy-mode). |
-| AI assessment | `switch.baby_ai_assessment` | on | A pause button: switch it off to stop the automatic AI assessments. Being on does nothing by itself; the assessment runs once an AI task is chosen and the consent is given, in the setup or under Configure → AI assessment. |
+| AI assessment | `switch.baby_ai_assessment` | on | A pause button: switch it off to stop the automatic AI assessments. Being on does nothing by itself; the assessment runs once an AI is set up and the consent is given, in the setup or under Configure → AI assessment. |
 | Breathing-movement alert | `switch.baby_breathing_movement_alert` | off | Shadow mode only records the rule. Enabling this switch can raise a critical alert. **Leave it off.** See [Vital sources](vital-sources.md). |
 | Radar rate below 5 means no breathing | `switch.baby_radar_rate_below_5_means_no_breathing` | off | On: a radar rate above 0 and below 5 (the MR60BHA2's 1.0) counts as "no breathing movement" while a bed sensor says "in bed". Off: it is no reading. See [Vital sources](vital-sources.md). |
 | Audio relay | `switch.baby_audio_relay` | off | Plays the room's audio stream on the speaker while there is noise. |
@@ -151,13 +151,13 @@ Every action accepts the optional field `config_entry_id` (shown as "Child"). Yo
 | `checkbaby.test_alert` | `level`: `critical` (default) or `warning` | Runs the notification chain with a test alert until it is acknowledged, at most 10 minutes. Works while Monitoring is off. Writes the delivery report into Home Assistant's notifications, like the button. | Nothing |
 | `checkbaby.start_sleep` | – | Sets the state to "Asleep" now. | Nothing |
 | `checkbaby.end_sleep` | – | Sets the state to "Awake" now. | Nothing |
-| `checkbaby.assess_now` | – | Asks the configured AI tasks about a fresh camera image. Unlike the button, it shows nothing; it only returns the data. | `assessment` |
+| `checkbaby.assess_now` | – | Asks the configured AI about a fresh camera image. Unlike the button, it shows nothing; it only returns the data. | `assessment` |
 | `checkbaby.quick_check` | `with_ai` (default false): take a fresh AI look first (skipped while privacy mode is on). `notify` (default false): also send the summary to the phone on duty and write it into Home Assistant's notifications. | Reports how the child is right now. | See below |
 | `checkbaby.night_report` | `notify` (default false): also send the summary to the phone on duty and write it into Home Assistant's notifications. | Reports the night since the most recent 18:00. | See below |
 
 ### What `assess_now` returns
 
-`assessment` is empty (`null`) if no AI task is configured, consent is missing, the sleep place has no camera entity, privacy mode is on, another assessment is running, or no AI task gave a usable answer. Otherwise it contains:
+`assessment` is empty (`null`) if no AI is configured, consent is missing, the sleep place has no camera entity, privacy mode is on, another assessment is running, or no AI gave a usable answer. Otherwise it contains:
 
 | Key | Value |
 |---|---|

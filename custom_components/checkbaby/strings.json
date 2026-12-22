@@ -171,12 +171,14 @@
       },
       "ai": {
         "title": "AI assessment (optional)",
-        "description": "An AI model can look at a camera picture and say whether the child lies on its back, whether the face is free and whether loose things are in the bed. Leave this page empty to skip it; everything else works without it.\n\nThe model itself is added once in Home Assistant, not here: Settings > Devices & services > Add integration > Google Gemini or OpenRouter (you enter the API key there). After that the AI task appears in the list below. A local model through Ollama works the same way.",
+        "description": "An AI model can look at a camera picture and say whether the child lies on its back, whether the face is free and whether loose things are in the bed. Leave this page empty to skip it; everything else works without it.\n\nChoose one of the two ways: enter a key from OpenRouter, or choose a model that is already connected to Home Assistant (for example Ollama, which keeps the pictures at home). You can also do this later under Settings > Devices & services > CheckBaby > Configure > AI assessment.\n\nNobody has checked yet how reliable the answers are for babies. The AI can raise an alert, but never cancels one.",
         "data": {
-          "ai_task_entities": "AI model (an \"AI task\" of Home Assistant)",
-          "ai_consent": "Images of the child may be sent to these AI tasks"
+          "openrouter_key": "OpenRouter key (for Gemini Decision 2)",
+          "ai_task_entities": "Other AI model (an \"AI task\" of Home Assistant)",
+          "ai_consent": "Images of the child may be sent to this AI"
         },
         "data_description": {
+          "openrouter_key": "The simplest way: create an account at openrouter.ai, load a few euros and copy a key from openrouter.ai/keys. CheckBaby then asks the model Gemini Decision 2, which is made for yes/no questions about pictures. Each picture goes to OpenRouter in the USA and on to Google; it is not processed within the EU. Leave it empty if you do not want that.",
           "ai_task_entities": "An \"AI task\" is Home Assistant's connection to an AI model. It appears in this list once you have added an AI integration under Settings > Devices & services, for example Google Gemini, OpenRouter or Ollama; it is usually named after the provider. An empty list means that no such integration is set up yet. If you choose several, they are asked in this order and the first one that answers is used. A cloud model receives camera pictures of the child; a local model keeps them at home.",
           "ai_consent": "Required to use the AI assessment. Check your provider's terms on how pictures are used. With this set, the assessment runs by itself while monitoring is on; the switch \"AI assessment\" pauses it."
         }
@@ -202,7 +204,8 @@
       "choose_equipment": "Tick at least a camera or a radar.",
       "no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
       "only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.",
-      "ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
+      "ai_consent_required": "Confirm that images may be sent, or leave the key and the AI model empty.",
+      "openrouter_key_refused": "OpenRouter does not know this key. Copy it again from openrouter.ai/keys; it begins with sk-or-.",
       "bad_topic_prefix": "Enter a topic prefix such as \"frigate\": not empty, without spaces, \"+\", \"#\" or empty levels (\"//\").",
       "must_acknowledge": "Confirm the notice to continue."
     },
@@ -246,13 +249,15 @@
       },
       "ai": {
         "title": "AI assessment (optional)",
-        "description": "An AI model can look at a camera picture and say whether the child lies on its back, whether the face is free and whether loose things are in the bed. Leave this page empty to skip it; everything else works without it.\n\nThe model itself is added once in Home Assistant, not here: Settings > Devices & services > Add integration > Google Gemini or OpenRouter (you enter the API key there). After that the AI task appears in the list below. A local model through Ollama works the same way.",
+        "description": "An AI model can look at a camera picture and say whether the child lies on its back, whether the face is free and whether loose things are in the bed. Leave this page empty to skip it; everything else works without it.\n\nChoose one of the two ways: enter a key from OpenRouter, or choose a model that is already connected to Home Assistant (for example Ollama, which keeps the pictures at home). You can also do this later under Settings > Devices & services > CheckBaby > Configure > AI assessment.\n\nNobody has checked yet how reliable the answers are for babies. The AI can raise an alert, but never cancels one.",
         "data": {
-          "ai_task_entities": "AI model (an \"AI task\" of Home Assistant)",
-          "ai_consent": "Images of the child may be sent to these AI tasks",
+          "openrouter_key": "OpenRouter key (for Gemini Decision 2)",
+          "ai_task_entities": "Other AI model (an \"AI task\" of Home Assistant)",
+          "ai_consent": "Images of the child may be sent to this AI",
           "ai_calls_per_hour": "AI calls per hour at most"
         },
         "data_description": {
+          "openrouter_key": "The simplest way: create an account at openrouter.ai, load a few euros and copy a key from openrouter.ai/keys. CheckBaby then asks the model Gemini Decision 2, which is made for yes/no questions about pictures. Each picture goes to OpenRouter in the USA and on to Google; it is not processed within the EU. Leave it empty if you do not want that.",
           "ai_task_entities": "An \"AI task\" is Home Assistant's connection to an AI model. It appears in this list once you have added an AI integration under Settings > Devices & services, for example Google Gemini, OpenRouter or Ollama; it is usually named after the provider. An empty list means that no such integration is set up yet. If you choose several, they are asked in this order and the first one that answers is used. A cloud model receives camera pictures of the child; a local model keeps them at home.",
           "ai_consent": "Required to use the AI assessment. Check your provider's terms on how pictures are used. With this set, the assessment runs by itself while monitoring is on; the switch \"AI assessment\" pauses it."
         }
@@ -276,7 +281,8 @@
     "error": {
       "no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
       "only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.",
-      "ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
+      "ai_consent_required": "Confirm that images may be sent, or leave the key and the AI model empty.",
+      "openrouter_key_refused": "OpenRouter does not know this key. Copy it again from openrouter.ai/keys; it begins with sk-or-.",
       "bad_topic_prefix": "Enter a topic prefix such as \"frigate\": not empty, without spaces, \"+\", \"#\" or empty levels (\"//\")."
     }
   },

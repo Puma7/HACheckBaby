@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import date, datetime, timedelta
 from dataclasses import fields, replace
+from functools import partial
 import hashlib
 import time
 import logging
@@ -42,6 +43,7 @@ from .const import (
     CONF_AI_BUDGET,
     CONF_AI_CONSENT,
     CONF_AI_ENTITIES,
+    CONF_DECISION_KEY,
     CONF_INTERNET_ENTITY,
     CONF_LOCAL_ALARM,
     CONF_SMOKE_ENTITIES,
@@ -80,6 +82,7 @@ from .const import (
 from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
 from .notifier import Notifier
+from .openrouter import DecisionError, async_decide
 from .overview import ViewInput, overview, stopped_overview
 from .profiles import AgeProfile, age_in_days, profile_for
 from .radar import (
@@ -94,6 +97,7 @@ from .radar import (
     is_low,
     parse_vital_status,
 )
+from .decisions import DECISION_MODEL, build_request, read_decisions
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
 from .settings import Settings
@@ -1475,7 +1479,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     def _ai_blocker(self) -> str | None:
         """Why no AI check can run, as the key of a text; None if one can."""
         place = self.active_place
-        if not self._options(CONF_AI_ENTITIES):
+        if not (self._options(CONF_AI_ENTITIES) or self._options(CONF_DECISION_KEY)):
             return "ai_off_none"
         if not self._options(CONF_AI_CONSENT, False):
             return "ai_off_consent"
@@ -1548,44 +1552,36 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # A separate local sample can veto confirmation on a frozen camera.
             # Different bytes alone cannot prove freshness of the delivered JPEG.
             fingerprint = None
+            image: camera.Image | None = None
             try:
                 async with asyncio.timeout(3):
                     image = await camera.async_get_image(self.hass, place.camera_entity, timeout=3)
                     fingerprint = hashlib.sha256(image.content).digest() if image.content else None
             except Exception:  # noqa: BLE001 - the provider may still return a first warning
                 _LOGGER.debug("No comparison image available for the AI check")
-            for entity_id in self._options(CONF_AI_ENTITIES, []):
+            providers: list[tuple[str, Callable[[], Awaitable[Any]]]] = []
+            if key := str(self._options(CONF_DECISION_KEY) or "").strip():
+                # Asked first: its probabilities are what the guard rails work with.
+                context_text = f"Context: {', '.join(context)}.{extra}"
+                providers.append((DECISION_MODEL, partial(self._async_ask_decisions, key, image, context_text)))
+            providers += [
+                (entity_id, partial(self._async_ask_ai_task, entity_id, place.camera_entity, instructions))
+                for entity_id in self._options(CONF_AI_ENTITIES, [])
+            ]
+            for name, ask in providers:
                 if not current():
                     return None
                 try:
                     async with asyncio.timeout(AI_TIMEOUT_SECONDS):
-                        response = await self.hass.services.async_call(
-                            "ai_task",
-                            "generate_data",
-                            {
-                                "task_name": "CheckBaby",
-                                "entity_id": entity_id,
-                                "instructions": instructions,
-                                "structure": STRUCTURE,
-                                "attachments": [
-                                    {
-                                        "media_content_id": f"media-source://camera/{place.camera_entity}",
-                                        "media_content_type": "image/jpeg",
-                                    }
-                                ],
-                            },
-                            blocking=True,
-                            return_response=True,
-                        )
+                        data = await ask()
                 except TimeoutError:
-                    error = f"{entity_id}: timeout"
+                    error = f"{name}: timeout"
                     continue
                 except Exception as err:  # noqa: BLE001 - any provider error means "no answer"
-                    error = f"{entity_id}: {err}"
+                    error = f"{name}: {err}"
                     continue
                 if not current():
                     return None
-                data = response.get("data") if isinstance(response, dict) else None
                 assessment = parse_assessment(data, self._now())
                 if assessment is not None:
                     changed = fingerprint is not None and self._last_frame is not None and fingerprint != self._last_frame
@@ -1600,7 +1596,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                             audience=Audience.ALL,
                         )
                     return assessment
-                error = f"{entity_id}: unusable answer"
+                error = f"{name}: unusable answer"
             if not current():
                 return None
             self.ai_error = error
@@ -1610,6 +1606,35 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         finally:
             self._assessing = False
             self.async_refresh_now()
+
+    async def _async_ask_ai_task(self, entity_id: str, camera_entity: str, instructions: str) -> Any:
+        """Ask a model that Home Assistant is connected to."""
+        response = await self.hass.services.async_call(
+            "ai_task",
+            "generate_data",
+            {
+                "task_name": "CheckBaby",
+                "entity_id": entity_id,
+                "instructions": instructions,
+                "structure": STRUCTURE,
+                "attachments": [
+                    {
+                        "media_content_id": f"media-source://camera/{camera_entity}",
+                        "media_content_type": "image/jpeg",
+                    }
+                ],
+            },
+            blocking=True,
+            return_response=True,
+        )
+        return response.get("data") if isinstance(response, dict) else None
+
+    async def _async_ask_decisions(self, key: str, image: camera.Image | None, context: str) -> Any:
+        """Ask the decision model about the very picture that was just taken."""
+        if image is None or not image.content:
+            raise DecisionError("no picture from the camera")
+        answer = await async_decide(self.hass, key, build_request(image.content, image.content_type, context))
+        return read_decisions(answer, self.language, self.profile)
 
     # -- user actions ------------------------------------------------------
 

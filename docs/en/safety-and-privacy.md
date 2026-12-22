@@ -52,14 +52,14 @@ Everything is processed in your home, with one exception that you have to switch
 | The child's name and birth date | In the configuration of Home Assistant. |
 | Settings, active alerts, sleep log, learned noise floor | In a file in Home Assistant's storage folder. Deleted when you remove the entry. |
 | Event log (the last 300 decisions with their cause) | In memory only; lost at a restart. Included in the diagnostics download. |
-| Images for the AI assessment | Not stored by CheckBaby. Sent to the AI task you chose. |
+| Images for the AI assessment | Not stored by CheckBaby. Sent to the AI you chose. |
 | Alerts and results in Home Assistant's notifications (the bell in the sidebar) | In Home Assistant, visible to everyone who is signed in there. Text only, no picture; the result of an AI check contains the AI's sentence. An alert's entry is removed when the alert ends or is answered; results and the delivery report of a test alert stay until you dismiss them or a newer one replaces them. |
 
 The sensors' history is kept by Home Assistant's recorder like that of any other entity.
 
 ### No telemetry
 
-CheckBaby sends nothing to the project or to third parties, and the code contains no network access of its own. The only data that can leave your home through CheckBaby are the notifications to your phones and, if you enable it, the images for a cloud AI.
+CheckBaby sends nothing to the project or to third parties, and it contacts a server on the internet itself only if you enter an OpenRouter key. The only data that can leave your home through CheckBaby are the notifications to your phones and, if you enable it, the images for a cloud AI.
 
 ### Keep the camera off the internet
 
@@ -76,13 +76,13 @@ Push notifications normally travel through Apple's or Google's servers.
 
 ### Cloud AI needs your consent
 
-With a cloud provider, an image of your child and its bed leaves your home with every assessment. CheckBaby does not send any image until you have chosen an AI task and ticked "Images of the child may be sent to these AI tasks", in the setup or in the options. Depending on the plan, a provider may use images for training; read its terms. A local model keeps the images at home. Details are in [AI assessment](ai-assessment.md#privacy-and-consent).
+With a cloud provider, an image of your child and its bed leaves your home with every assessment. CheckBaby does not send any image until you have entered an OpenRouter key or chosen an AI task and ticked "Images of the child may be sent to this AI", in the setup or in the options. Depending on the plan, a provider may use images for training; read its terms. With an OpenRouter key the pictures go to OpenRouter in the USA and to Google; there is no processing within the EU. A local model keeps the images at home. Details are in [AI assessment](ai-assessment.md#privacy-and-consent).
 
 ### A camera in your own bedroom
 
 In the first months the child usually sleeps in the parents' bedroom, and so the camera hangs there too.
 
-- Use **privacy mode** for moments in front of the camera. While it is on, CheckBaby's detection and notifications pause and no image is sent to an AI task, not even on request. Be aware of its limit: it does not switch off the camera or Frigate's recording.
+- Use **privacy mode** for moments in front of the camera. While it is on, CheckBaby's detection and notifications pause and no image is sent to an AI, not even on request. Be aware of its limit: it does not switch off the camera or Frigate's recording.
 - Set Frigate to record **nothing or only for a short time** for this camera.
 
 ### Recording or listening to other people's speech
