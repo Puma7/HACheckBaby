@@ -13,59 +13,138 @@
           "birth_date": "Sets the age profile, which decides which alerts apply (prone position, leaving the bed)."
         }
       },
+      "equipment": {
+        "title": "What do you have?",
+        "description": "Tick what watches over the child. Only the fields for it follow. What was found in Home Assistant is ticked already.",
+        "data": {
+          "equipment": "At the bed"
+        }
+      },
       "place": {
         "title": "Sleep place",
-        "description": "Where the child sleeps, with its camera and sensors. At least one monitoring source is required: a Frigate camera with audio detection, a crying sensor, or a vital sensor (radar or vital engine). Everything else is optional. More sleep places can be added later.",
+        "description": "Where the child sleeps. More sleep places can be added later.",
         "data": {
           "name": "Name of the sleep place",
-          "frigate_camera": "Frigate camera name",
-          "camera_entity": "Camera entity",
-          "bed_zone": "Frigate zone of the bed",
-          "door_entity": "Door contact",
-          "person_is_caregiver": "A person seen by the camera counts as a caregiver",
-          "presence_entity": "Presence sensor for the bed",
-          "in_bed_states": "States for \"in bed\"",
-          "empty_states": "States for \"bed empty\"",
-          "caregiver_states": "States for \"someone is with the child\"",
-          "temperature_entity": "Room temperature",
-          "humidity_entity": "Room humidity",
-          "breath_rate_entity": "Breathing rate sensor (radar)",
+          "frigate_camera": "Camera at the bed",
+          "camera_entity": "Camera for the picture",
+          "cry_entity": "Crying sensor",
           "vital_status_entity": "Vital status sensor (radar)",
           "vital_heartbeat_entity": "Vital heartbeat sensor (radar)",
+          "breath_rate_entity": "Breathing rate sensor (radar)",
           "heart_rate_entity": "Heart rate sensor (radar)",
           "distance_entity": "Distance sensor (radar)",
-          "bed_distance_min_cm": "Bed from (distance)",
-          "bed_distance_max_cm": "Bed up to (distance)",
-          "engine_id": "Vital engine ID",
-          "audio_stream_url": "Audio stream address",
-          "cry_entity": "Crying sensor",
-          "motion_entity": "Motion sensor",
-          "level_entity": "Sound level sensor"
+          "radar_device": "Radar"
         },
         "data_description": {
           "frigate_camera": "The camera's name in the Frigate configuration. Crying, sound level and motion are read from Frigate over MQTT.",
           "camera_entity": "Used for the picture in notifications and for the AI assessment.",
-          "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
-          "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
-          "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
-          "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
-          "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
-          "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
-          "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
-          "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+          "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself.",
           "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
           "vital_heartbeat_entity": "Optional changing counter from the radar firmware (for example sensor.checkbaby_radar_crib_heartbeat). Proves the vital status sensor is alive while its text stays unchanged (Home Assistant drops repeated identical ESPHome text states).",
+          "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
           "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
-          "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
-          "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
-          "engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
-          "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
-          "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
+          "radar_device": "Its sensors are taken over by themselves. The radar only gives hints; the breathing-movement alert stays off."
+        }
+      },
+      "everything": {
+        "title": "Sleep place",
+        "description": "All fields, in groups. At least one source is required: a Frigate camera, a crying sensor, a radar or the vital engine. Everything else is optional.",
+        "data": {
+          "name": "Name of the sleep place"
+        },
+        "sections": {
+          "camera": {
+            "name": "Camera",
+            "description": "Frigate reports crying, sound level and movement; the camera entity provides the picture.",
+            "data": {
+              "frigate_camera": "Frigate camera name",
+              "camera_entity": "Camera entity",
+              "bed_zone": "Frigate zone of the bed",
+              "person_is_caregiver": "A person seen by the camera counts as a caregiver",
+              "audio_stream_url": "Audio stream address",
+              "engine_id": "Vital engine ID"
+            },
+            "data_description": {
+              "frigate_camera": "The camera's name in the Frigate configuration. Crying, sound level and motion are read from Frigate over MQTT.",
+              "camera_entity": "Used for the picture in notifications and for the AI assessment.",
+              "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
+              "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
+              "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
+              "engine_id": "Only with the CheckBaby vital engine: the ID configured there."
+            }
+          },
+          "sound": {
+            "name": "Sound and movement without Frigate",
+            "description": "Used only without a Frigate camera.",
+            "data": {
+              "cry_entity": "Crying sensor",
+              "level_entity": "Sound level sensor",
+              "motion_entity": "Motion sensor"
+            },
+            "data_description": {
+              "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
+            }
+          },
+          "radar": {
+            "name": "Radar",
+            "description": "For hints on breathing movement. Leave the breathing-movement alert off.",
+            "data": {
+              "vital_status_entity": "Vital status sensor (radar)",
+              "vital_heartbeat_entity": "Vital heartbeat sensor (radar)",
+              "breath_rate_entity": "Breathing rate sensor (radar)",
+              "heart_rate_entity": "Heart rate sensor (radar)",
+              "distance_entity": "Distance sensor (radar)",
+              "bed_distance_min_cm": "Bed from (distance)",
+              "bed_distance_max_cm": "Bed up to (distance)"
+            },
+            "data_description": {
+              "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
+              "vital_heartbeat_entity": "Optional changing counter from the radar firmware (for example sensor.checkbaby_radar_crib_heartbeat). Proves the vital status sensor is alive while its text stays unchanged (Home Assistant drops repeated identical ESPHome text states).",
+              "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+              "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
+              "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
+              "bed_distance_max_cm": "A parent next to the bed should be further away than this."
+            }
+          },
+          "room": {
+            "name": "Room and bed",
+            "description": "Climate, door and whether the child is in bed.",
+            "data": {
+              "temperature_entity": "Room temperature",
+              "humidity_entity": "Room humidity",
+              "door_entity": "Door contact",
+              "presence_entity": "Presence sensor for the bed",
+              "in_bed_states": "States for \"in bed\"",
+              "empty_states": "States for \"bed empty\"",
+              "caregiver_states": "States for \"someone is with the child\""
+            },
+            "data_description": {
+              "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+              "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
+              "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
+              "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
+              "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty."
+            }
+          }
+        }
+      },
+      "room": {
+        "title": "The room",
+        "description": "Everything here is optional. Leave out what you do not have.",
+        "data": {
+          "temperature_entity": "Room temperature",
+          "humidity_entity": "Room humidity",
+          "door_entity": "Door contact",
+          "presence_entity": "Bed sensor"
+        },
+        "data_description": {
+          "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+          "presence_entity": "A sensor that is on while the child is in bed, for example a pressure mat. With it, Monitoring can switch itself on."
         }
       },
       "notify": {
         "title": "Who is told",
-        "description": "Tick the phones that receive alerts and, if you have one, choose a local alarm that works without internet. At least one of the two is required.\n\nAfterwards, press \"Test alert\" on the device page: Home Assistant then shows in its notifications where the alert went.",
+        "description": "Tick the phones that receive alerts and, if you have one, choose a local alarm that works without internet. At least one of the two is required.\n\nThe next page sends a test alert to these phones. It is LOUD, also on a muted phone.",
         "data": {
           "notify_services": "Phones",
           "local_alarm_entities": "Local alarm (siren, light, switch)"
@@ -74,6 +153,21 @@
           "notify_services": "Every phone with the Home Assistant app is listed by its name. A phone is missing? Open the Home Assistant app on it and sign in; it then appears here. Other notify services, for example a group, are listed as notify.… Critical alerts go to everyone ticked here.",
           "local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark."
         }
+      },
+      "test": {
+        "title": "Did the test alert arrive?",
+        "description": "Sent to: {sent}\nNot reached: {failed}\n\nLook at every phone. It should have sounded, also when muted.",
+        "menu_options": {
+          "test_done": "Yes, on every phone and out loud",
+          "test_again": "Send again",
+          "test_help": "It did not arrive, or it was silent",
+          "notify": "Choose other phones",
+          "test_later": "I will check later"
+        }
+      },
+      "test_help": {
+        "title": "It did not arrive, or it was silent",
+        "description": "**It did not arrive**\n1. Open the Home Assistant app on the phone and sign in.\n2. Allow notifications for the app in the settings of the phone.\n3. Is the phone online?\n\n**It arrived, but silently**\n- iPhone: Home Assistant app, Settings, Companion app, Notifications: allow critical alerts.\n- Android: open the settings of the notification channel \"alarm_stream\" and allow sound and bypassing Do Not Disturb.\n\nThe button sends the test again."
       },
       "ai": {
         "title": "AI assessment (optional)",
@@ -89,7 +183,7 @@
       },
       "disclaimer": {
         "title": "What CheckBaby is, and what it is not",
-        "description": "CheckBaby is not a medical device. It cannot prevent sudden infant death and it can fail without warning. It supports your supervision and the rules for safe infant sleep; it does not replace either. Keep a simple baby monitor as a fallback.",
+        "description": "CheckBaby is not a medical device. It cannot prevent sudden infant death and it can fail without warning. It supports your supervision and the rules for safe infant sleep; it does not replace either. Keep a simple baby monitor as a fallback.\n\nThe breathing-movement alert is an experiment and stays off: it has not been tested on babies. Was your child born early, or does it have a health condition? Then rely on the monitor and the advice your clinic gave you, never on CheckBaby.",
         "data": {
           "acknowledged": "I have read and understood this"
         }
@@ -97,14 +191,15 @@
     },
     "error": {
       "duplicate_place": "Choose a unique name for this place.",
-      "bad_engine_id": "Use 1 to 64 letters (A-Z), digits, underscores or hyphens.",
-      "bad_mqtt_name": "Enter the name exactly as in Frigate, without spaces, \"/\", \"+\" or \"#\".",
+      "bad_engine_id": "Vital engine ID: use 1 to 64 letters (A-Z), digits, underscores or hyphens.",
+      "bad_mqtt_name": "Enter the name of the camera or zone exactly as in Frigate, without spaces, \"/\", \"+\" or \"#\".",
       "name_required": "Enter a name.",
-      "no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
+      "no_sound_source": "CheckBaby has nothing to monitor yet. Choose a Frigate camera, a sensor that detects crying, or a radar.",
       "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
       "states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".",
       "states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.",
       "caregiver_needs_sensor": "States for \"adult at the bed\" need a sensor with its own states as presence sensor, not a binary sensor.",
+      "choose_equipment": "Tick at least a camera or a radar.",
       "no_alert_target": "Tick at least one phone or choose a local alarm; otherwise no alert could reach anyone.",
       "only_babysitter": "The phone is ticked only under \"Babysitters' phones\" and would receive alerts in babysitter mode only. Tick at least one under \"Phones\", or choose a local alarm.",
       "ai_consent_required": "Confirm that images may be sent, or remove the AI tasks.",
@@ -131,7 +226,7 @@
       },
       "notify": {
         "title": "Who is told",
-        "description": "Tick the phones that receive alerts and, if you have one, choose a local alarm that works without internet. At least one of the two is required.\n\nAfterwards, press \"Test alert\" on the device page: Home Assistant then shows in its notifications where the alert went.",
+        "description": "Tick the phones that receive alerts and, if you have one, choose a local alarm that works without internet. At least one of the two is required.\n\nThe next page sends a test alert to these phones. It is LOUD, also on a muted phone.",
         "data": {
           "notify_services": "Phones",
           "local_alarm_entities": "Local alarm (siren, light, switch)",
@@ -195,115 +290,227 @@
       "step": {
         "user": {
           "title": "Add sleep place",
-          "description": "Where the child sleeps, with its camera and sensors. At least one monitoring source is required: a Frigate camera with audio detection, a crying sensor, or a vital sensor (radar or vital engine). Everything else is optional. More sleep places can be added later.",
+          "description": "Tick what watches over the child. Only the fields for it follow. What was found in Home Assistant is ticked already.",
+          "data": {
+            "equipment": "At the bed"
+          }
+        },
+        "place": {
+          "title": "Sleep place",
+          "description": "Where the child sleeps. More sleep places can be added later.",
           "data": {
             "name": "Name of the sleep place",
-            "frigate_camera": "Frigate camera name",
-            "camera_entity": "Camera entity",
-            "bed_zone": "Frigate zone of the bed",
-            "door_entity": "Door contact",
-            "person_is_caregiver": "A person seen by the camera counts as a caregiver",
-            "presence_entity": "Presence sensor for the bed",
-            "in_bed_states": "States for \"in bed\"",
-            "empty_states": "States for \"bed empty\"",
-            "caregiver_states": "States for \"someone is with the child\"",
-            "temperature_entity": "Room temperature",
-            "humidity_entity": "Room humidity",
-            "breath_rate_entity": "Breathing rate sensor (radar)",
+            "frigate_camera": "Camera at the bed",
+            "camera_entity": "Camera for the picture",
+            "cry_entity": "Crying sensor",
             "vital_status_entity": "Vital status sensor (radar)",
             "vital_heartbeat_entity": "Vital heartbeat sensor (radar)",
+            "breath_rate_entity": "Breathing rate sensor (radar)",
             "heart_rate_entity": "Heart rate sensor (radar)",
             "distance_entity": "Distance sensor (radar)",
-            "bed_distance_min_cm": "Bed from (distance)",
-            "bed_distance_max_cm": "Bed up to (distance)",
-            "engine_id": "Vital engine ID",
-            "audio_stream_url": "Audio stream address",
-            "cry_entity": "Crying sensor",
-            "motion_entity": "Motion sensor",
-            "level_entity": "Sound level sensor"
+            "radar_device": "Radar"
           },
           "data_description": {
             "frigate_camera": "The camera's name in the Frigate configuration. Crying, sound level and motion are read from Frigate over MQTT.",
             "camera_entity": "Used for the picture in notifications and for the AI assessment.",
-            "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
-            "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
-            "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
-            "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
-            "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
-            "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
-            "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
-            "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+            "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself.",
             "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
             "vital_heartbeat_entity": "Optional changing counter from the radar firmware (for example sensor.checkbaby_radar_crib_heartbeat). Proves the vital status sensor is alive while its text stays unchanged (Home Assistant drops repeated identical ESPHome text states).",
+            "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
             "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
-            "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
-            "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
-            "engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
-            "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
-            "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
+            "radar_device": "Its sensors are taken over by themselves. The radar only gives hints; the breathing-movement alert stays off."
+          }
+        },
+        "everything": {
+          "title": "Sleep place",
+          "description": "All fields, in groups. At least one source is required: a Frigate camera, a crying sensor, a radar or the vital engine. Everything else is optional.",
+          "data": {
+            "name": "Name of the sleep place"
+          },
+          "sections": {
+            "camera": {
+              "name": "Camera",
+              "description": "Frigate reports crying, sound level and movement; the camera entity provides the picture.",
+              "data": {
+                "frigate_camera": "Frigate camera name",
+                "camera_entity": "Camera entity",
+                "bed_zone": "Frigate zone of the bed",
+                "person_is_caregiver": "A person seen by the camera counts as a caregiver",
+                "audio_stream_url": "Audio stream address",
+                "engine_id": "Vital engine ID"
+              },
+              "data_description": {
+                "frigate_camera": "The camera's name in the Frigate configuration. Crying, sound level and motion are read from Frigate over MQTT.",
+                "camera_entity": "Used for the picture in notifications and for the AI assessment.",
+                "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
+                "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
+                "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
+                "engine_id": "Only with the CheckBaby vital engine: the ID configured there."
+              }
+            },
+            "sound": {
+              "name": "Sound and movement without Frigate",
+              "description": "Used only without a Frigate camera.",
+              "data": {
+                "cry_entity": "Crying sensor",
+                "level_entity": "Sound level sensor",
+                "motion_entity": "Motion sensor"
+              },
+              "data_description": {
+                "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
+              }
+            },
+            "radar": {
+              "name": "Radar",
+              "description": "For hints on breathing movement. Leave the breathing-movement alert off.",
+              "data": {
+                "vital_status_entity": "Vital status sensor (radar)",
+                "vital_heartbeat_entity": "Vital heartbeat sensor (radar)",
+                "breath_rate_entity": "Breathing rate sensor (radar)",
+                "heart_rate_entity": "Heart rate sensor (radar)",
+                "distance_entity": "Distance sensor (radar)",
+                "bed_distance_min_cm": "Bed from (distance)",
+                "bed_distance_max_cm": "Bed up to (distance)"
+              },
+              "data_description": {
+                "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
+                "vital_heartbeat_entity": "Optional changing counter from the radar firmware (for example sensor.checkbaby_radar_crib_heartbeat). Proves the vital status sensor is alive while its text stays unchanged (Home Assistant drops repeated identical ESPHome text states).",
+                "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+                "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
+                "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
+                "bed_distance_max_cm": "A parent next to the bed should be further away than this."
+              }
+            },
+            "room": {
+              "name": "Room and bed",
+              "description": "Climate, door and whether the child is in bed.",
+              "data": {
+                "temperature_entity": "Room temperature",
+                "humidity_entity": "Room humidity",
+                "door_entity": "Door contact",
+                "presence_entity": "Presence sensor for the bed",
+                "in_bed_states": "States for \"in bed\"",
+                "empty_states": "States for \"bed empty\"",
+                "caregiver_states": "States for \"someone is with the child\""
+              },
+              "data_description": {
+                "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+                "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
+                "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
+                "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
+                "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty."
+              }
+            }
+          }
+        },
+        "room": {
+          "title": "The room",
+          "description": "Everything here is optional. Leave out what you do not have.",
+          "data": {
+            "temperature_entity": "Room temperature",
+            "humidity_entity": "Room humidity",
+            "door_entity": "Door contact",
+            "presence_entity": "Bed sensor"
+          },
+          "data_description": {
+            "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+            "presence_entity": "A sensor that is on while the child is in bed, for example a pressure mat. With it, Monitoring can switch itself on."
           }
         },
         "reconfigure": {
           "title": "Change sleep place",
-          "description": "Where the child sleeps, with its camera and sensors. At least one monitoring source is required: a Frigate camera with audio detection, a crying sensor, or a vital sensor (radar or vital engine). Everything else is optional. More sleep places can be added later.",
+          "description": "All fields, in groups. At least one source is required: a Frigate camera, a crying sensor, a radar or the vital engine. Everything else is optional.",
           "data": {
-            "name": "Name of the sleep place",
-            "frigate_camera": "Frigate camera name",
-            "camera_entity": "Camera entity",
-            "bed_zone": "Frigate zone of the bed",
-            "door_entity": "Door contact",
-            "person_is_caregiver": "A person seen by the camera counts as a caregiver",
-            "presence_entity": "Presence sensor for the bed",
-            "in_bed_states": "States for \"in bed\"",
-            "empty_states": "States for \"bed empty\"",
-            "caregiver_states": "States for \"someone is with the child\"",
-            "temperature_entity": "Room temperature",
-            "humidity_entity": "Room humidity",
-            "breath_rate_entity": "Breathing rate sensor (radar)",
-            "vital_status_entity": "Vital status sensor (radar)",
-            "vital_heartbeat_entity": "Vital heartbeat sensor (radar)",
-            "heart_rate_entity": "Heart rate sensor (radar)",
-            "distance_entity": "Distance sensor (radar)",
-            "bed_distance_min_cm": "Bed from (distance)",
-            "bed_distance_max_cm": "Bed up to (distance)",
-            "engine_id": "Vital engine ID",
-            "audio_stream_url": "Audio stream address",
-            "cry_entity": "Crying sensor",
-            "motion_entity": "Motion sensor",
-            "level_entity": "Sound level sensor"
+            "name": "Name of the sleep place"
           },
-          "data_description": {
-            "frigate_camera": "The camera's name in the Frigate configuration. Crying, sound level and motion are read from Frigate over MQTT.",
-            "camera_entity": "Used for the picture in notifications and for the AI assessment.",
-            "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
-            "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
-            "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
-            "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
-            "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
-            "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
-            "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty.",
-            "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
-            "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
-            "vital_heartbeat_entity": "Optional changing counter from the radar firmware (for example sensor.checkbaby_radar_crib_heartbeat). Proves the vital status sensor is alive while its text stays unchanged (Home Assistant drops repeated identical ESPHome text states).",
-            "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
-            "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
-            "bed_distance_max_cm": "A parent next to the bed should be further away than this.",
-            "engine_id": "Only with the CheckBaby vital engine: the ID configured there.",
-            "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
-            "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
+          "sections": {
+            "camera": {
+              "name": "Camera",
+              "description": "Frigate reports crying, sound level and movement; the camera entity provides the picture.",
+              "data": {
+                "frigate_camera": "Frigate camera name",
+                "camera_entity": "Camera entity",
+                "bed_zone": "Frigate zone of the bed",
+                "person_is_caregiver": "A person seen by the camera counts as a caregiver",
+                "audio_stream_url": "Audio stream address",
+                "engine_id": "Vital engine ID"
+              },
+              "data_description": {
+                "frigate_camera": "The camera's name in the Frigate configuration. Crying, sound level and motion are read from Frigate over MQTT.",
+                "camera_entity": "Used for the picture in notifications and for the AI assessment.",
+                "bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
+                "person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
+                "audio_stream_url": "Played on the parents' speaker by the audio relay, for example an audio stream from go2rtc.",
+                "engine_id": "Only with the CheckBaby vital engine: the ID configured there."
+              }
+            },
+            "sound": {
+              "name": "Sound and movement without Frigate",
+              "description": "Used only without a Frigate camera.",
+              "data": {
+                "cry_entity": "Crying sensor",
+                "level_entity": "Sound level sensor",
+                "motion_entity": "Motion sensor"
+              },
+              "data_description": {
+                "cry_entity": "Alternative to Frigate, for example the crying detection of the camera itself."
+              }
+            },
+            "radar": {
+              "name": "Radar",
+              "description": "For hints on breathing movement. Leave the breathing-movement alert off.",
+              "data": {
+                "vital_status_entity": "Vital status sensor (radar)",
+                "vital_heartbeat_entity": "Vital heartbeat sensor (radar)",
+                "breath_rate_entity": "Breathing rate sensor (radar)",
+                "heart_rate_entity": "Heart rate sensor (radar)",
+                "distance_entity": "Distance sensor (radar)",
+                "bed_distance_min_cm": "Bed from (distance)",
+                "bed_distance_max_cm": "Bed up to (distance)"
+              },
+              "data_description": {
+                "vital_status_entity": "Optional text sensor reporting periodic, gross_motion, no_motion, bed_empty or unusable (for example from CheckBaby's custom MR60BHA2 ESPHome firmware). Preferred over raw breathing rate when set.",
+                "vital_heartbeat_entity": "Optional changing counter from the radar firmware (for example sensor.checkbaby_radar_crib_heartbeat). Proves the vital status sensor is alive while its text stays unchanged (Home Assistant drops repeated identical ESPHome text states).",
+                "breath_rate_entity": "Breaths per minute, for example from a 60 GHz radar sensor. Used for the breathing-movement hint.",
+                "distance_entity": "The distance from the radar to the person it sees, on the MR60BHA2 \"Distance to detection object\". Someone counts as in bed while it stays between the two values below: 10 seconds to count as in bed, 60 seconds to count as empty. Without a fresh reading the bed counts as unknown, never as empty.",
+                "bed_distance_min_cm": "Measure it: lie in the bed (or put a doll there) and read the distance the radar shows. Leave some room on both sides.",
+                "bed_distance_max_cm": "A parent next to the bed should be further away than this."
+              }
+            },
+            "room": {
+              "name": "Room and bed",
+              "description": "Climate, door and whether the child is in bed.",
+              "data": {
+                "temperature_entity": "Room temperature",
+                "humidity_entity": "Room humidity",
+                "door_entity": "Door contact",
+                "presence_entity": "Presence sensor for the bed",
+                "in_bed_states": "States for \"in bed\"",
+                "empty_states": "States for \"bed empty\"",
+                "caregiver_states": "States for \"someone is with the child\""
+              },
+              "data_description": {
+                "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+                "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
+                "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
+                "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
+                "caregiver_states": "Optional. The states that mean an adult is at the bed, for example: adult. Child-related alerts then pause as with an open door. Such a state also makes the bed unknown, not empty."
+              }
+            }
           }
         }
       },
       "error": {
         "duplicate_place": "Choose a unique name for this place.",
-        "bad_engine_id": "Use 1 to 64 letters (A-Z), digits, underscores or hyphens.",
-        "bad_mqtt_name": "Enter the name exactly as in Frigate, without spaces, \"/\", \"+\" or \"#\".",
+        "bad_engine_id": "Vital engine ID: use 1 to 64 letters (A-Z), digits, underscores or hyphens.",
+        "bad_mqtt_name": "Enter the name of the camera or zone exactly as in Frigate, without spaces, \"/\", \"+\" or \"#\".",
         "name_required": "Enter a name.",
-        "no_sound_source": "Enter a Frigate camera, a crying sensor, or a vital sensor (radar or vital engine): otherwise CheckBaby has nothing to monitor.",
+        "no_sound_source": "CheckBaby has nothing to monitor yet. Choose a Frigate camera, a sensor that detects crying, or a radar.",
         "bad_distance_window": "\"Bed up to\" must be larger than \"Bed from\".",
         "states_required": "A sensor as presence sensor needs both lists: the states for \"in bed\" and those for \"bed empty\".",
         "states_overlap": "A state cannot mean \"in bed\" and \"bed empty\" at once.",
-        "caregiver_needs_sensor": "States for \"adult at the bed\" need a sensor with its own states as presence sensor, not a binary sensor."
+        "caregiver_needs_sensor": "States for \"adult at the bed\" need a sensor with its own states as presence sensor, not a binary sensor.",
+        "choose_equipment": "Tick at least a camera or a radar."
       },
       "abort": {
         "reconfigure_successful": "The sleep place was updated."
@@ -643,6 +850,15 @@
     }
   },
   "selector": {
+    "equipment": {
+      "options": {
+        "frigate": "A camera in Frigate (detects crying)",
+        "camera": "Another camera with a crying sensor",
+        "radar": "A radar, for example the Seeed MR60BHA2 (experimental)",
+        "room": "Sensors in the room: temperature, humidity, door or bed",
+        "everything": "Show every field (for experts)"
+      }
+    },
     "test_level": {
       "options": {
         "warning": "Warning",

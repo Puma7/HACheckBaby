@@ -11,6 +11,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.checkbaby.config_flow import notify_options
+from custom_components.checkbaby.setup_pages import EVERYTHING, FRIGATE, grouped
 
 from custom_components.checkbaby.const import (
     CONF_ACKNOWLEDGED,
@@ -20,6 +21,7 @@ from custom_components.checkbaby.const import (
     CONF_BED_DISTANCE_MAX,
     CONF_BED_DISTANCE_MIN,
     CONF_BIRTH_DATE,
+    CONF_CAMERA_ENTITY,
     CONF_CHILD_NAME,
     CONF_CRITICAL_TTS_SERVICES,
     CONF_CRY_ENTITY,
@@ -47,7 +49,12 @@ from .conftest import PARENT_A, PARENT_B, make_entry, setup
 Pushes = dict[str, list[ServiceCall]]
 
 USER_INPUT = {CONF_CHILD_NAME: "  Testkind ", CONF_BIRTH_DATE: "2027-02-14"}
-PLACE_INPUT = {CONF_PLACE_NAME: " Crib ", CONF_FRIGATE_CAMERA: "nursery"}
+WITH_FRIGATE = {"equipment": [FRIGATE]}
+ALL_FIELDS = {"equipment": [EVERYTHING]}
+# The camera entity is asked for as well: neither the Frigate integration nor MQTT is there to name it.
+PLACE_INPUT = {CONF_PLACE_NAME: " Crib ", CONF_FRIGATE_CAMERA: "nursery", CONF_CAMERA_ENTITY: "camera.nursery"}
+TO_NOTIFY = (USER_INPUT, WITH_FRIGATE, PLACE_INPUT)
+ARRIVED = {"next_step_id": "test_done"}
 NOTIFY_INPUT = {CONF_NOTIFY_SERVICES: [PARENT_A]}
 
 
@@ -62,10 +69,15 @@ async def test_flow_creates_child_with_place_and_targets(hass: HomeAssistant, pu
     result = await _to_step(hass)
     assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "user")
     result = await hass.config_entries.flow.async_configure(result["flow_id"], USER_INPUT)
+    assert result["step_id"] == "equipment"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], WITH_FRIGATE)
     assert result["step_id"] == "place"
+    assert {str(key) for key in result["data_schema"].schema} == set(PLACE_INPUT)
     result = await hass.config_entries.flow.async_configure(result["flow_id"], PLACE_INPUT)
     assert result["step_id"] == "notify"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], NOTIFY_INPUT)
+    assert (result["type"], result["step_id"]) == (FlowResultType.MENU, "test")
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], ARRIVED)
     assert result["step_id"] == "ai"
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_AI_ENTITIES: ["ai_task.gemini"], CONF_AI_CONSENT: False}
@@ -94,7 +106,7 @@ async def test_flow_creates_child_with_place_and_targets(hass: HomeAssistant, pu
 
 async def test_no_entry_without_acknowledgement(hass: HomeAssistant, pushes: Pushes) -> None:
     # The AI page is left empty: the assessment is optional.
-    result = await _to_step(hass, USER_INPUT, PLACE_INPUT, NOTIFY_INPUT, {}, {CONF_ACKNOWLEDGED: False})
+    result = await _to_step(hass, *TO_NOTIFY, NOTIFY_INPUT, ARRIVED, {}, {CONF_ACKNOWLEDGED: False})
 
     assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "disclaimer")
     assert result["errors"] == {CONF_ACKNOWLEDGED: "must_acknowledge"}
@@ -126,11 +138,11 @@ async def test_same_child_cannot_be_added_twice(hass: HomeAssistant, config_entr
                 CONF_BED_DISTANCE_MIN: 100,
                 CONF_BED_DISTANCE_MAX: 100,
             },
-            {CONF_BED_DISTANCE_MAX: "bad_distance_window"},
+            {"base": "bad_distance_window"},
         ),
         (
             {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "nursery", CONF_PRESENCE_ENTITY: "sensor.crib_state"},
-            {CONF_IN_BED_STATES: "states_required"},
+            {"base": "states_required"},
         ),
         (
             {
@@ -140,7 +152,7 @@ async def test_same_child_cannot_be_added_twice(hass: HomeAssistant, config_entr
                 CONF_IN_BED_STATES: "baby",
                 CONF_EMPTY_STATES: " , ",
             },
-            {CONF_IN_BED_STATES: "states_required"},
+            {"base": "states_required"},
         ),
         (
             {
@@ -150,7 +162,7 @@ async def test_same_child_cannot_be_added_twice(hass: HomeAssistant, config_entr
                 CONF_IN_BED_STATES: "on, Baby",
                 CONF_EMPTY_STATES: "baby",
             },
-            {CONF_EMPTY_STATES: "states_overlap"},
+            {"base": "states_overlap"},
         ),
         (
             {
@@ -161,7 +173,7 @@ async def test_same_child_cannot_be_added_twice(hass: HomeAssistant, config_entr
                 CONF_EMPTY_STATES: "empty",
                 CONF_CAREGIVER_STATES: "Empty",
             },
-            {CONF_EMPTY_STATES: "states_overlap"},
+            {"base": "states_overlap"},
         ),
         (
             {
@@ -170,29 +182,29 @@ async def test_same_child_cannot_be_added_twice(hass: HomeAssistant, config_entr
                 CONF_PRESENCE_ENTITY: "binary_sensor.crib",
                 CONF_CAREGIVER_STATES: "on",
             },
-            {CONF_CAREGIVER_STATES: "caregiver_needs_sensor"},
+            {"base": "caregiver_needs_sensor"},
         ),
         (
             {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "nursery", CONF_CAREGIVER_STATES: "adult"},
-            {CONF_CAREGIVER_STATES: "caregiver_needs_sensor"},
+            {"base": "caregiver_needs_sensor"},
         ),
     ],
 )
 async def test_place_needs_a_name_and_a_sound_source(
     hass: HomeAssistant, place: dict[str, Any], errors: dict[str, str]
 ) -> None:
-    result = await _to_step(hass, USER_INPUT, place)
-    assert (result["step_id"], result["errors"]) == ("place", errors)
+    result = await _to_step(hass, USER_INPUT, ALL_FIELDS, grouped(place))
+    assert (result["step_id"], result["errors"]) == ("everything", errors)
 
 
 async def test_crying_sensor_is_a_sound_source(hass: HomeAssistant) -> None:
     place = {CONF_PLACE_NAME: "Crib", CONF_CRY_ENTITY: "binary_sensor.camera_cry"}
-    result = await _to_step(hass, USER_INPUT, place)
+    result = await _to_step(hass, USER_INPUT, ALL_FIELDS, grouped(place))
     assert result["step_id"] == "notify"
 
 
 async def test_alerts_need_somewhere_to_go(hass: HomeAssistant) -> None:
-    result = await _to_step(hass, USER_INPUT, PLACE_INPUT, {CONF_NOTIFY_SERVICES: []})
+    result = await _to_step(hass, *TO_NOTIFY, {CONF_NOTIFY_SERVICES: []})
     assert (result["step_id"], result["errors"]) == ("notify", {"base": "no_alert_target"})
 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_LOCAL_ALARM: ["siren.bedroom"]})
@@ -215,7 +227,7 @@ async def test_phones_are_offered_by_the_name_of_the_device(hass: HomeAssistant)
 
 
 async def test_a_phone_that_does_not_exist_cannot_be_chosen(hass: HomeAssistant, pushes: Pushes) -> None:
-    result = await _to_step(hass, USER_INPUT, PLACE_INPUT)
+    result = await _to_step(hass, *TO_NOTIFY)
     with pytest.raises(InvalidData):
         await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_NOTIFY_SERVICES: ["mobile_app_typo"]})
 
@@ -328,14 +340,15 @@ async def test_add_and_change_a_sleep_place(hass: HomeAssistant, config_entry: M
         (config_entry.entry_id, SUBENTRY_PLACE), context={"source": SOURCE_USER}
     )
     assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "user")
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], ALL_FIELDS)
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_PLACE_NAME: " cRiB ", CONF_FRIGATE_CAMERA: "second"}
+        result["flow_id"], grouped({CONF_PLACE_NAME: " cRiB ", CONF_FRIGATE_CAMERA: "second"})
     )
     assert result["errors"] == {CONF_PLACE_NAME: "duplicate_place"}
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {CONF_PLACE_NAME: "Pram"})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], grouped({CONF_PLACE_NAME: "Pram"}))
     assert result["errors"] == {"base": "no_sound_source"}
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_PLACE_NAME: "Pram", CONF_FRIGATE_CAMERA: "living_room"}
+        result["flow_id"], grouped({CONF_PLACE_NAME: "Pram", CONF_FRIGATE_CAMERA: "living_room"})
     )
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -349,14 +362,14 @@ async def test_add_and_change_a_sleep_place(hass: HomeAssistant, config_entry: M
     )
     assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "reconfigure")
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "second"}
+        result["flow_id"], grouped({CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "second"})
     )
     assert result["errors"] == {CONF_PLACE_NAME: "duplicate_place"}
-    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {CONF_PLACE_NAME: ""})
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], grouped({CONF_PLACE_NAME: ""}))
     assert result["errors"] == {CONF_PLACE_NAME: "name_required", "base": "no_sound_source"}
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {CONF_PLACE_NAME: "Stroller", CONF_FRIGATE_CAMERA: "hall", CONF_DOOR_ENTITY: "binary_sensor.door"},
+        grouped({CONF_PLACE_NAME: "Stroller", CONF_FRIGATE_CAMERA: "hall", CONF_DOOR_ENTITY: "binary_sensor.door"}),
     )
     await hass.async_block_till_done()
 
@@ -374,9 +387,10 @@ async def test_radar_only_sleep_place_is_accepted(hass: HomeAssistant, config_en
     result = await hass.config_entries.subentries.async_init(
         (config_entry.entry_id, SUBENTRY_PLACE), context={"source": SOURCE_USER}
     )
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], ALL_FIELDS)
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"],
-        {CONF_PLACE_NAME: "Radar Crib", "vital_status_entity": "sensor.radar_status"},
+        grouped({CONF_PLACE_NAME: "Radar Crib", "vital_status_entity": "sensor.radar_status"}),
     )
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -389,13 +403,13 @@ async def test_radar_only_sleep_place_is_accepted(hass: HomeAssistant, config_en
 async def test_frigate_names_cannot_widen_the_subscription(hass: HomeAssistant, key: str, name: str) -> None:
     """#101: a wildcard camera or zone would let every camera drive this child."""
     place = {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "nursery", key: name}
-    result = await _to_step(hass, USER_INPUT, place)
-    assert (result["step_id"], result["errors"]) == ("place", {key: "bad_mqtt_name"})
+    result = await _to_step(hass, USER_INPUT, ALL_FIELDS, grouped(place))
+    assert (result["step_id"], result["errors"]) == ("everything", {"base": "bad_mqtt_name"})
 
 
 async def test_blank_frigate_camera_is_no_source(hass: HomeAssistant) -> None:
-    result = await _to_step(hass, USER_INPUT, {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "   "})
-    assert (result["step_id"], result["errors"]) == ("place", {"base": "no_sound_source"})
+    result = await _to_step(hass, USER_INPUT, WITH_FRIGATE, {CONF_PLACE_NAME: "Crib", CONF_FRIGATE_CAMERA: "   "})
+    assert (result["step_id"], result["errors"]) == ("place", {CONF_FRIGATE_CAMERA: "bad_mqtt_name"})
 
 
 @pytest.mark.parametrize("prefix", ["+", "#", "/", "  ", "", "a//b", "frigate/+", "my prefix"])

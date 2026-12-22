@@ -9,7 +9,7 @@ The setup described here is exercised in a lab: a real Home Assistant with simul
 ## The whole path
 
 1. Install CheckBaby through HACS and restart Home Assistant.
-2. Add the integration and answer five short pages.
+2. Add the integration and answer a few short questions. The setup sends a test alert to your phones on the way.
 3. Switch on **Monitoring** and press **Test alert** once.
 
 That is all it takes. Everything else on this page explains these three steps. The AI assessment, a radar sensor, more sleep places and a dashboard can all be added later.
@@ -40,7 +40,7 @@ No Frigate? CheckBaby also runs with a binary sensor that turns on while the chi
 
 ## Step 2: add CheckBaby
 
-Go to **Settings → Devices & services → Add integration** and choose **CheckBaby**. Five pages follow. Nothing is created until you confirm the last one.
+Go to **Settings → Devices & services → Add integration** and choose **CheckBaby**. A few short pages follow, and only those that fit what you have. Nothing is created until you confirm the last one.
 
 ### Page 1: the child
 
@@ -51,17 +51,26 @@ Go to **Settings → Devices & services → Add integration** and choose **Check
 
 The age profile decides which alerts apply: how a prone position reported by the AI assessment is treated, and whether a child that leaves the bed on its own raises a warning (toddlers only). It does not change any threshold.
 
-### Page 2: the sleep place
+### Page 2: what do you have?
 
-A sleep place is one bed with its camera and sensors. **For a start, fill in three fields and leave the rest empty:**
+Tick what watches over the child: a camera in Frigate, another camera with a crying sensor, a radar, sensors in the room. What CheckBaby finds in Home Assistant is ticked already: the cameras of Frigate (through its integration or MQTT) and radar devices such as the Seeed MR60BHA2.
 
-| Field | What to enter |
+At least a camera or a radar is needed. A radar alone hears no crying: keep a separate audio monitor then.
+
+### Page 3: the sleep place
+
+Only the fields for your equipment appear, filled in as far as possible:
+
+| You ticked | What is asked |
 |---|---|
-| Name of the sleep place | For example "Bedside crib". |
-| Frigate camera name | The camera's name in the Frigate configuration, for example `nursery`. Crying, sound level and motion come from Frigate over MQTT. |
-| Camera entity | The camera entity in Home Assistant. It provides the picture in notifications and the image for the AI assessment. |
+| Camera in Frigate | Which camera. The camera entity for the picture is taken over from the Frigate integration; it is asked for only if it is not known. |
+| Another camera | The camera entity and a sensor that is on while the child cries. |
+| Radar | Which radar. Its sensors are taken over by themselves. If none was found, you can pick the sensors by hand. |
+| Sensors in the room | On a page of its own: temperature, humidity, a door contact and a bed sensor. All optional. |
 
-Only the name and a sound source (the Frigate camera name, or a crying sensor) are required. All other fields are optional and can be filled in later with **Change sleep place** on the entry:
+### All fields
+
+**Show every field** on page 2, and later **Change sleep place** on the entry, open one page with everything in four groups:
 
 | Optional field | What it does |
 |---|---|
@@ -77,7 +86,7 @@ Only the name and a sound source (the Frigate camera name, or a crying sensor) a
 | Audio stream address | Played on a speaker by the audio relay, for example an audio stream from go2rtc. |
 | Crying sensor, Motion sensor, Sound level sensor | The alternative to Frigate. They are ignored while a Frigate camera name is set. |
 
-### Page 3: who is told
+### Page 4: who is told
 
 | Field | What to enter |
 |---|---|
@@ -90,7 +99,13 @@ You must tick at least one phone or choose a local alarm. Without either, no ale
 
 **The phone is the main alarm.** A critical alert is sent so that it sounds through Do Not Disturb. A push normally travels through the servers of Apple or Google and therefore needs the internet. The local alarm is the path that works with no internet at all. More on both, and on receiving notifications over the home network, is under [Where an alert arrives](how-it-works.md#where-an-alert-arrives).
 
-### Page 4: AI assessment (optional)
+### Page 5: did the test alert arrive?
+
+CheckBaby sends a test to every ticked phone as soon as you continue. It is **as loud as a real alarm**, also on a muted phone. Look at each phone and choose what fits: go on, send again, choose other phones, or get help for a phone that stayed silent. The page also names phones that Home Assistant could not reach at all.
+
+### Page 6: AI assessment (optional)
+
+This page appears only with a camera.
 
 **To skip it, leave the page empty and continue.** Everything else works without it, and you can come back to it later.
 
@@ -102,7 +117,7 @@ An AI model can look at a camera picture and say whether the child lies on its b
 
 Nothing else is needed. From then on the assessment runs by itself while Monitoring is on.
 
-### Page 5: the intended-use notice
+### Last page: the intended-use notice
 
 The last page says what CheckBaby is and what it is not. Tick "I have read and understood this" to finish.
 
@@ -160,7 +175,7 @@ The thresholds and switches (for example how long crying lasts before a warning)
 
 ### Add the AI assessment afterwards
 
-Add the model's integration as described under page 4, then open **Configure → AI assessment**, choose the model and tick the consent. Then press "AI check now" on the device page: the result appears in Home Assistant's notifications. Details are in [AI assessment](ai-assessment.md#setting-it-up).
+Add the model's integration as described under page 6, then open **Configure → AI assessment**, choose the model and tick the consent. Then press "AI check now" on the device page: the result appears in Home Assistant's notifications. Details are in [AI assessment](ai-assessment.md#setting-it-up).
 
 ### More sleep places
 

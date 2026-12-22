@@ -13,59 +13,138 @@
           "birth_date": "Bestimmt das Altersprofil und damit, welche Alarme gelten (Bauchlage, Bett verlassen)."
         }
       },
+      "equipment": {
+        "title": "Was hast du?",
+        "description": "Hake an, was über das Kind wacht. Danach kommen nur die passenden Felder. Was in Home Assistant gefunden wurde, ist schon angehakt.",
+        "data": {
+          "equipment": "Am Bett"
+        }
+      },
       "place": {
         "title": "Schlafplatz",
-        "description": "Wo das Kind schläft, mit Kamera und Sensoren. Mindestens eine Überwachungsquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung, ein Wein-Sensor oder ein Vitalsensor (Radar oder Vital-Engine). Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
+        "description": "Wo das Kind schläft. Weitere Schlafplätze lassen sich später hinzufügen.",
         "data": {
           "name": "Name des Schlafplatzes",
-          "frigate_camera": "Name der Frigate-Kamera",
-          "camera_entity": "Kamera-Entität",
-          "bed_zone": "Frigate-Zone des Bettes",
-          "door_entity": "Türkontakt",
-          "person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung",
-          "presence_entity": "Präsenzsensor für das Bett",
-          "in_bed_states": "Zustände für „im Bett“",
-          "empty_states": "Zustände für „Bett leer“",
-          "caregiver_states": "Zustände für „jemand ist beim Kind“",
-          "temperature_entity": "Raumtemperatur",
-          "humidity_entity": "Luftfeuchte",
-          "breath_rate_entity": "Atemraten-Sensor (Radar)",
+          "frigate_camera": "Kamera am Bett",
+          "camera_entity": "Kamera für das Bild",
+          "cry_entity": "Wein-Sensor",
           "vital_status_entity": "Vitalstatus-Sensor (Radar)",
           "vital_heartbeat_entity": "Vital-Heartbeat-Sensor (Radar)",
+          "breath_rate_entity": "Atemraten-Sensor (Radar)",
           "heart_rate_entity": "Herzraten-Sensor (Radar)",
           "distance_entity": "Abstandssensor (Radar)",
-          "bed_distance_min_cm": "Bett ab (Abstand)",
-          "bed_distance_max_cm": "Bett bis (Abstand)",
-          "engine_id": "ID der Vital-Engine",
-          "audio_stream_url": "Adresse des Ton-Streams",
-          "cry_entity": "Wein-Sensor",
-          "motion_entity": "Bewegungssensor",
-          "level_entity": "Geräuschpegel-Sensor"
+          "radar_device": "Radar"
         },
         "data_description": {
           "frigate_camera": "Der Name der Kamera in der Frigate-Konfiguration. Weinen, Geräuschpegel und Bewegung kommen per MQTT aus Frigate.",
           "camera_entity": "Für das Bild in Benachrichtigungen und für die KI-Bewertung.",
-          "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
-          "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
-          "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
-          "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
-          "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
-          "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
-          "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
-          "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+          "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst.",
           "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
           "vital_heartbeat_entity": "Optionaler fortlaufender Zähler der Radar-Firmware (zum Beispiel sensor.checkbaby_radar_crib_heartbeat). Belegt, dass der Vitalstatus-Sensor lebt, während sein Text unverändert bleibt (Home Assistant verwirft identische ESPHome-Textzustände).",
+          "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
           "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
-          "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
-          "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
-          "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
-          "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
-          "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
+          "radar_device": "Seine Sensoren werden von selbst übernommen. Das Radar gibt nur Hinweise; der Atembewegungs-Alarm bleibt aus."
+        }
+      },
+      "everything": {
+        "title": "Schlafplatz",
+        "description": "Alle Felder, in Gruppen. Mindestens eine Quelle ist nötig: eine Frigate-Kamera, ein Wein-Sensor, ein Radar oder die Vital-Engine. Alles andere ist optional.",
+        "data": {
+          "name": "Name des Schlafplatzes"
+        },
+        "sections": {
+          "camera": {
+            "name": "Kamera",
+            "description": "Frigate meldet Weinen, Lautstärke und Bewegung; die Kamera-Entität liefert das Bild.",
+            "data": {
+              "frigate_camera": "Name der Frigate-Kamera",
+              "camera_entity": "Kamera-Entität",
+              "bed_zone": "Frigate-Zone des Bettes",
+              "person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung",
+              "audio_stream_url": "Adresse des Ton-Streams",
+              "engine_id": "ID der Vital-Engine"
+            },
+            "data_description": {
+              "frigate_camera": "Der Name der Kamera in der Frigate-Konfiguration. Weinen, Geräuschpegel und Bewegung kommen per MQTT aus Frigate.",
+              "camera_entity": "Für das Bild in Benachrichtigungen und für die KI-Bewertung.",
+              "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
+              "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
+              "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
+              "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID."
+            }
+          },
+          "sound": {
+            "name": "Ton und Bewegung ohne Frigate",
+            "description": "Wird nur ohne Frigate-Kamera benutzt.",
+            "data": {
+              "cry_entity": "Wein-Sensor",
+              "level_entity": "Geräuschpegel-Sensor",
+              "motion_entity": "Bewegungssensor"
+            },
+            "data_description": {
+              "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
+            }
+          },
+          "radar": {
+            "name": "Radar",
+            "description": "Für Hinweise zur Atembewegung. Lass den Atembewegungs-Alarm aus.",
+            "data": {
+              "vital_status_entity": "Vitalstatus-Sensor (Radar)",
+              "vital_heartbeat_entity": "Vital-Heartbeat-Sensor (Radar)",
+              "breath_rate_entity": "Atemraten-Sensor (Radar)",
+              "heart_rate_entity": "Herzraten-Sensor (Radar)",
+              "distance_entity": "Abstandssensor (Radar)",
+              "bed_distance_min_cm": "Bett ab (Abstand)",
+              "bed_distance_max_cm": "Bett bis (Abstand)"
+            },
+            "data_description": {
+              "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
+              "vital_heartbeat_entity": "Optionaler fortlaufender Zähler der Radar-Firmware (zum Beispiel sensor.checkbaby_radar_crib_heartbeat). Belegt, dass der Vitalstatus-Sensor lebt, während sein Text unverändert bleibt (Home Assistant verwirft identische ESPHome-Textzustände).",
+              "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+              "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
+              "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
+              "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert."
+            }
+          },
+          "room": {
+            "name": "Zimmer und Bett",
+            "description": "Klima, Tür und ob das Kind im Bett liegt.",
+            "data": {
+              "temperature_entity": "Raumtemperatur",
+              "humidity_entity": "Luftfeuchte",
+              "door_entity": "Türkontakt",
+              "presence_entity": "Präsenzsensor für das Bett",
+              "in_bed_states": "Zustände für „im Bett“",
+              "empty_states": "Zustände für „Bett leer“",
+              "caregiver_states": "Zustände für „jemand ist beim Kind“"
+            },
+            "data_description": {
+              "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+              "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
+              "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
+              "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
+              "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer."
+            }
+          }
+        }
+      },
+      "room": {
+        "title": "Das Zimmer",
+        "description": "Hier ist alles optional. Lass weg, was du nicht hast.",
+        "data": {
+          "temperature_entity": "Raumtemperatur",
+          "humidity_entity": "Luftfeuchte",
+          "door_entity": "Türkontakt",
+          "presence_entity": "Bettsensor"
+        },
+        "data_description": {
+          "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+          "presence_entity": "Ein Sensor, der an ist, solange das Kind im Bett liegt, zum Beispiel eine Druckmatte. Damit kann sich die Überwachung selbst einschalten."
         }
       },
       "notify": {
         "title": "Wer benachrichtigt wird",
-        "description": "Kreuze die Handys an, die Alarme bekommen, und wähle falls vorhanden einen lokalen Alarm, der ohne Internet funktioniert. Mindestens eines von beiden ist nötig.\n\nDrücke danach auf der Geräteseite „Testalarm“: Home Assistant zeigt dann in seinen Benachrichtigungen, wohin der Alarm gegangen ist.",
+        "description": "Hake die Handys an, die Alarme bekommen sollen, und wähle, falls vorhanden, einen lokalen Alarm, der ohne Internet funktioniert. Mindestens eines von beiden ist nötig.\n\nDie nächste Seite schickt einen Testalarm an diese Handys. Er ist LAUT, auch bei stummem Handy.",
         "data": {
           "notify_services": "Handys",
           "local_alarm_entities": "Lokaler Alarm (Sirene, Licht, Schalter)"
@@ -74,6 +153,21 @@
           "notify_services": "Jedes Handy mit der Home-Assistant-App steht hier mit seinem Namen. Fehlt ein Handy? Öffne auf ihm die Home-Assistant-App und melde dich an; danach erscheint es hier. Andere Benachrichtigungsdienste, zum Beispiel eine Gruppe, stehen als notify.… in der Liste. Kritische Alarme gehen an alle, die hier angekreuzt sind.",
           "local_alarm_entities": "Wird eingeschaltet, wenn ein Alarm eine Minute unbeantwortet bleibt, oder sofort, wenn das Internet ausgefallen ist. Gehört ins Elternschlafzimmer, nie ins Kinderzimmer. Das Gerät muss in Home Assistant erreichbar sein: Eine Lampe, die am Wandschalter aus ist, bleibt dunkel."
         }
+      },
+      "test": {
+        "title": "Ist der Testalarm angekommen?",
+        "description": "Gesendet an: {sent}\nNicht erreicht: {failed}\n\nSchau auf jedes Handy. Es sollte geklingelt haben, auch wenn es stumm ist.",
+        "menu_options": {
+          "test_done": "Ja, auf jedem Handy und laut",
+          "test_again": "Noch einmal senden",
+          "test_help": "Er kam nicht an oder war stumm",
+          "notify": "Andere Handys wählen",
+          "test_later": "Ich prüfe das später"
+        }
+      },
+      "test_help": {
+        "title": "Er kam nicht an oder war stumm",
+        "description": "**Er kam nicht an**\n1. Öffne die Home-Assistant-App auf dem Handy und melde dich an.\n2. Erlaube der App in den Einstellungen des Handys Benachrichtigungen.\n3. Ist das Handy online?\n\n**Er kam an, aber ohne Ton**\n- iPhone: Home-Assistant-App, Einstellungen, Companion-App, Benachrichtigungen: kritische Hinweise erlauben.\n- Android: Öffne die Einstellungen des Benachrichtigungskanals „alarm_stream“ und erlaube Ton und das Übergehen von „Bitte nicht stören“.\n\nDie Taste schickt den Test noch einmal."
       },
       "ai": {
         "title": "KI-Bewertung (optional)",
@@ -89,7 +183,7 @@
       },
       "disclaimer": {
         "title": "Was CheckBaby ist und was nicht",
-        "description": "CheckBaby ist kein Medizinprodukt. Es kann den plötzlichen Kindstod nicht verhindern und kann ohne Vorwarnung ausfallen. Es unterstützt deine Aufsicht und die Regeln für sicheren Babyschlaf, ersetzt aber beides nicht. Behalte ein einfaches Babyphone als Rückfallebene.",
+        "description": "CheckBaby ist kein Medizinprodukt. Es kann den plötzlichen Kindstod nicht verhindern und kann ohne Vorwarnung ausfallen. Es unterstützt eure Aufsicht und die Regeln für sicheren Babyschlaf und ersetzt keins von beiden. Behaltet ein einfaches Babyfon als Reserve.\n\nDer Atembewegungs-Alarm ist ein Experiment und bleibt aus: Er wurde nicht an Babys geprüft. Kam euer Kind zu früh zur Welt oder hat es eine Erkrankung? Dann verlasst euch auf den Monitor und den Rat eurer Klinik, nie auf CheckBaby.",
         "data": {
           "acknowledged": "Ich habe das gelesen und verstanden"
         }
@@ -97,14 +191,15 @@
     },
     "error": {
       "duplicate_place": "Bitte einen eindeutigen Namen für den Schlafplatz wählen.",
-      "bad_engine_id": "1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.",
-      "bad_mqtt_name": "Den Namen genau wie in Frigate eingeben, ohne Leerzeichen, „/“, „+“ oder „#“.",
+      "bad_engine_id": "ID der Vital-Engine: 1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.",
+      "bad_mqtt_name": "Trag den Namen der Kamera oder Zone genau so ein wie in Frigate, ohne Leerzeichen, „/“, „+“ oder „#“.",
       "name_required": "Bitte einen Namen eingeben.",
-      "no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
+      "no_sound_source": "CheckBaby hat noch nichts zum Überwachen. Wähle eine Frigate-Kamera, einen Sensor, der Weinen erkennt, oder ein Radar.",
       "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
       "states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.",
       "states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.",
       "caregiver_needs_sensor": "Zustände für „Erwachsener am Bett“ brauchen als Anwesenheitssensor einen Sensor mit eigenen Zuständen, keinen binären Sensor.",
+      "choose_equipment": "Hake mindestens eine Kamera oder ein Radar an.",
       "no_alert_target": "Bitte mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen; sonst könnte kein Alarm jemanden erreichen.",
       "only_babysitter": "Das Handy ist nur unter „Handys der Babysitter“ angekreuzt und bekäme Alarme nur im Modus „Babysitter“. Kreuze mindestens eines unter „Handys“ an oder wähle einen lokalen Alarm.",
       "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder die KI-Aufgaben entfernen.",
@@ -131,7 +226,7 @@
       },
       "notify": {
         "title": "Wer benachrichtigt wird",
-        "description": "Kreuze die Handys an, die Alarme bekommen, und wähle falls vorhanden einen lokalen Alarm, der ohne Internet funktioniert. Mindestens eines von beiden ist nötig.\n\nDrücke danach auf der Geräteseite „Testalarm“: Home Assistant zeigt dann in seinen Benachrichtigungen, wohin der Alarm gegangen ist.",
+        "description": "Hake die Handys an, die Alarme bekommen sollen, und wähle, falls vorhanden, einen lokalen Alarm, der ohne Internet funktioniert. Mindestens eines von beiden ist nötig.\n\nDie nächste Seite schickt einen Testalarm an diese Handys. Er ist LAUT, auch bei stummem Handy.",
         "data": {
           "notify_services": "Handys",
           "local_alarm_entities": "Lokaler Alarm (Sirene, Licht, Schalter)",
@@ -195,115 +290,227 @@
       "step": {
         "user": {
           "title": "Schlafplatz hinzufügen",
-          "description": "Wo das Kind schläft, mit Kamera und Sensoren. Mindestens eine Überwachungsquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung, ein Wein-Sensor oder ein Vitalsensor (Radar oder Vital-Engine). Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
+          "description": "Hake an, was über das Kind wacht. Danach kommen nur die passenden Felder. Was in Home Assistant gefunden wurde, ist schon angehakt.",
+          "data": {
+            "equipment": "Am Bett"
+          }
+        },
+        "place": {
+          "title": "Schlafplatz",
+          "description": "Wo das Kind schläft. Weitere Schlafplätze lassen sich später hinzufügen.",
           "data": {
             "name": "Name des Schlafplatzes",
-            "frigate_camera": "Name der Frigate-Kamera",
-            "camera_entity": "Kamera-Entität",
-            "bed_zone": "Frigate-Zone des Bettes",
-            "door_entity": "Türkontakt",
-            "person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung",
-            "presence_entity": "Präsenzsensor für das Bett",
-            "in_bed_states": "Zustände für „im Bett“",
-            "empty_states": "Zustände für „Bett leer“",
-            "caregiver_states": "Zustände für „jemand ist beim Kind“",
-            "temperature_entity": "Raumtemperatur",
-            "humidity_entity": "Luftfeuchte",
-            "breath_rate_entity": "Atemraten-Sensor (Radar)",
+            "frigate_camera": "Kamera am Bett",
+            "camera_entity": "Kamera für das Bild",
+            "cry_entity": "Wein-Sensor",
             "vital_status_entity": "Vitalstatus-Sensor (Radar)",
             "vital_heartbeat_entity": "Vital-Heartbeat-Sensor (Radar)",
+            "breath_rate_entity": "Atemraten-Sensor (Radar)",
             "heart_rate_entity": "Herzraten-Sensor (Radar)",
             "distance_entity": "Abstandssensor (Radar)",
-            "bed_distance_min_cm": "Bett ab (Abstand)",
-            "bed_distance_max_cm": "Bett bis (Abstand)",
-            "engine_id": "ID der Vital-Engine",
-            "audio_stream_url": "Adresse des Ton-Streams",
-            "cry_entity": "Wein-Sensor",
-            "motion_entity": "Bewegungssensor",
-            "level_entity": "Geräuschpegel-Sensor"
+            "radar_device": "Radar"
           },
           "data_description": {
             "frigate_camera": "Der Name der Kamera in der Frigate-Konfiguration. Weinen, Geräuschpegel und Bewegung kommen per MQTT aus Frigate.",
             "camera_entity": "Für das Bild in Benachrichtigungen und für die KI-Bewertung.",
-            "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
-            "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
-            "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
-            "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
-            "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
-            "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
-            "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
-            "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+            "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst.",
             "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
             "vital_heartbeat_entity": "Optionaler fortlaufender Zähler der Radar-Firmware (zum Beispiel sensor.checkbaby_radar_crib_heartbeat). Belegt, dass der Vitalstatus-Sensor lebt, während sein Text unverändert bleibt (Home Assistant verwirft identische ESPHome-Textzustände).",
+            "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
             "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
-            "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
-            "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
-            "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
-            "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
-            "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
+            "radar_device": "Seine Sensoren werden von selbst übernommen. Das Radar gibt nur Hinweise; der Atembewegungs-Alarm bleibt aus."
+          }
+        },
+        "everything": {
+          "title": "Schlafplatz",
+          "description": "Alle Felder, in Gruppen. Mindestens eine Quelle ist nötig: eine Frigate-Kamera, ein Wein-Sensor, ein Radar oder die Vital-Engine. Alles andere ist optional.",
+          "data": {
+            "name": "Name des Schlafplatzes"
+          },
+          "sections": {
+            "camera": {
+              "name": "Kamera",
+              "description": "Frigate meldet Weinen, Lautstärke und Bewegung; die Kamera-Entität liefert das Bild.",
+              "data": {
+                "frigate_camera": "Name der Frigate-Kamera",
+                "camera_entity": "Kamera-Entität",
+                "bed_zone": "Frigate-Zone des Bettes",
+                "person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung",
+                "audio_stream_url": "Adresse des Ton-Streams",
+                "engine_id": "ID der Vital-Engine"
+              },
+              "data_description": {
+                "frigate_camera": "Der Name der Kamera in der Frigate-Konfiguration. Weinen, Geräuschpegel und Bewegung kommen per MQTT aus Frigate.",
+                "camera_entity": "Für das Bild in Benachrichtigungen und für die KI-Bewertung.",
+                "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
+                "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
+                "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
+                "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID."
+              }
+            },
+            "sound": {
+              "name": "Ton und Bewegung ohne Frigate",
+              "description": "Wird nur ohne Frigate-Kamera benutzt.",
+              "data": {
+                "cry_entity": "Wein-Sensor",
+                "level_entity": "Geräuschpegel-Sensor",
+                "motion_entity": "Bewegungssensor"
+              },
+              "data_description": {
+                "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
+              }
+            },
+            "radar": {
+              "name": "Radar",
+              "description": "Für Hinweise zur Atembewegung. Lass den Atembewegungs-Alarm aus.",
+              "data": {
+                "vital_status_entity": "Vitalstatus-Sensor (Radar)",
+                "vital_heartbeat_entity": "Vital-Heartbeat-Sensor (Radar)",
+                "breath_rate_entity": "Atemraten-Sensor (Radar)",
+                "heart_rate_entity": "Herzraten-Sensor (Radar)",
+                "distance_entity": "Abstandssensor (Radar)",
+                "bed_distance_min_cm": "Bett ab (Abstand)",
+                "bed_distance_max_cm": "Bett bis (Abstand)"
+              },
+              "data_description": {
+                "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
+                "vital_heartbeat_entity": "Optionaler fortlaufender Zähler der Radar-Firmware (zum Beispiel sensor.checkbaby_radar_crib_heartbeat). Belegt, dass der Vitalstatus-Sensor lebt, während sein Text unverändert bleibt (Home Assistant verwirft identische ESPHome-Textzustände).",
+                "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+                "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
+                "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
+                "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert."
+              }
+            },
+            "room": {
+              "name": "Zimmer und Bett",
+              "description": "Klima, Tür und ob das Kind im Bett liegt.",
+              "data": {
+                "temperature_entity": "Raumtemperatur",
+                "humidity_entity": "Luftfeuchte",
+                "door_entity": "Türkontakt",
+                "presence_entity": "Präsenzsensor für das Bett",
+                "in_bed_states": "Zustände für „im Bett“",
+                "empty_states": "Zustände für „Bett leer“",
+                "caregiver_states": "Zustände für „jemand ist beim Kind“"
+              },
+              "data_description": {
+                "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+                "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
+                "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
+                "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
+                "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer."
+              }
+            }
+          }
+        },
+        "room": {
+          "title": "Das Zimmer",
+          "description": "Hier ist alles optional. Lass weg, was du nicht hast.",
+          "data": {
+            "temperature_entity": "Raumtemperatur",
+            "humidity_entity": "Luftfeuchte",
+            "door_entity": "Türkontakt",
+            "presence_entity": "Bettsensor"
+          },
+          "data_description": {
+            "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+            "presence_entity": "Ein Sensor, der an ist, solange das Kind im Bett liegt, zum Beispiel eine Druckmatte. Damit kann sich die Überwachung selbst einschalten."
           }
         },
         "reconfigure": {
           "title": "Schlafplatz ändern",
-          "description": "Wo das Kind schläft, mit Kamera und Sensoren. Mindestens eine Überwachungsquelle ist nötig: eine Frigate-Kamera mit Audio-Erkennung, ein Wein-Sensor oder ein Vitalsensor (Radar oder Vital-Engine). Alles andere ist optional. Weitere Schlafplätze lassen sich später hinzufügen.",
+          "description": "Alle Felder, in Gruppen. Mindestens eine Quelle ist nötig: eine Frigate-Kamera, ein Wein-Sensor, ein Radar oder die Vital-Engine. Alles andere ist optional.",
           "data": {
-            "name": "Name des Schlafplatzes",
-            "frigate_camera": "Name der Frigate-Kamera",
-            "camera_entity": "Kamera-Entität",
-            "bed_zone": "Frigate-Zone des Bettes",
-            "door_entity": "Türkontakt",
-            "person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung",
-            "presence_entity": "Präsenzsensor für das Bett",
-            "in_bed_states": "Zustände für „im Bett“",
-            "empty_states": "Zustände für „Bett leer“",
-            "caregiver_states": "Zustände für „jemand ist beim Kind“",
-            "temperature_entity": "Raumtemperatur",
-            "humidity_entity": "Luftfeuchte",
-            "breath_rate_entity": "Atemraten-Sensor (Radar)",
-            "vital_status_entity": "Vitalstatus-Sensor (Radar)",
-            "vital_heartbeat_entity": "Vital-Heartbeat-Sensor (Radar)",
-            "heart_rate_entity": "Herzraten-Sensor (Radar)",
-            "distance_entity": "Abstandssensor (Radar)",
-            "bed_distance_min_cm": "Bett ab (Abstand)",
-            "bed_distance_max_cm": "Bett bis (Abstand)",
-            "engine_id": "ID der Vital-Engine",
-            "audio_stream_url": "Adresse des Ton-Streams",
-            "cry_entity": "Wein-Sensor",
-            "motion_entity": "Bewegungssensor",
-            "level_entity": "Geräuschpegel-Sensor"
+            "name": "Name des Schlafplatzes"
           },
-          "data_description": {
-            "frigate_camera": "Der Name der Kamera in der Frigate-Konfiguration. Weinen, Geräuschpegel und Bewegung kommen per MQTT aus Frigate.",
-            "camera_entity": "Für das Bild in Benachrichtigungen und für die KI-Bewertung.",
-            "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
-            "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
-            "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
-            "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
-            "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
-            "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
-            "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer.",
-            "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
-            "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
-            "vital_heartbeat_entity": "Optionaler fortlaufender Zähler der Radar-Firmware (zum Beispiel sensor.checkbaby_radar_crib_heartbeat). Belegt, dass der Vitalstatus-Sensor lebt, während sein Text unverändert bleibt (Home Assistant verwirft identische ESPHome-Textzustände).",
-            "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
-            "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
-            "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert.",
-            "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID.",
-            "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
-            "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
+          "sections": {
+            "camera": {
+              "name": "Kamera",
+              "description": "Frigate meldet Weinen, Lautstärke und Bewegung; die Kamera-Entität liefert das Bild.",
+              "data": {
+                "frigate_camera": "Name der Frigate-Kamera",
+                "camera_entity": "Kamera-Entität",
+                "bed_zone": "Frigate-Zone des Bettes",
+                "person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung",
+                "audio_stream_url": "Adresse des Ton-Streams",
+                "engine_id": "ID der Vital-Engine"
+              },
+              "data_description": {
+                "frigate_camera": "Der Name der Kamera in der Frigate-Konfiguration. Weinen, Geräuschpegel und Bewegung kommen per MQTT aus Frigate.",
+                "camera_entity": "Für das Bild in Benachrichtigungen und für die KI-Bewertung.",
+                "bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
+                "person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
+                "audio_stream_url": "Wird von der Ton-Weiterleitung auf dem Lautsprecher der Eltern abgespielt, zum Beispiel ein Ton-Stream aus go2rtc.",
+                "engine_id": "Nur mit der CheckBaby-Vital-Engine: die dort eingestellte ID."
+              }
+            },
+            "sound": {
+              "name": "Ton und Bewegung ohne Frigate",
+              "description": "Wird nur ohne Frigate-Kamera benutzt.",
+              "data": {
+                "cry_entity": "Wein-Sensor",
+                "level_entity": "Geräuschpegel-Sensor",
+                "motion_entity": "Bewegungssensor"
+              },
+              "data_description": {
+                "cry_entity": "Alternative zu Frigate, zum Beispiel die Wein-Erkennung der Kamera selbst."
+              }
+            },
+            "radar": {
+              "name": "Radar",
+              "description": "Für Hinweise zur Atembewegung. Lass den Atembewegungs-Alarm aus.",
+              "data": {
+                "vital_status_entity": "Vitalstatus-Sensor (Radar)",
+                "vital_heartbeat_entity": "Vital-Heartbeat-Sensor (Radar)",
+                "breath_rate_entity": "Atemraten-Sensor (Radar)",
+                "heart_rate_entity": "Herzraten-Sensor (Radar)",
+                "distance_entity": "Abstandssensor (Radar)",
+                "bed_distance_min_cm": "Bett ab (Abstand)",
+                "bed_distance_max_cm": "Bett bis (Abstand)"
+              },
+              "data_description": {
+                "vital_status_entity": "Optionaler Text-Sensor, der periodic, gross_motion, no_motion, bed_empty oder unusable meldet (zum Beispiel von CheckBabys eigener MR60BHA2-ESPHome-Firmware). Hat Vorrang vor der reinen Atemrate.",
+                "vital_heartbeat_entity": "Optionaler fortlaufender Zähler der Radar-Firmware (zum Beispiel sensor.checkbaby_radar_crib_heartbeat). Belegt, dass der Vitalstatus-Sensor lebt, während sein Text unverändert bleibt (Home Assistant verwirft identische ESPHome-Textzustände).",
+                "breath_rate_entity": "Atemzüge pro Minute, zum Beispiel von einem 60-GHz-Radarsensor. Dient dem Atembewegungs-Hinweis.",
+                "distance_entity": "Der Abstand vom Radar zur erkannten Person, beim MR60BHA2 „Distance to detection object“. Jemand gilt als im Bett, solange der Wert zwischen den beiden Werten unten liegt: 10 Sekunden bis „im Bett“, 60 Sekunden bis „leer“. Ohne frischen Messwert gilt das Bett als unbekannt, nie als leer.",
+                "bed_distance_min_cm": "Miss es aus: leg dich ins Bett (oder eine Puppe) und lies den Abstand ab, den das Radar zeigt. Lass auf beiden Seiten etwas Luft.",
+                "bed_distance_max_cm": "Ein Elternteil neben dem Bett sollte weiter weg sein als dieser Wert."
+              }
+            },
+            "room": {
+              "name": "Zimmer und Bett",
+              "description": "Klima, Tür und ob das Kind im Bett liegt.",
+              "data": {
+                "temperature_entity": "Raumtemperatur",
+                "humidity_entity": "Luftfeuchte",
+                "door_entity": "Türkontakt",
+                "presence_entity": "Präsenzsensor für das Bett",
+                "in_bed_states": "Zustände für „im Bett“",
+                "empty_states": "Zustände für „Bett leer“",
+                "caregiver_states": "Zustände für „jemand ist beim Kind“"
+              },
+              "data_description": {
+                "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+                "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
+                "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
+                "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
+                "caregiver_states": "Optional. Die Zustände, die bedeuten, dass ein Erwachsener am Bett ist, zum Beispiel: erwachsener. Die Alarme, die das Kind betreffen, pausieren dann wie bei offener Tür. Ein solcher Zustand macht das Bett außerdem unbekannt, nicht leer."
+              }
+            }
           }
         }
       },
       "error": {
         "duplicate_place": "Bitte einen eindeutigen Namen für den Schlafplatz wählen.",
-        "bad_engine_id": "1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.",
-        "bad_mqtt_name": "Den Namen genau wie in Frigate eingeben, ohne Leerzeichen, „/“, „+“ oder „#“.",
+        "bad_engine_id": "ID der Vital-Engine: 1 bis 64 Buchstaben (A-Z), Ziffern, Unterstriche oder Bindestriche verwenden.",
+        "bad_mqtt_name": "Trag den Namen der Kamera oder Zone genau so ein wie in Frigate, ohne Leerzeichen, „/“, „+“ oder „#“.",
         "name_required": "Bitte einen Namen eingeben.",
-        "no_sound_source": "Bitte eine Frigate-Kamera, einen Wein-Sensor oder einen Vitalsensor (Radar oder Vital-Engine) angeben: Sonst hat CheckBaby nichts zu überwachen.",
+        "no_sound_source": "CheckBaby hat noch nichts zum Überwachen. Wähle eine Frigate-Kamera, einen Sensor, der Weinen erkennt, oder ein Radar.",
         "bad_distance_window": "„Bett bis“ muss größer sein als „Bett ab“.",
         "states_required": "Ein Sensor als Präsenzsensor braucht beide Listen: die Zustände für „im Bett“ und die für „Bett leer“.",
         "states_overlap": "Ein Zustand kann nicht zugleich „im Bett“ und „Bett leer“ bedeuten.",
-        "caregiver_needs_sensor": "Zustände für „Erwachsener am Bett“ brauchen als Anwesenheitssensor einen Sensor mit eigenen Zuständen, keinen binären Sensor."
+        "caregiver_needs_sensor": "Zustände für „Erwachsener am Bett“ brauchen als Anwesenheitssensor einen Sensor mit eigenen Zuständen, keinen binären Sensor.",
+        "choose_equipment": "Hake mindestens eine Kamera oder ein Radar an."
       },
       "abort": {
         "reconfigure_successful": "Der Schlafplatz wurde geändert."
@@ -643,6 +850,15 @@
     }
   },
   "selector": {
+    "equipment": {
+      "options": {
+        "frigate": "Eine Kamera in Frigate (erkennt Weinen)",
+        "camera": "Eine andere Kamera mit Wein-Sensor",
+        "radar": "Ein Radar, zum Beispiel das Seeed MR60BHA2 (experimentell)",
+        "room": "Sensoren im Zimmer: Temperatur, Luftfeuchte, Tür oder Bett",
+        "everything": "Alle Felder zeigen (für Fortgeschrittene)"
+      }
+    },
     "test_level": {
       "options": {
         "warning": "Warnung",

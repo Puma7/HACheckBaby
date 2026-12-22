@@ -86,7 +86,7 @@ flowchart LR
 
 ## Key Features
 
-- **5-Step UI Setup (Zero YAML Required):** Configure child profile (newborn / infant / toddler), sleep places (multiple places per child, multiple children), notification phones via checkboxes, optional AI task, and intended-use acknowledgement directly in Home Assistant.
+- **Guided setup (zero YAML):** Tick what you have (camera, radar, room sensors) and answer only the questions for it. Frigate cameras and radar devices are found by themselves, and a test alert goes to your phones before the setup ends. Configure child profile (newborn / infant / toddler), sleep places (multiple places per child, multiple children), notification phones via checkboxes, optional AI task, and intended-use acknowledgement directly in Home Assistant.
 - **Flexible Sources — Including Radar-Only Mode:** Works with Frigate over MQTT (`audio/crying`, `audio/yell`, `audio/scream`, `audio/cough`, `audio/dBFS`, `status/audio`, motion, person, pet in bed zone), plain Home Assistant entities, or a **radar/vital source alone** without camera or microphone.
 - **Child State & Learned Noise Floor:** Tracks `asleep`, `restless`, `awake`, `crying`, `attended`, `not_in_bed`, and `unknown` based on durations rather than single blips, while adapting to continuous white noise automatically.
 - **Three-Tier Alert Escalation:**
@@ -159,7 +159,7 @@ Step-by-step instructions and the first function test are in [**Installation**](
 
 | Guide | Topics Covered |
 |---|---|
-| [Installation](docs/en/installation.md) | Requirements, HACS/Marketplace install, 5-step setup, first function test |
+| [Installation](docs/en/installation.md) | Requirements, HACS/Marketplace install, guided setup, first function test |
 | [Frigate](docs/en/frigate.md) | MQTT topics, Frigate audio config, running without Frigate |
 | [How it works](docs/en/how-it-works.md) | Child states, alert levels, escalation, watchdog, noise floor, privacy mode |
 | [Entities and actions](docs/en/entities-and-actions.md) | Complete reference of all entities, actions, and return values |
