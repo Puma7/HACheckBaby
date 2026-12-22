@@ -72,6 +72,10 @@ class Result:
 # Still pictures: up to 0.19 with white noise, mostly below 0.45 after compression.
 IRREGULAR_SHARE = 0.5
 
+# Amplitude of a rhythm, relative to the jumps of the picture at keyframes, up to which
+# the encoder alone can make it. Still pictures: up to 0.31.
+KEYFRAME_SHARE = 0.35
+
 # How long recognised strong breathing explains movement above the gross threshold.
 BREATHING_GRACE_S = 3.0
 
@@ -118,6 +122,7 @@ class _Sample(NamedTuple):
     motion: float
     gross: bool
     limit: float  # motion above which this frame counts as gross
+    keyframe: bool = False
 
 
 _NOT_PERIODIC = Periodicity(0.0, 0.0, 0.0)
@@ -264,6 +269,30 @@ def moves_irregularly(t: FloatArray, features: FloatArray, config: SignalConfig)
     return float(strengths[0]) > IRREGULAR_SHARE * float(strengths.sum()) and amplitude > 3.0 * config.min_amplitude
 
 
+def comes_from_keyframes(
+    t: FloatArray, features: FloatArray, keyframes: npt.NDArray[np.bool_], found: Periodicity
+) -> bool:
+    """Whether the rhythm that was found may be the encoder pulsing, not the child.
+
+    Every keyframe is encoded afresh. At a low bitrate the picture jumps a
+    little each time, which is periodic at the keyframe rate and its harmonics,
+    or at multiples of half that rate if the encoder alternates between two.
+    Such a rhythm is weak for the size of the jumps. Breathing at the same rate
+    moves the picture between the keyframes as well, and is stronger.
+    """
+    at = np.flatnonzero(keyframes)
+    if at.size < 2 or at.size == t.size:
+        return False
+    keyframe_rate = 60.0 * (at.size - 1) / float(t[at[-1]] - t[at[0]])
+    multiple = 0.5 * max(1, round(2.0 * found.rate / keyframe_rate))
+    if abs(found.rate - multiple * keyframe_rate) > 60.0 / float(t[-1] - t[0]):
+        return False
+    change = (np.diff(features, axis=0) ** 2).mean(axis=1)
+    pulse = keyframes[1:]
+    jump = float(np.sqrt(max(0.0, change[pulse].mean() - change[~pulse].mean())))  # RMS beyond an ordinary frame
+    return found.amplitude < KEYFRAME_SHARE * jump
+
+
 def _measure(frame: FloatArray, config: SignalConfig) -> tuple[FloatArray | None, float, str]:
     """Return (block features, expected noise in the motion measure, fault).
 
@@ -322,15 +351,15 @@ class BreathingAnalyzer:
         self._last_ts = self._previous = self._same_since = self._breathing = None
         self._fault = ""
 
-    def add_frame(self, ts: float, frame: npt.ArrayLike) -> None:
+    def add_frame(self, ts: float, frame: npt.ArrayLike, *, keyframe: bool = False) -> None:
         """Add one grayscale frame (2-D, grey levels 0..255) taken at ``ts`` seconds."""
         try:
-            self._add_frame(ts, frame)
+            self._add_frame(ts, frame, keyframe)
         except Exception:
             self.reset()
             raise
 
-    def _add_frame(self, ts: float, frame: npt.ArrayLike) -> None:
+    def _add_frame(self, ts: float, frame: npt.ArrayLike, keyframe: bool) -> None:
         if not np.isfinite(ts):
             raise ValueError("frame timestamp must be finite")
         image = np.asarray(frame, dtype=np.float64)
@@ -371,7 +400,7 @@ class BreathingAnalyzer:
         gross = motion > limit
         if reference is not None and (seen := self._recent_breathing(ts, features)) is not None:
             gross = _is_more_than_breathing(seen, features, features - reference.features, limit)
-        self._samples.append(_Sample(ts, features, motion, gross, limit))
+        self._samples.append(_Sample(ts, features, motion, gross, limit, keyframe))
         while self._samples[0].ts < ts - cfg.window_s:
             self._samples.popleft()
 
@@ -400,27 +429,27 @@ class BreathingAnalyzer:
             return _unusable("irregular_timestamps")
         features = np.stack([s.features for s in run])
         found = estimate_periodicity(ts, features, cfg)
-        if found.uncertain == "band_edge":
+        # The latest min_window_s on their own: what is still going on.
+        i = max(0, int(np.searchsorted(ts, ts[-1] - cfg.min_window_s, side="right")) - 1)
+        recent = estimate_periodicity(ts[i:], features[i:], cfg) if _regular(ts[i:], cfg) else _UNRESOLVED
+        faded = i > 0 and not recent.uncertain and recent.confidence < cfg.periodic_confidence
+        if found.uncertain == "band_edge" and faded and recent.amplitude < cfg.min_amplitude:
             # A decaying peak from motion that ended many seconds ago can drift
             # across a boundary. Only an independently quiet, complete recent
             # window can resolve that case. An ongoing edge tone stays uncertain.
-            i = int(np.searchsorted(ts, ts[-1] - cfg.min_window_s, side="right")) - 1
-            if i > 0 and _regular(ts[i:], cfg):
-                recent = estimate_periodicity(ts[i:], features[i:], cfg)
-                if (
-                    not recent.uncertain
-                    and recent.confidence < cfg.periodic_confidence
-                    and recent.amplitude < cfg.min_amplitude
-                ):
-                    found = recent
+            found = recent
         if found.uncertain:
             return _unusable(found.uncertain)
         if found.confidence >= cfg.periodic_confidence and found.amplitude >= cfg.min_amplitude:
-            return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic", observed_at)
+            if not comes_from_keyframes(ts, features, np.array([s.keyframe for s in run]), found):
+                return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic", observed_at)
+            # Breathing that ended fades from the window until only the pulses
+            # are left. Nothing else is periodic any more by then.
+            if not faded:
+                return _unusable("keyframes")
         if moves_below_band(ts, features, cfg):
             return _unusable("below_band")
-        recent = ts >= ts[-1] - cfg.min_window_s
-        if moves_irregularly(ts[recent], features[recent], cfg):
+        if moves_irregularly(ts[i:], features[i:], cfg):
             return _unusable("irregular")
         return Result(Status.NO_MOTION, None, found.confidence, motion, "no_motion", observed_at)
 

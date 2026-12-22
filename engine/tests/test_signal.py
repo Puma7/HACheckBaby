@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from helpers import analyze, breathing, check_invariants, irregular_breathing, statuses, through_encoder
 
-from checkbaby_engine.capture import SyntheticSource
+from checkbaby_engine.capture import Image, SyntheticSource
 from checkbaby_engine.signal import (
     BreathingAnalyzer,
     SignalConfig,
@@ -128,14 +128,32 @@ def test_a_compressed_still_picture_is_not_irregular_breathing() -> None:
     # The errors of the encoder are not white: a still scene has several times
     # more power inside the band than above it.
     scene = SyntheticSource(duration_s=50.0, width=320, height=240, seed=1)
-    analyzer = BreathingAnalyzer()
-    reasons = []
-    for i, (t, image, _) in enumerate(through_encoder(scene, kbit=80, keyframe_s=1.5)):
-        analyzer.add_frame(1_000.0 + t, image)
-        if t >= READY and i % 8 == 0:
-            reasons.append(analyzer.evaluate(1_000.0 + t).reason)
+    reasons = _play(through_encoder(scene, kbit=80, keyframe_s=1.5), keyframes_known=False)
     assert "irregular" not in reasons
     assert reasons.count("no_motion") >= 0.9 * len(reasons)
+
+
+def _play(clip: list[tuple[float, Image, bool]], keyframes_known: bool = True) -> list[str]:
+    """Reasons, once per second, for a clip of 8 frames per second."""
+    analyzer = BreathingAnalyzer()
+    reasons = []
+    for i, (t, image, keyframe) in enumerate(clip):
+        analyzer.add_frame(1_000.0 + t, image, keyframe=keyframe and keyframes_known)
+        if t >= READY and i % 8 == 0:
+            reasons.append(analyzer.evaluate(1_000.0 + t).reason)
+    return reasons
+
+
+def test_a_still_picture_that_pulses_with_the_keyframes_is_not_breathing() -> None:
+    clip = through_encoder(SyntheticSource(duration_s=50.0, width=320, height=240, seed=1), kbit=60, keyframe_s=1.5)
+    assert _play(clip, keyframes_known=False).count("periodic") >= 8
+    reasons = _play(clip)
+    assert "periodic" not in reasons and "keyframes" in reasons
+
+
+def test_breathing_at_the_keyframe_rate_is_still_found() -> None:
+    scene = SyntheticSource(breathing(40.0, 1.0), duration_s=30.0, width=320, height=240, seed=1)
+    assert set(_play(through_encoder(scene, kbit=60, keyframe_s=1.5))) == {"periodic"}
 
 
 # --- gross motion -------------------------------------------------------------

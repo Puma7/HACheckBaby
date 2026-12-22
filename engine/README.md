@@ -69,7 +69,7 @@ establish live monitoring with this contract. The live prefix is fixed at `check
 | `periodic` | Breathing-like periodic motion with sufficient confidence. |
 | `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. Breathing with a rhythm seen from close up is `periodic` instead. |
 | `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion nor a slower regular or an irregular movement in them. |
-| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, a regular movement slower than the band (`below_band`), or a movement in the band without a steady rhythm (`irregular`). The log names the reason on every change. |
+| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, a regular movement slower than the band (`below_band`), a movement in the band without a steady rhythm (`irregular`), or a rhythm that the encoder may have made (`keyframes`). The log names the reason on every change. |
 
 Consequences worth knowing on the consuming side:
 
@@ -198,8 +198,20 @@ Known open points:
   adults trying the engine on themselves with the default band.
 - **Aliasing:** a vibration faster than half the camera frame rate can still alias into the band
   at acquisition. Keeping the native cadence avoids introducing another downsampling step.
-- **H.264 keyframe pulsing:** some cameras change the picture slightly at every keyframe, every one
-  to four seconds. That is periodic and in the band. Not examined yet.
+- **Keyframe pulsing:** at a low bitrate the picture jumps a little at every keyframe, usually every one
+  to four seconds. That is periodic and in the band. A rhythm at a multiple of half the keyframe rate
+  that is no stronger than those jumps can make is `unusable` (`keyframes`), so very weak breathing at
+  such a rate is `unusable` too. In 157 still clips (H.264 and MPEG-4, 46 to 403 kbit/s) this left 32
+  false `periodic` reports of 533. The rest come from the bitrate control of the encoder, only at
+  100 kbit/s and below.
+- **Low bitrate hides stops:** the slow changes of a compressed still picture can look like a movement
+  below the band (`below_band`), and a stop then does not count. In synthetic clips (640 x 360, 10 fps,
+  region of 40 x 30 % of the picture) Home Assistant's rule counted 3 of 23 stops at 100 kbit/s, 7 of
+  24 at 200 kbit/s and all 12 at 400 kbit/s.
+- **Camera settings that follow from this:** for a sub-stream of 640 x 360 at 10 fps set at least
+  200 kbit/s, better 400 kbit/s, and a keyframe interval of about 0.5 s, which is 120 per minute and
+  outside the breathing band. If the camera cannot do that, raise the bitrate rather than lengthen the
+  interval. These numbers come from two software encoders, not from real cameras.
 - **Frozen picture versus perfectly still scene:** identical frames for 5 s are `unusable`
   (`frozen`), on the assumption that a live sensor always has some noise. A camera whose noise
   reduction and encoder deliver bit-identical frames of a still scene would therefore be `unusable`
@@ -260,6 +272,8 @@ Tested, automatically (`pytest`, synthetic data only):
   strong enough to exceed the gross motion threshold (0.3 to 1.5 px at 25, 40 and 60 per minute).
 - Irregular breathing (breath length varying by 20 to 40 %) is hardly ever `no_motion`, its stop is, and
   a still scene after low-bitrate MPEG-4 compression is not taken for irregular breathing.
+- A still scene that pulses with the keyframes of a low-bitrate MPEG-4 stream is not `periodic`;
+  breathing at exactly the keyframe rate still is.
 - Movement at 6 to 20 per minute is never `no_motion`. Settling after a movement is.
 - Gross motion, a single twitch and a slow turn are reported as `gross_motion`, and breathing is
   found again afterwards. Strong breathing whose breaths vary by 5 to 10 % is `periodic`, its stop is
