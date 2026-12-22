@@ -7,7 +7,7 @@ import sys
 from typing import Any
 
 from .profiles import AgeProfile
-from .types import ON_DUTY_ALL, Mode, Sensitivity, VitalFusion
+from .types import ON_DUTY_ALL, AutoArmMode, Mode, Sensitivity, VitalFusion
 
 SENSITIVITY_FACTOR = {Sensitivity.LOW: 2.0, Sensitivity.MEDIUM: 1.0, Sensitivity.HIGH: 0.5}
 
@@ -18,6 +18,7 @@ LIMITS: dict[str, tuple[float, float]] = {
     "ai_interval_min": (2, 60), "temp_min": (10, 22), "temp_max": (18, 30),
     "humidity_min": (20, 50), "humidity_max": (45, 80),
     "escalate_s": (60, 600), "morning_report_hour": (0, 12), "function_test_days": (0, 90),
+    "auto_arm_from": (0, 1439), "auto_arm_to": (0, 1439),
 }
 
 _PAIRS = (("temp_min", "temp_max"), ("humidity_min", "humidity_max"))
@@ -35,7 +36,7 @@ def _checked(name: str, default: Any, value: Any, *, stored: bool) -> Any:
         low, high = LIMITS.get(name, (0.0, sys.float_info.max))
         if type(value) in (float, int) and low <= value <= high:
             return float(value)
-    elif isinstance(default, (Mode, Sensitivity, VitalFusion)):
+    elif isinstance(default, (Mode, Sensitivity, VitalFusion, AutoArmMode)):
         if isinstance(value, type(default)) or (stored and isinstance(value, str)):
             return type(default)(value)
     elif name == "on_duty" and stored and type(value) is int:
@@ -83,6 +84,11 @@ class Settings:
     tired_note: bool = False
     # Send the morning report at this local hour (7.5 = 07:30); 0 = never.
     morning_report_hour: float = 7.0
+    # Monitoring switches by itself: never, daily between two times, or with the child in bed.
+    auto_arm: AutoArmMode = AutoArmMode.OFF
+    # Minutes after local midnight.
+    auto_arm_from: float = 19 * 60.0
+    auto_arm_to: float = 7 * 60.0
 
     def cry_warning_delay(self) -> float:
         """Seconds of crying before a warning, scaled by sensitivity and mode."""
@@ -97,6 +103,8 @@ class Settings:
             _checked(item.name, item.default, getattr(self, item.name), stored=False)
         if self.temp_min > self.temp_max or self.humidity_min > self.humidity_max:
             raise ValueError("The lower limit must not exceed the upper limit")
+        if self.auto_arm_from == self.auto_arm_to:
+            raise ValueError("The schedule must not end when it begins")
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable copy."""
@@ -135,6 +143,9 @@ class Settings:
                 rejected.update((lower, upper))
                 setattr(result, lower, getattr(cls, lower))
                 setattr(result, upper, getattr(cls, upper))
+        if result.auto_arm_from == result.auto_arm_to:
+            rejected.update(("auto_arm_from", "auto_arm_to"))
+            result.auto_arm_from, result.auto_arm_to = cls.auto_arm_from, cls.auto_arm_to
         return result, rejected
 
 

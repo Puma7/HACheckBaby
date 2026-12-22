@@ -34,6 +34,7 @@ from homeassistant.util.unit_conversion import DistanceConverter
 from .ai_policy import Budget
 from .ai_schema import INSTRUCTIONS, STRUCTURE, Assessment, parse_assessment
 from .alerts import Notification
+from .auto_arm import AutoArm, window_id
 from .const import (
     ACTION_ACK,
     ACTION_SNOOZE,
@@ -96,9 +97,9 @@ from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
 from .settings import Settings
 from .signals import VITAL_STALE_S, Flag, engine_observation
-from .texts import assessment_text, function_test_text, state_name, text
+from .texts import assessment_text, auto_arm_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
-from .types import AlertKind, AlertLevel, Audience, ChildState, Stage
+from .types import AlertKind, AlertLevel, Audience, AutoArmMode, ChildState, Stage
 from .relay import AudioRelay
 from .vox import VoxAction
 
@@ -186,6 +187,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.settings = Settings()
         self.monitor = Monitor(self.settings, self._now())
         self.notifier = Notifier(hass, self)
+        self.auto_arm = AutoArm()
         self.relay = AudioRelay(hass, self._schedule_save)
         self._leftovers_cleared = False
         self.budget = Budget(int(entry.options.get(CONF_AI_BUDGET, DEFAULT_AI_BUDGET)))
@@ -300,6 +302,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 self._notify_settings_review()
             self.monitor = Monitor(self.settings, now)
             self.monitor.restore(stored)
+            self.auto_arm.restore(stored.get("auto_arm"))
             self.notifier.restore_outputs(stored)
             # Playing until the monitor says otherwise, which it does at once in a quiet room.
             self.monitor.vox.playing = self.relay.restore(stored)
@@ -351,6 +354,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             "relay_player": self.relay.player,
             "relay_stream": self.relay.stream,
             "settings_review": sorted(self._settings_review),
+            "auto_arm": self.auto_arm.to_dict(),
         }
 
     def _notify_settings_review(self) -> None:
@@ -1165,6 +1169,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
         self.monitor.tick(now, self.profile)
+        # After the evaluation: switching off needs the state and the alerts of this moment.
+        switched = self._auto_arm(now)
 
         if (
             not self._leftovers_cleared
@@ -1223,7 +1229,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         snapshot = self.monitor.snapshot(now, *self._day_and_night_start())
         self._update_nights(snapshot, now)
         self._gentle_notes(now)
-        changed = snapshot != self.data or self.heart_rate != self._shown_heart_rate
+        changed = switched or snapshot != self.data or self.heart_rate != self._shown_heart_rate
         # The heart rate is not part of the snapshot; its entity follows it all the same.
         if changed or now - self._last_refresh >= _REFRESH_SECONDS:
             self._last_refresh = now
@@ -1235,6 +1241,48 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         ):
             self._saved_key = save_key
             self._schedule_save()
+
+    @property
+    def bed_known(self) -> bool:
+        """True if a source of the active place can tell whether the child is in bed."""
+        place = self.active_place
+        return place is not None and bool(place.presence_entity or place.distance_entity or place.vital_status_entity)
+
+    def _auto_arm(self, now: float) -> bool:
+        """Switch Monitoring by schedule or bed; True if it was switched."""
+        settings = self.settings
+        action = self.auto_arm.update(
+            settings.auto_arm,
+            armed=settings.armed,
+            window=window_id(dt_util.now(), settings.auto_arm_from, settings.auto_arm_to),
+            in_bed=self.monitor.signals.presence,
+            state=self.monitor.state,
+            unanswered=self.monitor.alerts.needs_attention() or bool(self.monitor.serious_problems()),
+            now=now,
+        )
+        if action is None:
+            return False
+        self._forget_context()
+        settings.armed = action.armed
+        self._schedule_save()
+        # Switched on in privacy mode, nothing is watched: that must not look like a normal start.
+        blind = action.armed and settings.privacy
+        self.config_entry.async_create_background_task(
+            self.hass,
+            self.notifier.async_send_text(
+                auto_arm_text(self.language, self.child_name, action, privacy=blind),
+                topic="auto_arm",
+                level=AlertLevel.WARNING if blind else AlertLevel.INFO,
+            ),
+            f"{DOMAIN} auto arm note",
+        )
+        return True
+
+    def _forget_context(self) -> None:
+        """What a running AI check was asked for no longer applies."""
+        self._context += 1
+        self._last_frame = None
+        self.monitor.invalidate_assessment()
 
     def _gentle_notes(self, now: float) -> None:
         """Information pushes that are switched on: awake but calm, tired window begins.
@@ -1568,12 +1616,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             replace(self.settings, **{name: value}).validate()
         except (TypeError, ValueError) as err:
             raise HomeAssistantError(text(self.language, "setting_rejected")) from err
+        if name == "auto_arm" and value is AutoArmMode.IN_BED and not self.bed_known:
+            raise HomeAssistantError(text(self.language, "auto_arm_no_bed_sensor"))
         if name == "active_place" and (value not in self.places or self.monitor.alerts.needs_attention()):
             raise HomeAssistantError("Choose an existing place and acknowledge outstanding alerts first")
         if name in ("active_place", "privacy", "armed", "ai_enabled"):
-            self._context += 1
-            self._last_frame = None
-            self.monitor.invalidate_assessment()
+            self._forget_context()
+        if name == "armed":
+            self.auto_arm.by_hand()
         setattr(self.settings, name, value)
         if name in self._settings_review or "snooze_until" in self._settings_review:
             # A discarded transient snooze has no editable entity of its own.

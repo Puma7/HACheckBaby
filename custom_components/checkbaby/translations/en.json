@@ -564,6 +564,14 @@
           "all": "All sources"
         }
       },
+      "auto_arm": {
+        "name": "Switch Monitoring on by itself",
+        "state": {
+          "off": "Never, by hand only",
+          "schedule": "By schedule",
+          "in_bed": "When the child is in bed"
+        }
+      },
       "on_duty": {
         "name": "On duty",
         "state": {
@@ -572,6 +580,14 @@
       },
       "active_place": {
         "name": "Active sleep place"
+      }
+    },
+    "time": {
+      "auto_arm_from": {
+        "name": "Schedule: Monitoring from"
+      },
+      "auto_arm_to": {
+        "name": "Schedule: Monitoring until"
       }
     },
     "button": {

@@ -79,6 +79,14 @@ class VitalFusion(StrEnum):
     ALL = "all"
 
 
+class AutoArmMode(StrEnum):
+    """When Monitoring switches on and off by itself."""
+
+    OFF = "off"
+    SCHEDULE = "schedule"
+    IN_BED = "in_bed"
+
+
 class Audience(StrEnum):
     """Who a notification goes to."""
 

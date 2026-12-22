@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Easier every day
+
+- **Monitoring can switch itself on**, by schedule or when the child is in bed. It switches off only what it switched on itself, never with an unanswered alert or an unknown state, and tells the phone on duty about every change. New select **Switch Monitoring on by itself** and two times for the schedule; off by default. See [Monitoring that switches itself on](docs/en/entities-and-actions.md#monitoring-that-switches-itself-on).
+
 ## 0.0.7
 
 **In short:** this release makes alerts harder to lose. A sensor that drops out no longer ends an alert, further faults after "Seen" are reported again, and every configured sensor is watched. After updating, press **Test alert** once and look at **Monitoring problems**: a sensor that has been missing unnoticed now shows up there. Leave the breathing-movement alert off. Read [Before upgrading](#before-upgrading) if you use the video engine or a radar.

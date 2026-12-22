@@ -93,9 +93,26 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 |---|---|---|---|
 | Modus | `select.baby_modus` | `night` (Nacht), `nap` (Nickerchen), `babysitter` | Siehe [So funktioniert es](how-it-works.md#modi-und-empfindlichkeit). |
 | Empfindlichkeit | `select.baby_empfindlichkeit` | `low` (Niedrig), `medium` (Mittel), `high` (Hoch) | Verdoppelt, belässt oder halbiert die Wein-Dauer bis zur Warnung. |
+| Überwachung automatisch einschalten | `select.baby_uberwachung_automatisch_einschalten` | `off` (Nie, nur von Hand), `schedule` (Nach Zeitplan), `in_bed` (Wenn das Kind im Bett liegt) | Siehe [Überwachung, die sich selbst einschaltet](#überwachung-die-sich-selbst-einschaltet). Standard `off`. |
 | Vitalquellen müssen übereinstimmen | `select.baby_vitalquellen_mussen_ubereinstimmen` | `any` (Eine Quelle genügt), `all` (Alle Quellen) | Wie mehrere Vitalquellen zusammenwirken. Standard `all`. |
 | Hat Dienst | `select.baby_hat_dienst` | `all` (Alle) und jedes eingerichtete Handy | Wer Warnungen zuerst bekommt. |
 | Aktiver Schlafplatz | `select.baby_aktiver_schlafplatz` | Die Namen deiner Schlafplätze | Welcher Schlafplatz überwacht wird. |
+
+## Zeiten
+
+| Name | Entitäts-ID | Standard | Bedeutung |
+|---|---|---|---|
+| Zeitplan: Überwachung ab | `time.baby_zeitplan_uberwachung_ab` | 19:00 | Beginn des täglichen Zeitplans. |
+| Zeitplan: Überwachung bis | `time.baby_zeitplan_uberwachung_bis` | 07:00 | Ende des Zeitplans; über Mitternacht, wenn es vor dem Beginn liegt. Beide Zeiten müssen verschieden sein. |
+
+## Überwachung, die sich selbst einschaltet
+
+Ein vergessener Schalter ist eine Nacht ohne Überwachung. Die Auswahl **Überwachung automatisch einschalten** bietet zwei Wege:
+
+- **Nach Zeitplan** schaltet jeden Tag zum Beginn des Zeitplans ein, auch wenn Home Assistant erst später startet. Nach dem Ende bleibt die Überwachung an, bis das Kind zehn Minuten lang wach, betreut oder nicht im Bett ist.
+- **Wenn das Kind im Bett liegt** braucht einen Sensor, der das meldet: einen Bettsensor, den Radar-Abstand oder den Vitalstatus des Radars. Eingeschaltet wird nach zwei Minuten im Bett, bei Weinen im Bett sofort, und ausgeschaltet nach 15 Minuten leerem Bett. Lässt sich der Sensor zehn Minuten lang nicht lesen, geht die Überwachung vorsichtshalber an.
+
+Beide schalten nur aus, was sie selbst eingeschaltet haben, und nie, solange ein Alarm unbeantwortet oder der Zustand unbekannt ist. Benutzt du den Schalter selbst, gilt deine Wahl bis zum nächsten geplanten Abend oder bis das Kind wieder ins Bett gelegt wird. Ein leiser Hinweis auf dem Handy im Dienst meldet jeden Wechsel. Achte am ersten Abend darauf. Ist in dem Moment der Privatmodus an, sagt der Hinweis, dass **nichts** überwacht wird: Die Automatik beendet den Privatmodus nie.
 
 ## Tasten
 
