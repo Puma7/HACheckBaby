@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.0
+
+**In short:** CheckBaby becomes easier for people who do not know Home Assistant. There is one page for parents in the sidebar, a setup that asks only about what you have, and a look back at the last nights. After updating, restart Home Assistant, open **CheckBaby** in the sidebar and press **Test alert** once. Automatic switching, the video with a warning, talking to the child and Gemini Decision 2 stay off until you set them up. If you update from 0.0.6, read the section for 0.0.7 as well. Keep the breathing-movement alert off: it has not been tested on babies.
+
 ### Easier every day
 
 - **A page for parents.** "CheckBaby" in the sidebar shows the camera picture, one sentence ("Mia has been asleep for 40 minutes"), a big **Seen** button and, for every fault, what to do about it. The same view is a dashboard card. It says "All sensors are reporting" only if that is true, and says so when it loses the connection or the picture stands still. Notifications open this page; if you had entered a dashboard of your own in the options, that one stays (`/lovelace`, the old default, now leads to the page too).
