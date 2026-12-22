@@ -6,7 +6,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.checkbaby.batteries import find_phones, low_sensors
 from custom_components.checkbaby.const import CONF_DOOR_ENTITY, CONF_SMOKE_ENTITIES
@@ -110,6 +110,28 @@ async def test_a_level_around_the_limit_is_one_topic(
     for level in ("21", "20", "25", "19"):
         _phone(hass, "Parent A", level)
         await advance(hass, freezer, 62)
+    assert len(_notes(pushes, PARENT_A)) == 1
+
+
+async def test_a_note_that_did_not_arrive_is_sent_again(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """The app's service is briefly missing, for example while it reloads."""
+    _phone(hass, "Parent A", "19")
+    entry = make_entry()
+    await setup(hass, entry)
+    hass.services.async_remove("notify", PARENT_A)
+    await turn_on(hass, entry, "monitoring")
+    await advance(hass, freezer, 4)
+    pushes[PARENT_A] = async_mock_service(hass, "notify", PARENT_A)
+    await advance(hass, freezer, 240)
+    assert _notes(pushes, PARENT_A) == []  # not every two seconds
+    _phone(hass, "Parent A", "15")
+    await advance(hass, freezer, 120)
+    assert _notes(pushes, PARENT_A) == [
+        "This phone has 15 % battery left. Charge it, so that alerts for Testkind reach you."
+    ]
+    await advance(hass, freezer, 700)
     assert len(_notes(pushes, PARENT_A)) == 1
 
 

@@ -1259,11 +1259,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.phone_watch.update(find_phones(self.hass, self.notifier.all_services()))
         if not self.settings.armed or self.settings.privacy:
             return
-        for service, phone in self.phone_watch.untold(self.notifier.services_for(Audience.ON_DUTY)).items():
-            message = text(self.language, "phone_battery", child=self.child_name, percent=round(phone.percent))
+        for service, phone in self.phone_watch.untold(self.notifier.services_for(Audience.ON_DUTY), now).items():
             self.config_entry.async_create_background_task(
-                self.hass, self.notifier.async_tell_phone(service, message, topic="battery"), f"{DOMAIN} battery note"
+                self.hass, self._async_tell_battery(service, round(phone.percent)), f"{DOMAIN} battery note"
             )
+
+    async def _async_tell_battery(self, service: str, percent: int) -> None:
+        """Ask for a charger, and keep the note due when the phone's service did not take it."""
+        message = text(self.language, "phone_battery", child=self.child_name, percent=percent)
+        if not await self.notifier.async_tell_phone(service, message, topic="battery"):
+            self.phone_watch.failed(service, self._now())
 
     @callback
     def async_refresh_now(self) -> None:
