@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Video engine 0.2.2
+
+- **Irregular breathing is `unusable`, not `no_motion`.** Newborns breathe irregularly, and the engine could take that for a stop. In 480 synthetic scenes false stops fell from 22 to 4. Price: some stops right after very irregular breathing are reported as `unusable` instead, about one in ten when the rhythm varies by 30 to 40 percent.
+- **Strong breathing close to the camera** no longer has to be regular to be recognised. In 300 synthetic scenes the engine now finds 280 stops instead of 154. A slow turn counts as movement, not as breathing.
+- **A still picture that pulses with the keyframes of the camera** is no longer taken for breathing. The README recommends camera settings that avoid it.
+- **The add-on can read its options.** It starts as root, reads them, and then gives up root for good before it opens a connection. Its camera address is empty until you enter one, because `127.0.0.1` is the add-on itself. Not yet tested in a real Supervisor.
+- Logs show only scheme, host and port of the camera address.
+- **Before upgrading:** a container that runs with `cap_drop: ALL` now needs `user: "10001:10001"`. Unknown `CHECKBABY_` variables, text settings without quotes in YAML that look like a number, and thresholds that would switch the detection off are refused at the start: `min_amplitude` has to be 0.01 to 0.05, `periodic_confidence` 0.2 to 0.4, and `frozen_after_s` below `min_window_s`.
+- All numbers come from synthetic scenes. Keep the breathing-movement alert off.
+
 ## 0.1.0
 
 **In short:** CheckBaby becomes easier for people who do not know Home Assistant. There is one page for parents in the sidebar, a setup that asks only about what you have, and a look back at the last nights. After updating, restart Home Assistant, open **CheckBaby** in the sidebar and press **Test alert** once. Automatic switching, the video with a warning, talking to the child and Gemini Decision 2 stay off until you set them up. If you update from 0.0.6, read the section for 0.0.7 as well. Keep the breathing-movement alert off: it has not been tested on babies.
