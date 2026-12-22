@@ -25,6 +25,9 @@ CAREGIVER_LINGER_S = 20.0
 DOOR_ATTENDED_MAX_S = 1800.0
 # A missed OFF from an event-driven detector must not veto an entire night.
 SUPPRESSOR_MAX_S = 1800.0
+# Sound that still arrives this long after Frigate reported its audio as broken cannot
+# have been under way already: the "online" that ends the fault was missed.
+AUDIO_FAULT_DISPROVED_S = 10.0
 # While CheckBaby's own soothing sound plays, and this long after it stops,
 # the room level says nothing about the child. A soothing run that is never
 # reported as stopped (a restart, a broken automation) masks at most this long.
@@ -61,6 +64,16 @@ def engine_observation(payload: str, wall_time: float, previous: float | None) -
         return str(status), rate, stamp
     except (TypeError, KeyError, ValueError, OverflowError, RecursionError):
         return None
+
+
+def frigate_heard(payload: str, camera: str) -> frozenset[str]:
+    """The sounds Frigate hears on this camera right now; empty if it does not say."""
+    try:
+        data = json.loads(payload)
+    except (ValueError, RecursionError):
+        return frozenset()
+    labels = data.get(camera) if isinstance(data, dict) else None
+    return frozenset(labels) if isinstance(labels, dict) else frozenset()
 
 
 @dataclass
