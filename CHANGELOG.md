@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0
+
+**In short:** this version is about nights in which something goes wrong. Alerts reach you after a tap half asleep, after a restart and with an almost empty phone; nothing stays switched on that nobody needs; and CheckBaby says more often what it cannot know. After updating, restart Home Assistant and press **Test alert** once. New in everyday use: crying that goes on warns again 10 minutes after **Seen**. If you run the video engine as a container of your own, read "Before upgrading" in its section. If you update from 0.0.6, read the sections for 0.1.0 and 0.0.7 as well. Keep the breathing-movement alert off: nothing here has been tried on a child, and most of it was tested only with simulated devices.
+
 ### Alerts that arrive
 
 - **Crying that goes on after "Seen" warns again**, after 10 minutes by default. Until now one tap half asleep silenced the alert for as long as the child cried. The same holds for missing breathing movement, a pet in the bed and smoke. New number **Remind again after "Seen"**; 0 brings back the old behaviour.
