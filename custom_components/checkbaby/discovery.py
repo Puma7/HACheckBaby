@@ -84,8 +84,11 @@ def frigate_camera_entities(hass: HomeAssistant) -> dict[str, str]:
     """Frigate's own camera names with their camera entity, from the Frigate integration."""
     cameras: dict[str, str] = {}
     for entry in er.async_get(hass).entities.values():
+        if entry.platform != FRIGATE:
+            # Not even a string everywhere: some integrations use numbers.
+            continue
         kind, _, name = entry.unique_id.partition(":")[2].partition(":")
-        if entry.platform == FRIGATE and kind == "camera" and name and name != "birdseye" and not entry.disabled:
+        if kind == "camera" and name and name != "birdseye" and not entry.disabled:
             cameras[name] = entry.entity_id
     return dict(sorted(cameras.items()))
 

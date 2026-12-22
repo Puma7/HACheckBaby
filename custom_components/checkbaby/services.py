@@ -5,11 +5,13 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Any
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import config_validation as cv
 
+from .access import permitted_entry
 from .const import DOMAIN, SNOOZE_SECONDS
 from .coordinator import CheckBabyCoordinator
 from .schema_compat import vol
@@ -28,8 +30,11 @@ def _schema(extra: dict[Any, Any] | None = None) -> Any:
     return vol.Schema({**_BASE, **(extra or {})})
 
 
-def _coordinator(call: ServiceCall) -> CheckBabyCoordinator:
-    """Find the child an action is for; unambiguous if only one is set up."""
+async def _coordinator(call: ServiceCall, policy: str = POLICY_CONTROL) -> CheckBabyCoordinator:
+    """Find the child an action is for; unambiguous if only one is set up.
+
+    A person needs the right to its state in Home Assistant. Automations have no user.
+    """
     entries = [
         entry
         for entry in call.hass.config_entries.async_entries(DOMAIN)
@@ -40,32 +45,38 @@ def _coordinator(call: ServiceCall) -> CheckBabyCoordinator:
         entries = [entry for entry in entries if entry.entry_id == entry_id]
     if len(entries) != 1:
         raise ServiceValidationError(translation_domain=DOMAIN, translation_key="entry_required")
+    if call.context.user_id is not None:
+        user = await call.hass.auth.async_get_user(call.context.user_id)
+        if user is None:
+            raise UnknownUser(context=call.context)
+        if permitted_entry(call.hass, user, entries[0].entry_id, policy) is None:
+            raise Unauthorized(context=call.context, permission=policy)
     coordinator: CheckBabyCoordinator = entries[0].runtime_data.coordinator
     return coordinator
 
 
 async def _acknowledge(call: ServiceCall) -> None:
-    _coordinator(call).acknowledge()
+    (await _coordinator(call)).acknowledge()
 
 
 async def _snooze(call: ServiceCall) -> None:
-    _coordinator(call).snooze(float(call.data[ATTR_MINUTES]) * 60.0)
+    (await _coordinator(call)).snooze(float(call.data[ATTR_MINUTES]) * 60.0)
 
 
 async def _test_alert(call: ServiceCall) -> None:
-    _coordinator(call).test_alert(AlertLevel[str(call.data[ATTR_LEVEL]).upper()])
+    (await _coordinator(call)).test_alert(AlertLevel[str(call.data[ATTR_LEVEL]).upper()])
 
 
 async def _start_sleep(call: ServiceCall) -> None:
-    _coordinator(call).force_state(ChildState.ASLEEP)
+    (await _coordinator(call)).force_state(ChildState.ASLEEP)
 
 
 async def _end_sleep(call: ServiceCall) -> None:
-    _coordinator(call).force_state(ChildState.AWAKE)
+    (await _coordinator(call)).force_state(ChildState.AWAKE)
 
 
 async def _assess_now(call: ServiceCall) -> ServiceResponse:
-    assessment = await _coordinator(call).async_assess("manual", manual=True)
+    assessment = await (await _coordinator(call)).async_assess("manual", manual=True)
     if assessment is None:
         return {"assessment": None}
     data = asdict(assessment)
@@ -74,7 +85,8 @@ async def _assess_now(call: ServiceCall) -> ServiceResponse:
 
 
 async def _quick_check(call: ServiceCall) -> ServiceResponse:
-    coordinator = _coordinator(call)
+    acts = call.data[ATTR_NOTIFY] or call.data[ATTR_WITH_AI]
+    coordinator = await _coordinator(call, POLICY_CONTROL if acts else POLICY_READ)
     assessment = await coordinator.async_assess("manual", manual=True) if call.data[ATTR_WITH_AI] else None
     result = coordinator.quick_check(assessment)
     if call.data[ATTR_NOTIFY]:
@@ -83,7 +95,7 @@ async def _quick_check(call: ServiceCall) -> ServiceResponse:
 
 
 async def _night_report(call: ServiceCall) -> ServiceResponse:
-    coordinator = _coordinator(call)
+    coordinator = await _coordinator(call, POLICY_CONTROL if call.data[ATTR_NOTIFY] else POLICY_READ)
     result = coordinator.night_report()
     if call.data[ATTR_NOTIFY]:
         await coordinator.notifier.async_send_text(result["summary"], topic="night_report")

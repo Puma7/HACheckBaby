@@ -143,7 +143,7 @@ How to use this entity, the binary sensor "Unanswered alert" or the local alarm 
 
 ## Actions
 
-Every action accepts the optional field `config_entry_id` (shown as "Child"). You only need it when more than one child is set up; with exactly one child it can be left out. If it is missing with several children, the action fails with "Choose the child".
+Every action accepts the optional field `config_entry_id` (shown as "Child"). You only need it when more than one child is set up; with exactly one child it can be left out. If it is missing with several children, the action fails with "Choose the child". People with restricted rights in Home Assistant need the right to read the child's sensor "State" for `night_report` and `quick_check`, and the right to control it for everything else.
 
 | Action | Fields | What it does | Returns |
 |---|---|---|---|

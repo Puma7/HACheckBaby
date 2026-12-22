@@ -5,7 +5,7 @@
 Fang an zwei Stellen an:
 
 - Beim Sensor **Störungen der Überwachung** am Gerät. Sein Attribut `problems` nennt, was die Ausfallüberwachung gefunden hat.
-- Unter **Einstellungen → System → Reparaturen** bei den vier Reparaturhinweisen.
+- Unter **Einstellungen → System → Reparaturen** bei den fünf Reparaturhinweisen.
 
 Bei allem Unerwarteten hilft **Diagnose herunterladen** am CheckBaby-Eintrag. Die Datei enthält das Ereignisprotokoll mit der Ursache jeder Entscheidung.
 
@@ -51,6 +51,7 @@ In den ersten zwei Minuten nach einem Start ist eine Quelle, die sich einfach no
 |---|---|---|
 | CheckBaby kann für (Name) niemanden alarmieren | Es ist weder ein Handy noch ein lokaler Alarm eingerichtet. | Öffne am Eintrag **Konfigurieren → Wer benachrichtigt wird** und kreuze ein Handy an oder wähle einen lokalen Alarm. |
 | Für (Name) ist kein Schlafplatz eingerichtet | Der Eintrag hat keinen Schlafplatz, zum Beispiel weil du den einzigen gelöscht hast. | Füge am Eintrag mit „Schlafplatz hinzufügen" einen hinzu. |
+| Wähle aus, wo (Name) schläft | Der aktive Schlafplatz wurde gelöscht und es ist mehr als einer übrig. Bis du wählst, wird nichts überwacht. | Wähle den Platz auf der Geräteseite unter „Aktiver Schlafplatz“. Ein unbeantworteter Alarm blockiert diese Wahl nicht. |
 | CheckBaby braucht MQTT für (Name) | Der aktive Schlafplatz nutzt eine Frigate-Kamera oder die Vital-Engine, aber die MQTT-Integration ist nicht eingerichtet. | Richte MQTT ein. CheckBaby bemerkt das binnen Sekunden, abonniert seine Themen und entfernt den Hinweis. Bleibt der Hinweis stehen, lade den CheckBaby-Eintrag neu. |
 | Zeit für einen CheckBaby-Funktionstest für (Name) | Der letzte bestandene Funktionstest (oder die Einrichtung, falls noch keiner bestanden wurde) liegt länger zurück als unter „Erinnerung an den Funktionstest“ eingestellt (Standard 30 Tage). | Drücke auf der Geräteseite „Funktionstest starten“ und folge den Schritten. Der Hinweis verschwindet, sobald ein Test bestanden ist. Zum Abschalten stellst du die Erinnerung auf 0. Siehe [Mit echtem Weinen testen](installation.md#schritt-4-mit-echtem-weinen-testen). |
 
