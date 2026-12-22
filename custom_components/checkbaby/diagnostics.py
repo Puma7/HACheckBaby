@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import (
@@ -45,6 +46,8 @@ from .models import CheckBabyConfigEntry
 from .types import ON_DUTY_ALL
 
 _DOMAIN = re.compile(r"[a-z0-9_]+")
+# An entity ID inside a sentence, such as the error of an AI task.
+_ENTITY_ID = re.compile(rf"\b(?:{'|'.join(sorted(Platform))})\.[a-z0-9_]+", re.IGNORECASE)
 
 TO_REDACT = {
     CONF_DECISION_KEY, CONF_CHILD_NAME, CONF_BIRTH_DATE, CONF_AUDIO_URL, "audio_url", "name", "title", "reason", CONF_DASHBOARD_PATH,
@@ -88,6 +91,14 @@ class _Pseudonyms:
             return [self.value(item, entity=entity) for item in value]
         return value
 
+    def sentence(self, text: str) -> str:
+        """Replace the entity IDs in a message by the tokens they have elsewhere."""
+        return _ENTITY_ID.sub(lambda found: self.name(found[0].lower(), entity=True), text)
+
+    def event(self, event: dict[str, Any]) -> dict[str, Any]:
+        """Errors come from other integrations, which often name the entity they are about."""
+        return {**event, "error": self.sentence(str(event["error"]))} if "error" in event else event
+
     def mapping(self, data: dict[str, Any]) -> dict[str, Any]:
         return {
             key: self.value(value, entity=key not in NAMES) if key in PSEUDONYMISE else value
@@ -115,7 +126,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: CheckBa
         "profile": coordinator.profile.value,
         "snapshot": snapshot,
         "problems": list(monitor.problems),
-        "events": list(monitor.events),
+        "events": [names.event(event) for event in monitor.events],
         "ai_calls_last_hour": coordinator.budget.used(coordinator.runtime_now()),
     }
     redacted: dict[str, Any] = async_redact_data(payload, TO_REDACT)

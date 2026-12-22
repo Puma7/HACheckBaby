@@ -217,5 +217,6 @@ def read_decisions(body: Any, language: str, profile: AgeProfile) -> dict[str, A
         "assessment": verdict,
         "confidence": round(confidence, 3),
         "hazard_confidence": max((value for value in objects.values() if value is not None), default=None),
+        "airway_confidence": covered,
         "reason": " ".join(findings),
     }

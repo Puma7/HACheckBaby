@@ -246,7 +246,8 @@ class AlertManager:
         if alert is None or alert.shadow or not alert.covered:
             return False
         for name in present:
-            if name in alert.covered and name not in fresh:
+            # One that was away for long and is only quiet for now is not covered again.
+            if now - alert.covered.get(name, float("-inf")) <= self.times.cooldown_s:
                 alert.covered[name] = now
                 # Whoever knows that Frigate is down is not told that its sound is
                 # missing too, unless that is still so a while after Frigate is back.

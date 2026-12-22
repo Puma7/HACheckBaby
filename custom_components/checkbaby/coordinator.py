@@ -882,8 +882,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         external = bool(place.presence_entity or place.distance_entity)
         in_bed: bool | None = None
         someone_in_bed = False
+        late_s = 0.0
         if external:
-            in_bed, someone_in_bed = self._bed_presence(place, now)
+            in_bed, someone_in_bed, late_s = self._bed_presence(place, now)
             # Anchor a new occupancy to the input reports, not the later poll or the
             # end of distance debouncing. Older rates cannot qualify the new session.
             if not someone_in_bed:
@@ -928,9 +929,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._entity_health(SOURCE_HUMIDITY, place.humidity_entity, not signals.humidity_lost, now)
         show_heart = not external or (someone_in_bed and in_bed is True)
         if place.vital_status_entity:
-            show_heart = self._poll_status(place, now, in_bed, someone_in_bed)
+            show_heart = self._poll_status(place, now, in_bed, someone_in_bed, late_s)
         elif external:
-            monitor.set_presence(in_bed, now, delay_s=LEAVE_S if place.distance_entity else 0.0)
+            monitor.set_presence(in_bed, now, delay_s=late_s)
         else:
             monitor.forget_presence()
         if not place.vital_status_entity and place.breath_rate_entity:
@@ -970,7 +971,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             camera = self.hass.states.get(place.camera_entity)
             self._health(SOURCE_CAMERA, camera is not None and camera.state != STATE_UNAVAILABLE, now)
 
-    def _poll_status(self, place: SleepPlace, now: float, bed: bool | None, confirmed: bool) -> bool:
+    def _poll_status(
+        self, place: SleepPlace, now: float, bed: bool | None, confirmed: bool, late_s: float
+    ) -> bool:
         """Fuse independent occupancy and radar observations before publishing or logging rates."""
         status, stamp = self._vital_status(place, now)
         valid, breathing, moving = parse_vital_status(status)
@@ -999,7 +1002,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             valid = breathing = moving = False
         persistent = self._disagreement_since is not None and now - self._disagreement_since >= _BED_SYNC_S
         self._problem("radar_disagreement", persistent, now)
-        self.monitor.set_presence(bed if external else radar_bed, now, delay_s=LEAVE_S)
+        # The controller, too, reports an empty bed only after a while.
+        self.monitor.set_presence(
+            bed if external else radar_bed, now, delay_s=LEAVE_S if radar_bed is False else late_s
+        )
         rate = None
         if breathing and self._radar_sample_time(place.breath_rate_entity, now) is not None:
             rate = breathing_rate(self._number(place.breath_rate_entity), someone_in_bed=False)
@@ -1053,16 +1059,19 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if place.motion_entity and self.hass.state is CoreState.running:
             self.monitor.lose_motion(now)
 
-    def _bed_presence(self, place: SleepPlace, now: float) -> tuple[bool | None, bool]:
-        """Whether the child is in bed, and whether every bed source says so right now.
+    def _bed_presence(self, place: SleepPlace, now: float) -> tuple[bool | None, bool, float]:
+        """Whether the child is in bed, whether every bed source says so right now, and how late "empty" is.
 
         The first value goes to the monitor: the presence entity and the radar
         distance window together, delayed by the window. Both sources must agree
         for "in bed"; "empty" only wins when no source disagrees and no named
         classifier is unsure (calling the bed empty pauses child alerts, so a
         conflict stays unknown). The second value is undelayed and decides
-        whether a radar rate of 0 may count as no breathing movement.
+        whether a radar rate of 0 may count as no breathing movement. The third
+        is the delay of the window if it took part in "empty"; a presence sensor
+        alone reports at once.
         """
+        late_s = 0.0
         answers: list[bool | None] = []
         now_answers: list[bool | None] = []
         adult = False
@@ -1085,7 +1094,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if place.distance_entity and self._bed_window is not None:
             distance = self._distance_cm(place.distance_entity)
             self._health(SOURCE_DISTANCE_SENSOR, distance is not None, now)
-            answers.append(self._bed_window.update(distance, now))
+            window = self._bed_window.update(distance, now)
+            answers.append(window)
+            late_s = LEAVE_S if window is False else 0.0
             now_answers.append(in_window(distance, place.bed_distance_min_cm, place.bed_distance_max_cm))
         if answers and all(answer is True for answer in answers):
             in_bed: bool | None = True
@@ -1093,7 +1104,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             in_bed = False
         else:
             in_bed = None
-        return in_bed, bool(now_answers) and all(answer is True for answer in now_answers)
+        return in_bed, bool(now_answers) and all(answer is True for answer in now_answers), late_s
 
     def _bed_state(self, place: SleepPlace, entity_id: str) -> bool | None:
         """Read the presence entity: on/off, or the states listed for "in bed" and "empty".
@@ -1188,6 +1199,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.config_entry.async_create_background_task(
                 self.hass, self.notifier.async_clear_leftovers(), f"{DOMAIN} clear leftovers"
             )
+        elif (clears := self.notifier.retry_clears()) is not None:
+            self.config_entry.async_create_background_task(self.hass, clears, f"{DOMAIN} clear again")
         for note in self.monitor.drain_notifications():
             self.config_entry.async_create_background_task(
                 self.hass, self.notifier.async_handle(note), f"{DOMAIN} notify {note.kind.value}"

@@ -114,6 +114,16 @@ def test_a_toddler_that_stands_is_said() -> None:
     assert alerts(unsure, AgeProfile.TODDLER) == {"standing": "info"}
 
 
+def test_a_standing_toddler_that_looks_away_is_no_covered_airway() -> None:
+    """The verdict is about the position; the airway question was answered with "none"."""
+    body = answer(position=odds("position", standing=0.95), face_visible=yes(0.1))
+    first = parse_assessment(read(body, profile=AgeProfile.TODDLER), 100.0)
+    again = parse_assessment(read(body, profile=AgeProfile.TODDLER), 130.0)
+    assert first is not None and again is not None
+    found = {item.kind.value: item.level.name for item in evaluate_assessment(again, first, AgeProfile.TODDLER)}
+    assert found == {"standing": "WARNING", "airway_risk": "INFO"}
+
+
 def test_lying_on_the_stomach_depends_on_the_age() -> None:
     body = answer(position=odds("position", prone=0.9))
     assert read(body)["assessment"] == "warning"

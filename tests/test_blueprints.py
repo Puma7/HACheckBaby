@@ -912,6 +912,54 @@ async def test_soothing_tells_checkbaby_while_the_sound_plays(
     assert order == ["switch.turn_on", "media_player.play_media", "media_player.media_stop", "switch.turn_off"]
 
 
+@pytest.mark.parametrize(
+    ("speakers", "plays", "masked"),
+    [
+        ({"media_player.nursery": "unavailable"}, [], 0),
+        ({"media_player.nursery": "refuses"}, [], 0),
+        ({"media_player.nursery": "too loud"}, [], 0),
+        ({"media_player.nursery": "refuses", "media_player.second": "ok"}, ["media_player.second"], 1),
+        ({"media_player.nursery": "ok", "media_player.second": "refuses"}, ["media_player.nursery"], 1),
+    ],
+)
+async def test_the_room_level_counts_again_if_no_speaker_plays(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, tmp_path: Path,
+    speakers: dict[str, str], plays: list[str], masked: int,
+) -> None:
+    played: list[str] = []
+    mask: list[str] = []
+
+    async def play(call: ServiceCall) -> None:
+        [speaker] = call.data["entity_id"]
+        if speakers[speaker] == "refuses":
+            raise HomeAssistantError("no")
+        played.append(speaker)
+
+    async def switch(call: ServiceCall) -> None:
+        mask.append(call.service)
+
+    hass.services.async_register("media_player", "play_media", play)
+    for service in ("turn_on", "turn_off"):
+        hass.services.async_register("switch", service, switch)
+    async_mock_service(hass, "media_player", "volume_set")
+    async_mock_service(hass, "media_player", "media_stop")
+    for speaker, how in speakers.items():
+        hass.states.async_set(
+            speaker, "unavailable" if how == "unavailable" else "idle",
+            {"volume_level": 0.9 if how == "too loud" else 0.15},
+        )
+    await _soothing(hass, tmp_path, soothing_switch="switch.test_soothing_sound_playing",
+                    speaker=list(speakers), sound="/local/white_noise.mp3")
+    hass.states.async_set(STATE, "restless")
+    await soothe_advance(hass, freezer, 40)
+    assert played == plays
+    # Still restless, and the run still waits for the end.
+    assert mask.count("turn_on") - mask.count("turn_off") == masked
+    hass.states.async_set(STATE, "crying")
+    await soothe_advance(hass, freezer, 4)
+    assert mask[-1] == "turn_off"
+
+
 # -- Cross-source and delayed-dispatch regressions -----------------------
 
 

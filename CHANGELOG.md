@@ -10,6 +10,19 @@
 - The notice at the end of the setup now says plainly that the breathing-movement alert has not been tested on babies, and that parents of children born early or with a health condition should rely on their clinic's monitor.
 - **Monitoring can switch itself on**, by schedule or when the child is in bed. It switches off only what it switched on itself, never with an unanswered alert or an unknown state, and tells the phone on duty about every change. New select **Switch Monitoring on by itself** and two times for the schedule; off by default. See [Monitoring that switches itself on](docs/en/entities-and-actions.md#monitoring-that-switches-itself-on).
 
+### Fixed: what a second review of merged changes found
+
+- A warning that ended while a phone could not be reached is cleared there later, also after a restart. Until now it stayed on that phone.
+- A speaker that neither stops nor starts again is still remembered as the audio relay, so the child's room does not stay audible.
+- A siren that somebody switched off by hand is no longer switched off again when the child is deleted.
+- A fault that was acknowledged, ended for a while and came back during a broker outage is reported once the broker is back.
+- A scream that the detector reports as over no longer raises a crying warning only because the room is loud.
+- "Left the bed" looks further back for a parent only when the reading really is late, not when a bed sensor reports at once.
+- The function test starts listening again when the sleep place changes while it runs.
+- Gemini Decision 2: a toddler who stands and looks away no longer raises the airway warning.
+- `gentle_soothing.yaml` switches "Soothing sound playing" off at once if no speaker could start. Import the blueprint again.
+- Diagnostics also hide entity names inside AI error messages.
+
 ## 0.0.7
 
 **In short:** this release makes alerts harder to lose. A sensor that drops out no longer ends an alert, further faults after "Seen" are reported again, and every configured sensor is watched. After updating, press **Test alert** once and look at **Monitoring problems**: a sensor that has been missing unnoticed now shows up there. Leave the breathing-movement alert off. Read [Before upgrading](#before-upgrading) if you use the video engine or a radar.

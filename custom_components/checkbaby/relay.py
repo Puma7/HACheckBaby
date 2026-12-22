@@ -94,6 +94,16 @@ class AudioRelay:
         async with self._lock:
             if self._closed or request != self._request:
                 return
+            if self.player not in (None, player):
+                # Only one speaker is remembered, so the old one has to be silent first.
+                # Until it is, `due` keeps trying to stop it.
+                if not await async_stop_player(self._hass, self.player, self.stream):
+                    return
+                self.player = self._stop_since = None
+                self._changed()
+                if request != self._request:
+                    return
+            before = self.player, self.stream, self._url, self._started_at
             self.player, self.stream, self._stop_since = player, None, None
             self._url, self._started_at = url, time.monotonic()
             self._changed()
@@ -110,7 +120,8 @@ class AudioRelay:
                 _LOGGER.warning("Starting the audio relay on %s timed out", player)
             except Exception:  # noqa: BLE001 - a failing helper device must not stop monitoring
                 _LOGGER.warning("Starting the audio relay on %s failed", player)
-                self.player = None
+                # A relay whose stop had failed before may still play there.
+                self.player, self.stream, self._url, self._started_at = before
                 self._changed()
 
     def request_stop(self) -> None:

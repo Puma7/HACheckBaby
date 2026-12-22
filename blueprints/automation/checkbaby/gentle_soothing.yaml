@@ -186,6 +186,8 @@ actions:
             continue_on_error: true
             target:
               entity_id: "{{ soothing_switch }}"
+      - variables:
+          playing: false
       # Fail closed per speaker. A failed volume action aborts only that
       # nested sequence. Successful calls must also yield a safe readback.
       - repeat:
@@ -213,7 +215,18 @@ actions:
                   data:
                     media_content_id: "{{ sound }}"
                     media_content_type: music
+                - variables:
+                    playing: true
               continue_on_error: true
+      # Without a sound the room level is the child's again.
+      - if:
+          - condition: template
+            value_template: "{{ not playing and soothing_switch | length > 0 }}"
+        then:
+          - action: switch.turn_off
+            continue_on_error: true
+            target:
+              entity_id: "{{ soothing_switch }}"
   - if:
       - condition: template
         value_template: "{{ night_light | length > 0 }}"

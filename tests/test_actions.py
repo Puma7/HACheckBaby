@@ -578,6 +578,9 @@ async def test_diagnostics_leave_out_names_of_phones_rooms_and_devices(
         "select", "select_option",
         {"entity_id": entity_id(hass, entry, "select", "on_duty"), "option": "mobile_app_bens_pixel"}, blocking=True,
     )
+    entry.runtime_data.coordinator.monitor.ai_failed(
+        0.0, "ai_task.mueller_gemini: Entity camera.mias_zimmer of AI_Task.Mueller_Gemini timed out after 3.5 s"
+    )
     data = await async_get_config_entry_diagnostics(hass, entry)
     dump = str(data).lower()
     for word in ("anna", "ben", "erika", "mia", "mueller", "schlafzimmer", "lovelace"):
@@ -589,6 +592,9 @@ async def test_diagnostics_leave_out_names_of_phones_rooms_and_devices(
     assert options["local_alarm_entities"][0].startswith("siren.redacted_")
     assert data["places"][0]["door_entity"].startswith("binary_sensor.redacted_")
     assert data["places"][0]["bed_zone"].startswith("redacted_")  # a dot in a name is no domain
+    # An error keeps its words and names the entity by the same token.
+    task, picture = options["ai_task_entities"][0], data["places"][0]["camera_entity"]
+    assert data["events"][-1]["error"] == f"{task}: Entity {picture} of {task} timed out after 3.5 s"
 
 
 async def test_function_test_end_to_end_and_its_reminder(

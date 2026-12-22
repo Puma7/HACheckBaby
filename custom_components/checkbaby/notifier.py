@@ -39,6 +39,9 @@ _LOGGER = logging.getLogger(__name__)
 
 _PUSH_STAGES = (Stage.FIRST, Stage.UPGRADE, Stage.REPEAT, Stage.ESCALATE)
 _DELIVERY_SECONDS = 5.0
+# How long to wait before a phone that could not be cleared is tried again.
+_CLEAR_RETRY_SECONDS = 30.0
+_CLEAR_RETRY_MAX_SECONDS = 3600.0
 # How long stopping or deleting an entry waits for its alarms to switch off.
 _RELEASE_SECONDS = 10.0
 
@@ -99,6 +102,10 @@ class Notifier:
         self._wanted = False
         # Where each alert is showing. Mode and phones may change before it ends.
         self._reached: dict[str, set[str]] = {}
+        # Phones that could not be told that an alert is over, tried again later.
+        self._uncleared: dict[str, set[str]] = {}
+        self._clear_delay = _CLEAR_RETRY_SECONDS
+        self._clear_at = 0.0
 
     def detach(self) -> None:
         """Forget a removed owner. An unloaded armed entry withholds heartbeat until reload."""
@@ -182,9 +189,51 @@ class Notifier:
     async def _async_clear(self, kind: AlertKind) -> None:
         entry_id = self._coordinator.config_entry.entry_id
         persistent_notification.async_dismiss(self._hass, notification_tag(entry_id, kind))
+        # Kept until the phone was told: it may be away, or this may be cut short by a restart.
+        waiting = self._uncleared.setdefault(kind.value, set())
+        waiting |= self._reached.pop(kind.value, set())
+        self._clear_delay = _CLEAR_RETRY_SECONDS
+        self._clear_at = time.monotonic() + self._clear_delay
         services = self.all_services()
-        services += sorted(self._reached.pop(kind.value, set()).difference(services))
-        await self._async_notify(services, build_clear(entry_id, kind))
+        services += sorted(waiting.difference(services))
+        sent, _ = await self._async_notify(services, build_clear(entry_id, kind))
+        self._cleared(kind, sent)
+
+    def _cleared(self, kind: AlertKind, services: list[str]) -> None:
+        waiting = self._uncleared.get(kind.value, set())
+        waiting.difference_update(services)
+        if not waiting:
+            self._uncleared.pop(kind.value, None)
+        self._coordinator._schedule_save()
+
+    def _uncleared_now(self, kind: AlertKind) -> list[str]:
+        """The phones that show this ended alert and can be told so now."""
+        # An alert that is active again is cleared everywhere when it ends.
+        if kind in self._coordinator.monitor.alerts.active:
+            return []
+        return sorted(
+            name for name in self._uncleared.get(kind.value, ()) if self._hass.services.has_service("notify", name)
+        )
+
+    def retry_clears(self) -> Coroutine[Any, Any, None] | None:
+        """Tell the phones that could not be told yet that an alert is over, if it is time.
+
+        A phone whose service is missing is waited for silently: it may still
+        come during the start, or its app may have been removed for good.
+        """
+        now = time.monotonic()
+        if now < self._clear_at or not any(self._uncleared_now(kind) for kind in AlertKind):
+            return None
+        self._clear_at = now + self._clear_delay
+        self._clear_delay = min(_CLEAR_RETRY_MAX_SECONDS, 2 * self._clear_delay)
+        return self._async_retry_clears()
+
+    async def _async_retry_clears(self) -> None:
+        entry_id = self._coordinator.config_entry.entry_id
+        for kind in AlertKind:
+            if services := self._uncleared_now(kind):
+                sent, _ = await self._async_notify(services, build_clear(entry_id, kind))
+                self._cleared(kind, sent)
 
     async def async_clear_leftovers(self) -> None:
         """Remove what is still showing from before a restart although it is over."""
@@ -338,7 +387,10 @@ class Notifier:
 
     def reached(self) -> dict[str, list[str]]:
         """The phones that still show an alert, by kind."""
-        return {kind: sorted(services) for kind, services in self._reached.items()}
+        return {
+            kind: sorted(self._reached.get(kind, set()) | self._uncleared.get(kind, set()))
+            for kind in {**self._reached, **self._uncleared}
+        }
 
     def restore_outputs(self, saved: dict[str, Any]) -> None:
         """Recover responsibility for reconciliation, never assume a device is on."""
@@ -445,7 +497,11 @@ async def _switch(hass: HomeAssistant, channel: _Channel, entity: str) -> None:
     """Bring one device to what its owners want, with backoff after a failure."""
     async with channel.lock:
         on = bool(channel.owners)
-        if _confirmed(hass, entity, on) or time.monotonic() < channel.retry_at:
+        # "off" does not settle a switch-on that was never confirmed: it may still take effect.
+        if _confirmed(hass, entity, on) and (on or not channel.failed):
+            channel.managed, channel.failed = on, False
+            return
+        if time.monotonic() < channel.retry_at:
             return
         try:
             async with asyncio.timeout(5):
