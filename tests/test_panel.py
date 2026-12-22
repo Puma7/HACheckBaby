@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
@@ -106,6 +107,33 @@ async def test_a_schedule_and_a_second_place_bring_their_settings(
             ("select", "on_duty"), ("select", "sensitivity"), ("select", "active_place"),
         )
     ]
+
+
+async def test_an_entity_that_is_switched_off_is_not_offered(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser, pushes: Any
+) -> None:
+    """Pressing it would report success and do nothing."""
+    entry = await _start(hass)
+    registry = er.async_get(hass)
+    for platform, key in (("sensor", "state"), ("button", "acknowledge"), ("select", "sensitivity")):
+        registry.async_update_entity(
+            entity_id(hass, entry, platform, key), disabled_by=er.RegistryEntryDisabler.USER
+        )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    entry.runtime_data.coordinator.test_alert()
+    event = await _view(await hass_ws_client(hass), language="en")
+    [child] = event["children"]
+    assert child["answer"] is True
+    assert child["entities"]["seen"] is None
+    assert child["entities"]["quiet"] == entity_id(hass, entry, "button", "snooze")
+    assert child["settings"] == [entity_id(hass, entry, "select", key) for key in ("auto_arm", "on_duty")]
+    assert "switched off in Home Assistant" in event["labels"]["seen_off"]
+    # The state still decides who may see the child, even while it is switched off.
+    assert child["entities"]["state"] == entity_id(hass, entry, "sensor", "state")
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({"entities": {"domains": {"light": True}}})
+    assert (await _view(await hass_ws_client(hass)))["children"] == []
 
 
 async def test_a_child_that_is_not_monitored_stays_visible(

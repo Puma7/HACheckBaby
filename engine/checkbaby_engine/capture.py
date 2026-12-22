@@ -26,6 +26,7 @@ class Frame:
     ts: float  # unix epoch seconds
     image: Image  # grayscale ROI, grey levels 0..255
     discontinuity: bool = False  # first frame after a break; discard any earlier analysis
+    keyframe: bool = False  # encoded without reference to other frames
 
 
 class FrameSource(Protocol):
@@ -172,7 +173,8 @@ class RtspSource:
         if self._frames.full():
             # Do not silently sample every nth frame under overload.
             self._discard_queue()
-        self._frames.put_nowait(Frame(ts, image, self._reset_pending))
+        keyframe = bool(getattr(av_frame, "key_frame", False))
+        self._frames.put_nowait(Frame(ts, image, self._reset_pending, keyframe))
         self._reset_pending = False
 
     def _timestamp(self, media_time: float | None) -> float | None:

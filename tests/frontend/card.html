@@ -12,7 +12,7 @@
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const PICTURE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>');
   const LABELS = Object.fromEntries(["seen", "quiet", "monitoring", "privacy", "live", "no_picture", "offline", "offline_detail",
-    "loading", "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed", "nights", "nights_chart", "nights_report", "nights_csv",
+    "loading", "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed", "seen_off", "nights", "nights_chart", "nights_report", "nights_csv",
     "talk", "talk_send", "talk_cancel", "talk_sending", "talk_sent", "talk_failed", "talk_no_microphone"].map((name) => [name, `L:${name}`]));
   LABELS.old_picture = "old {seconds}";
   LABELS.talk_recording = "left {seconds}";
@@ -24,6 +24,49 @@
     tone: "ok", headline: "Mia sleeps", detail: "All report", monitoring: true, privacy: false, answer: false, can_wait: false,
     faults: [], facts: [], todo: [], test: null, note: "Not a medical device", ...changes,
   });
+
+  /** The connection of Home Assistant's frontend. Like the real one it forgets the numbers of its
+   *  subscriptions with every new socket, and by default subscribes once more by itself. */
+  const connect = (world) => {
+    const listeners = { ready: new Set(), disconnected: new Set() };
+    const open = new Map();
+    let number = 0;
+    let again = [];
+    const connection = {
+      connected: true,
+      addEventListener: (name, listener) => listeners[name].add(listener),
+      removeEventListener: (name, listener) => listeners[name].delete(listener),
+      subscribeMessage: async (callback, message, options) => {
+        const id = (number += 1);
+        world.subscriptions += 1;
+        world.message = message;
+        if (world.refuse) throw new Error("unknown_command");
+        open.set(id, { callback, again: options?.resubscribe !== false && (() => connection.subscribeMessage(callback, message, options)) });
+        return () => {
+          world.closed += 1;
+          open.delete(id);
+        };
+      },
+    };
+    world.open = () => open.size;
+    world.listeners = () => listeners.ready.size + listeners.disconnected.size;
+    world.send = (...children) => [...open.values()].forEach(({ callback }) => callback({ labels: LABELS, children }));
+    world.lose = () => {
+      connection.connected = false;
+      again = [...open.values()].map((subscription) => subscription.again).filter(Boolean);
+      open.clear();
+      number = 0;
+      world.connected(false);
+      listeners.disconnected.forEach((listener) => listener());
+    };
+    world.regain = () => {
+      connection.connected = true;
+      again.forEach((subscribe) => subscribe().catch(() => {}));
+      world.connected(true);
+      listeners.ready.forEach((listener) => listener());
+    };
+    return connection;
+  };
 
   /** A Home Assistant that records what the card asks of it. */
   const stand = (tag = "checkbaby-card", config = {}) => {
@@ -39,19 +82,15 @@
       fetchWithAuth: async (url, options) => { world.posted = { url, ...options }; return { ok: !world.fail }; },
       callWS: async (message) => { world.asked = message; if (world.fail) throw new Error("no"); return world.answer; },
       callService: async (...call) => { calls.push(call); if (world.fail) throw new Error("no"); },
-      connection: {
-        subscribeMessage: async (callback, message) => {
-          world.subscriptions += 1;
-          world.message = message;
-          if (world.refuse) throw new Error("unknown_command");
-          world.send = (...children) => callback({ labels: LABELS, children });
-          return () => { world.closed += 1; };
-        },
-      },
+      connection: connect(world),
     };
     const view = document.createElement(tag);
     view.setConfig?.(config);
     view.hass = hass;
+    world.connected = (connected) => {
+      hass.connected = connected;
+      view.hass = hass;
+    };
     document.body.append(view);
     const root = view.shadowRoot;
     return { world, hass, view, root, text: () => root.lastElementChild.textContent, button: (label) =>
@@ -88,6 +127,95 @@
       button("L:seen").click();
       await wait(10);
       check("a press that failed is said", root.querySelector(".error")?.textContent === "L:failed");
+      world.send(child({ tone: "warning", answer: true, headline: "still" }));
+      check("as long as the alert waits", root.querySelector(".error") !== null);
+      world.send(child({ tone: "warning", detail: "seen on the phone" }));
+      check("not after somebody else has answered", root.querySelector(".error") === null);
+      world.send(child({ tone: "warning", answer: true }));
+      button("L:seen").click();
+      await wait(10);
+      world.send(child({ tone: "critical", answer: true }));
+      check("nor over another alert", root.querySelector(".error") === null);
+    },
+    async "entities that are switched off in Home Assistant"() {
+      const { world, root, text, button } = stand("checkbaby-panel");
+      const entities = { ...child().entities, seen: null, quiet: null, function_test: null, monitoring: null, privacy: null, auto_arm: null };
+      const todo = ["function_test", "auto_arm"].map((key) => ({ key, title: key, text: "t" }));
+      await wait(10);
+      world.send(child({ entities, todo, answer: true, can_wait: true, tone: "warning" }));
+      check("no button that does nothing", !["L:seen", "L:quiet", "L:start", "L:open", "L:monitoring", "L:privacy"].some((label) =>
+        [...root.querySelectorAll("button")].some((node) => node.textContent.trim().startsWith(label))), text());
+      check("the way to answer is said", text().includes("L:seen_off"));
+      world.send(child({ entities: { ...entities, quiet: "button.quiet" }, answer: true, can_wait: true, tone: "warning" }));
+      check("the other button stays", button("L:quiet") && text().includes("L:seen_off"));
+      check("the nights stay", !root.querySelector("details").hidden);
+      world.send(child({ entities, privacy: true }));
+      check("nor in privacy mode", !button("L:privacy") && !text().includes("L:seen_off"));
+      world.send(child({ entities: { state: "sensor.a" } }));
+      check("a child that is not running has no nights", root.querySelector("details").hidden);
+    },
+    async "the focus stays while the numbers change"() {
+      const { world, hass, view, root, text, button } = stand("checkbaby-panel");
+      await wait(10);
+      const todo = [{ key: "function_test", title: "T", text: "t" }];
+      const alarm = { tone: "warning", answer: true, can_wait: true, todo };
+      const fact = (value) => [{ key: "temperature", label: "Room", value }];
+      const focused = (node) => node === root.activeElement && node.isConnected;
+      world.send(child({ ...alarm, facts: fact("21.0") }));
+      const [seen, start, monitoring, row] = ["L:seen", "L:start", "L:monitoring", "Automatic"].map(button);
+      seen.focus();
+      world.send(child({ ...alarm, facts: fact("21.1"), faults: [{ name: "n", fix: "f" }], headline: "other" }));
+      check("Seen stays the same button", focused(seen) && text().includes("21.1") && text().includes("other"));
+      world.send(child({ ...alarm, tone: "critical", can_wait: false }));
+      check("also when the alert gets worse", focused(seen) && !button("L:quiet"));
+      start.focus();
+      world.send(child({ todo, faults: [{ name: "n", fix: "f" }], facts: fact("21.2") }));
+      check("so does the function test", focused(start) && !button("L:seen"));
+      check("and the order", /L:faults.*L:start.*L:monitoring.*21\.2/.test(text()), text());
+      monitoring.focus();
+      world.send(child({ facts: fact("21.3") }));
+      check("and a switch", focused(monitoring) && !text().includes("L:faults"));
+      root.querySelector("details:last-of-type").open = true;
+      row.focus();
+      hass.states["select.b"] = { entity_id: "select.b", state: "on", attributes: { friendly_name: "Mia Duty" } };
+      world.send(child({ settings: ["select.b", "select.a"] }));
+      check("and a setting", focused(row) && /Duty.*Automatic/.test(text()));
+      hass.states["select.a"] = { ...hass.states["select.a"], state: "in bed" };
+      view.hass = hass;
+      check("a setting that changed is drawn anew", button("Automatic").textContent.includes("in bed"));
+    },
+    async "everything can be read in the default themes"() {
+      const { world, view, root, button } = stand();
+      await wait(10);
+      world.send(child({ tone: "critical", answer: true, todo: [{ key: "function_test", title: "T", text: "t" }] }));
+      world.fail = true;
+      button("L:seen").click();
+      await wait(10);
+      const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      /** Relative luminance (WCAG) of these colours painted over each other. */
+      const luminance = (...colors) => {
+        for (const color of colors) {
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+        }
+        const [red, green, blue] = [...context.getImageData(0, 0, 1, 1).data].map((value) =>
+          value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      const contrast = (node, card) => {
+        const { color, backgroundColor } = getComputedStyle(node);
+        const [dark, light] = [luminance(card, backgroundColor), luminance(card, backgroundColor, color)].sort((a, b) => a - b);
+        return (light + 0.05) / (dark + 0.05);
+      };
+      const colors = { "--primary-color": "#009ac7", "--text-primary-color": "#ffffff", "--error-color": "#db4437" };
+      for (const [theme, card, text] of [["light", "#ffffff", "#141414"], ["dark", "#1c1c1c", "#e1e1e1"]]) {
+        for (const [name, value] of Object.entries({ ...colors, "--card-background-color": card, "--primary-text-color": text })) {
+          view.style.setProperty(name, value);
+        }
+        const [small, error] = [button("L:start"), root.querySelector(".error")].map((node) => contrast(node, card));
+        check(`small buttons, ${theme}`, small >= 4.5, small);
+        check(`the error, ${theme}`, error >= 4.5, error);
+      }
     },
     async "switches monitoring"() {
       const { world, button, root } = stand();
@@ -128,6 +256,60 @@
       hass.connected = false;
       await wait(1_500);
       check("disconnected", root.querySelector("h2").textContent === "L:offline");
+    },
+    async "survives a restart of Home Assistant"() {
+      const { world, hass, view, root } = stand();
+      const headline = () => root.querySelector("h2")?.textContent;
+      await wait(10);
+      world.send(child());
+      world.lose();
+      check("the loss is said at once", headline() === "L:offline", headline());
+      await wait(15_000);
+      check("nothing is asked without a connection", world.subscriptions === 1, world.subscriptions);
+      // Home Assistant answers before CheckBaby is loaded.
+      world.refuse = true;
+      world.regain();
+      await wait(1_500);
+      check("the old sentence does not come back", headline() === "L:offline", headline());
+      world.refuse = false;
+      await wait(10_000);
+      check("subscribed anew, once", world.open() === 1, world.open());
+      world.send(child({ headline: "Mia is awake" }));
+      check("and up to date", headline() === "Mia is awake", headline());
+
+      for (let round = 0; round < 3; round += 1) {
+        world.lose();
+        await wait(10);
+        world.regain();
+        await wait(10);
+      }
+      check("no second subscription after further losses", world.open() === 1 && world.closed === 0, `${world.open()} ${world.closed}`);
+      check("a short loss counts too", headline() === "L:offline", headline());
+      world.send(child());
+
+      await wait(52_000);
+      check("silence is not waited out", headline() === "L:offline" && world.open() === 1 && world.closed === 1, `${headline()} ${world.open()} ${world.closed}`);
+      world.send(child());
+      check("the new subscription is heard", headline() === "Mia sleeps", headline());
+
+      const before = { open: world.open, listeners: world.listeners };
+      hass.connection = connect(world);
+      view.hass = hass;
+      await wait(10);
+      check("moves to another connection", before.open() === 0 && before.listeners() === 0 && world.open() === 1);
+      check("where the old sentence counts for nothing", headline() === "L:offline", headline());
+      world.send(child());
+
+      view.remove();
+      await wait(10);
+      const asked = world.subscriptions;
+      check("leaves nothing behind", world.open() === 0 && world.listeners() === 0, `${world.open()} ${world.listeners()}`);
+      world.lose();
+      world.regain();
+      await wait(60_000);
+      check("and stays quiet", world.subscriptions === asked);
+      document.body.append(view);
+      check("back on the page it waits for news", headline() === undefined && root.textContent.includes("L:loading"), headline());
     },
     async "an old picture is not passed off as live"() {
       const { world, root } = stand();
@@ -210,19 +392,28 @@
       check("no button without a speaker", root.querySelector(".talk").hidden);
       world.send(child({ talk: "media_player.a" }));
       const microphone = (answer) => Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: answer }, configurable: true });
-      microphone(async () => { throw new Error("denied"); });
+      microphone(async () => { throw new DOMException("denied", "NotAllowedError"); });
       button("L:talk").click();
       await wait(50);
       check("no microphone is explained", text().includes("L:talk_no_microphone"));
+      Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true });
+      button("L:talk").click();
+      await wait(50);
+      check("also without https", text().includes("L:talk_no_microphone"));
 
       // Real sound has its own clock, which this test does not wait for.
       let tap;
       let stopped = 0;
       const { AudioContext: RealContext, AudioWorkletNode: RealNode } = window;
+      let rate = 16000;
       window.AudioContext = class {
-        sampleRate = 16000;
+        constructor(options) { this.sampleRate = options?.sampleRate ?? rate; }
         audioWorklet = { addModule: async (url) => { world.module = String(url); } };
-        createMediaStreamSource() { return { connect: (node) => { tap = node; } }; }
+        createMediaStreamSource() {
+          // Firefox does not convert between the rates of the microphone and of the context.
+          if (this.sampleRate !== rate) throw new DOMException("different sample-rate", "NotSupportedError");
+          return { connect: (node) => { tap = node; } };
+        }
         close() {}
       };
       window.AudioWorkletNode = class { port = {}; };
@@ -243,6 +434,32 @@
       const wav = new DataView(await world.posted.body.arrayBuffer());
       check("as 16 bit sound", wav.byteLength === 52 && wav.getUint32(24, true) === 16000 && [46, 48, 50].map((at) => wav.getInt16(at, true)).join() === "32767,-32767,32767");
       check("says that it was sent", text().includes("L:talk_sent"));
+
+      const record = async (at, ...chunks) => {
+        rate = at;
+        button("L:talk").click();
+        await wait(50);
+        chunks.forEach((data) => tap.port.onmessage({ data }));
+        button("L:talk_send").click();
+        await wait(50);
+        return new DataView(await world.posted.body.arrayBuffer());
+      };
+      const fast = await record(48000, new Float32Array([0.3, 0.6]), new Float32Array([0.9, -0.5, -0.5, -0.5, 1]));
+      check("48 kHz becomes 16 kHz, averaged", fast.getUint32(24, true) === 16000 && fast.byteLength === 48
+        && [44, 46].map((at) => Math.round(fast.getInt16(at, true) / 327.67)).join() === "60,-50", fast.byteLength);
+      const odd = await record(44100, new Float32Array(44100).fill(0.5));
+      check("a second stays a second", odd.byteLength === 44 + 2 * 16000 && [44, 16044, 32042].every((at) => Math.abs(odd.getInt16(at, true) - 16383) <= 1), odd.byteLength);
+      const slow = await record(8000, new Float32Array([0.5, -0.5]));
+      check("a headset with 8 kHz works too", slow.byteLength === 52, slow.byteLength);
+
+      const { AudioContext: WorkingContext } = window;
+      window.AudioContext = class { constructor() { throw new DOMException("no sound card", "NotSupportedError"); } };
+      const off = stopped;
+      button("L:talk").click();
+      await wait(50);
+      check("another failure is not put down to the permission", text().includes("L:failed") && !text().includes("L:talk_no_microphone"));
+      check("and switches the microphone off", stopped === off + 1);
+      window.AudioContext = WorkingContext;
 
       world.posted = undefined;
       button("L:talk").click();

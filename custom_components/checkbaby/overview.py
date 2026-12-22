@@ -245,7 +245,7 @@ def view_labels(language: str) -> dict[str, str]:
     """The words of the card itself."""
     names = (
         "seen", "quiet", "monitoring", "privacy", "live", "no_picture", "offline", "offline_detail", "loading",
-        "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed",
+        "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed", "seen_off",
         "nights", "nights_chart", "nights_report", "nights_csv",
         "talk", "talk_send", "talk_cancel", "talk_sending", "talk_sent", "talk_failed", "talk_no_microphone",
     )

@@ -21,6 +21,18 @@
 - **Actions such as `checkbaby.night_report` and `checkbaby.acknowledge`** ask whether the person may read or control the child's state in Home Assistant. This matters only if you have restricted users.
 - Diagnostics also hide the names you chose for the states of a bed sensor. The setup no longer fails if another integration uses numbers as IDs. A key from OpenRouter that has reached its limit is no longer called wrong.
 
+### Frigate restarts
+
+- **Crying no longer stays switched on for half an hour** when Frigate is restarted while it hears crying. Frigate up to 0.17 leaves without a word, so the end of the crying was never reported, and meanwhile the breathing-movement hint was held back.
+- **Crying that began while Home Assistant or the connection was down** is known at once with Frigate 0.17 or newer. CheckBaby now asks Frigate what it hears.
+- "No sound from the camera" goes away after ten seconds of live sound, even if Frigate's all-clear was missed. Until now it could stay until CheckBaby was reloaded.
+- The topics were compared with the source code of Frigate 0.16.4, 0.17.2 and 0.18.4, not yet with a running Frigate.
+
+### Radar and breathing movement
+
+- **A sensor that can judge breathing only now and then is shown.** One readable moment used to end the notice "breathing movement cannot be judged", although a stop could have gone unnoticed in all the minutes around it. The new notice compares half an hour of sleep and does not wake anybody, because restless sleep alone can cause it.
+- **Two radars on one controller:** the one without `update_guard` could undo a firmware update that the other had already confirmed. A second guard in the same image is refused now. Nobody has to act with one radar.
+
 ### Fixed: the page for parents after a restart
 
 - **The page comes back by itself** after a restart of Home Assistant or of CheckBaby. Until now it could stay without data until somebody loaded it again.

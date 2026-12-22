@@ -11,7 +11,7 @@ import threading
 from collections.abc import Sequence
 
 from .capture import FrameSource, RtspSource, SyntheticSource
-from .config import Config, ConfigError, load_config
+from .config import Config, ConfigError, drop_root, load_config
 from .publisher import Publisher
 from .runner import Engine
 from .signal import BreathingAnalyzer
@@ -51,6 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)
+        drop_root()  # before anything touches the network or decodes video
         logging.basicConfig(
             level=config.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
         )

@@ -9,6 +9,7 @@
 const STALE_MS = 50_000;
 const RETRY_MS = 10_000;
 const TALK_SECONDS = 15;
+const TALK_RATE = 16_000;
 const PICTURE_PAUSE_MS = 1_000;
 const PICTURE_TIMEOUT_MS = 10_000;
 const PICTURE_OLD_MS = 15_000;
@@ -57,6 +58,8 @@ const STYLE = `
   .headline { font-size: 1.45rem; line-height: 1.25; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
   .detail { margin: 6px 0 0; line-height: 1.45; }
   .actions { display: flex; gap: 10px; padding: 0 16px 16px; }
+  .actions:empty { display: none; }
+  .actions p { flex: 2; margin: 0; line-height: 1.45; }
   .actions button { min-height: 64px; border-radius: 14px; border: 0; font: inherit; font-size: 1.25rem; font-weight: 600;
     cursor: pointer; padding: 0 16px; }
   .seen { flex: 2; background: var(--cb-critical); color: #fff; }
@@ -70,7 +73,9 @@ const STYLE = `
   .step { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
   .step.done ha-icon { color: var(--cb-ok); }
   .small { min-height: 44px; border-radius: 22px; padding: 0 18px; border: 0; font: inherit; font-weight: 600; flex: none;
-    background: var(--primary-color, #0277bd); color: var(--text-primary-color, #fff); cursor: pointer; }
+    /* The text colour of the theme on a tint: white on the default blue is hard to read. */
+    background: color-mix(in srgb, var(--primary-color, #0277bd) 20%, transparent); color: inherit; cursor: pointer;
+    box-shadow: inset 0 0 0 2px var(--primary-color, #0277bd); }
   .row { display: flex; width: 100%; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px;
     padding: 0 16px; border: 0; border-top: 1px solid var(--divider-color, #e0e0e0); background: none; color: inherit;
     font: inherit; font-size: 1.05rem; text-align: start; cursor: pointer; }
@@ -105,7 +110,7 @@ const STYLE = `
   .talk .small + p { margin-top: 10px; }
   .plain { background: transparent; color: inherit; box-shadow: inset 0 0 0 2px var(--divider-color, #bdbdbd); }
   .note { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--secondary-text-color); }
-  .error { color: var(--cb-critical); padding: 0 16px 16px; margin: 0; font-weight: 500; }
+  .error { color: color-mix(in srgb, var(--cb-critical) 70%, var(--primary-text-color, #212121)); padding: 0 16px 16px; margin: 0; font-weight: 500; }
   button:focus-visible, summary:focus-visible { outline: 3px solid var(--primary-color, #0277bd); outline-offset: 2px; }
   button:disabled { opacity: .6; }
   @media (prefers-reduced-motion: reduce) { .knob::after { transition: none; } }
@@ -123,6 +128,31 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 const icon = (name) => el("ha-icon", { icon: name, "aria-hidden": "true" });
+
+/** The parts of a node by name. A part whose own data did not change stays the same, and keeps the focus. */
+class Parts {
+  constructor(node) {
+    this.node = node;
+    this.parts = new Map();
+  }
+
+  /** Each part is [name, everything it is drawn from, how to draw it]. */
+  show(wanted) {
+    const before = this.parts;
+    this.parts = new Map(wanted.map(([name, data, build]) => {
+      const drawn = JSON.stringify(data);
+      const old = before.get(name);
+      return [name, old?.drawn === drawn ? old : { drawn, node: build() }];
+    }));
+    const nodes = [...this.parts.values()].map((part) => part.node);
+    for (const { node } of before.values()) if (!nodes.includes(node)) node.remove();
+    // Moving a node would take its focus away.
+    nodes.forEach((node, index) => {
+      const there = this.node.children[index];
+      if (there !== node) this.node.insertBefore(node, there ?? null);
+    });
+  }
+}
 
 /** The newest picture of a camera, with an honest word when there is none. */
 class Picture {
@@ -203,9 +233,29 @@ class Picture {
   }
 }
 
-/** The samples as a WAV file, 16 bit mono: every speaker can play that. */
+/** The samples at TALK_RATE. Each new one is the average of the time it covers, which also dampens what is too high for it. */
+const resample = (samples, rate) => {
+  if (rate === TALK_RATE) return samples;
+  const step = rate / TALK_RATE;
+  return Float32Array.from({ length: Math.floor(samples.length / step) }, (_, index) => {
+    const from = index * step;
+    const to = Math.min(from + step, samples.length);
+    let sum = 0;
+    for (let at = Math.floor(from); at < to; at += 1) sum += samples[at] * (Math.min(to, at + 1) - Math.max(from, at));
+    return sum / step;
+  });
+};
+
+/** The recording as a WAV file, 16 bit mono: every speaker can play that. */
 const wavFile = (chunks, rate) => {
-  const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const recorded = new Float32Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let filled = 0;
+  for (const chunk of chunks) {
+    recorded.set(chunk, filled);
+    filled += chunk.length;
+  }
+  const samples = resample(recorded, rate);
+  const { length } = samples;
   const view = new DataView(new ArrayBuffer(44 + length * 2));
   const word = (offset, letters) => [...letters].forEach((letter, index) => view.setUint8(offset + index, letter.charCodeAt(0)));
   word(0, "RIFF");
@@ -214,19 +264,13 @@ const wavFile = (chunks, rate) => {
   view.setUint32(16, 16, true);
   view.setUint16(20, 1, true);
   view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * 2, true);
+  view.setUint32(24, TALK_RATE, true);
+  view.setUint32(28, TALK_RATE * 2, true);
   view.setUint16(32, 2, true);
   view.setUint16(34, 16, true);
   word(36, "data");
   view.setUint32(40, length * 2, true);
-  let offset = 44;
-  for (const chunk of chunks) {
-    for (const sample of chunk) {
-      view.setInt16(offset, Math.max(-1, Math.min(1, sample)) * 32767, true);
-      offset += 2;
-    }
-  }
+  samples.forEach((sample, index) => view.setInt16(44 + index * 2, Math.max(-1, Math.min(1, sample)) * 32767, true));
   return new Blob([view], { type: "audio/wav" });
 };
 
@@ -237,7 +281,8 @@ class Recorder {
     // Missing without https; the caller explains it.
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
     try {
-      this.context = new AudioContext({ sampleRate: 16_000 });
+      // At its own rate: Firefox refuses a microphone that runs at another one.
+      this.context = new AudioContext();
       await this.context.audioWorklet.addModule(new URL("recorder.js", import.meta.url));
       const tap = new AudioWorkletNode(this.context, "checkbaby-recorder", { numberOfOutputs: 0 });
       tap.port.onmessage = (event) => this.chunks.push(event.data);
@@ -285,8 +330,10 @@ class Talk {
     this.node.replaceChildren(el("p", { role: "status" }, labels.loading));
     try {
       await recorder.start();
-    } catch (_) {
-      if (this.recorder === recorder) this.idle(labels.talk_no_microphone);
+    } catch (error) {
+      // Without https the browser has no microphone to ask for.
+      const denied = !navigator.mediaDevices || ["NotAllowedError", "SecurityError"].includes(error.name);
+      if (this.recorder === recorder) this.idle(denied ? labels.talk_no_microphone : labels.failed);
       return;
     }
     // Closed or cut off while the browser was still asking for permission.
@@ -350,7 +397,8 @@ class Nights {
 
   show(view, offline) {
     this.view = view;
-    this.node.hidden = !this.card.withSettings || offline || !view.entities.seen;
+    // A child that is not running has no nights; its view names no entity but the state.
+    this.node.hidden = !this.card.withSettings || offline || !("seen" in view.entities);
     this.title.textContent = this.card.labels.nights;
   }
 
@@ -433,14 +481,15 @@ class Child {
     this.headline = el("h2", { class: "headline" });
     this.detail = el("p", { class: "detail" });
     this.status = el("div", { class: "status" }, this.icon, el("div", { role: "status" }, this.headline, this.detail));
-    this.actions = el("div");
-    this.rest = el("div");
+    this.actions = new Parts(el("div", { class: "actions" }));
+    this.rest = new Parts(el("div"));
     this.talk = new Talk(card);
     this.nights = new Nights(card);
     this.settings = el("details");
     this.settings.hidden = true;
+    this.settingParts = new Parts(this.settings);
     this.noteText = el("p", { class: "note" });
-    this.node = el("section", { class: "child" }, this.name, this.picture.node, this.status, this.actions, this.talk.node, this.rest,
+    this.node = el("section", { class: "child" }, this.name, this.picture.node, this.status, this.actions.node, this.talk.node, this.rest.node,
       this.nights.node, this.settings, el("div", { class: "part" }, this.noteText));
   }
 
@@ -448,6 +497,10 @@ class Child {
     const labels = this.card.labels;
     this.view = view;
     const tone = offline ? "warning" : view.tone;
+    const answer = view.answer && !offline;
+    // What did not work belongs to the alert it was said about.
+    if (tone !== this.node.dataset.tone || (this.answer && !answer)) this.error?.remove();
+    this.answer = answer;
     this.node.dataset.tone = tone;
     this.status.style.setProperty("--tone", `var(--cb-${tone})`);
     this.icon.setAttribute("icon", offline ? "mdi:lan-disconnect" : ICONS[tone]);
@@ -457,13 +510,9 @@ class Child {
     this.say(this.detail, offline ? labels.offline_detail : view.detail);
     this.picture.node.hidden = !view.camera || !this.card.withCamera;
     this.picture.show(this.card.withCamera ? view.camera : null);
-    const drawn = JSON.stringify([view, offline, labels, this.card.withSettings]);
-    if (drawn !== this.drawn) {
-      this.drawn = drawn;
-      this.actions.replaceChildren(...(offline ? [] : this.answers(view)));
-      this.rest.replaceChildren(...(offline ? [] : this.parts(view)));
-      this.noteText.textContent = view.note;
-    }
+    this.actions.show(answer ? this.answers(view) : []);
+    this.rest.show(offline ? [] : this.parts(view));
+    this.say(this.noteText, view.note);
     this.talk.show(view, offline);
     this.nights.show(view, offline);
     this.drawSettings(view, offline);
@@ -475,47 +524,47 @@ class Child {
   }
 
   answers(view) {
-    const labels = this.card.labels;
-    if (!view.answer) return [];
-    const quiet = view.can_wait
-      ? el("button", { class: "quiet", type: "button", onclick: (event) => this.press(event, "quiet") }, labels.quiet)
-      : null;
-    return [
-      el("div", { class: "actions" },
-        el("button", { class: "seen", type: "button", onclick: (event) => this.press(event, "seen") }, labels.seen), quiet),
-    ];
+    const { labels } = this.card;
+    const { seen, quiet } = view.entities;
+    const button = (role) => [role, labels[role], () =>
+      el("button", { class: role, type: "button", onclick: (event) => this.press(event, role) }, labels[role])];
+    // An entity that is switched off in Home Assistant is missing here.
+    const parts = [seen ? button("seen") : ["seen_off", labels.seen_off, () => el("p", {}, labels.seen_off)]];
+    if (view.can_wait && quiet) parts.push(button("quiet"));
+    return parts;
   }
 
   parts(view) {
-    const labels = this.card.labels;
+    const { labels } = this.card;
     const parts = [];
     if (view.test) {
-      parts.push(el("div", { class: "part" }, el("h3", {}, view.test.title), ...view.test.steps.map((step) =>
+      parts.push(["test", view.test, () => el("div", { class: "part" }, el("h3", {}, view.test.title), ...view.test.steps.map((step) =>
         el("div", { class: step.done ? "step done" : "step" },
-          icon(step.done ? "mdi:check-circle" : "mdi:circle-outline"), el("span", {}, step.text)))));
+          icon(step.done ? "mdi:check-circle" : "mdi:circle-outline"), el("span", {}, step.text))))]);
     }
     if (view.faults.length) {
-      parts.push(el("div", { class: "part" }, el("h3", {}, labels.faults), ...view.faults.map((fault) =>
-        el("div", { class: "item" }, el("b", {}, fault.name), fault.fix))));
+      parts.push(["faults", [view.faults, labels], () => el("div", { class: "part" }, el("h3", {}, labels.faults), ...view.faults.map((fault) =>
+        el("div", { class: "item" }, el("b", {}, fault.name), fault.fix)))]);
     }
     if (view.todo.length) {
-      parts.push(el("div", { class: "part" }, ...view.todo.map((todo) => this.todo(todo))));
+      parts.push(["todo", [view.todo, view.entities, labels], () => el("div", { class: "part" }, ...view.todo.map((todo) => this.todo(todo)))]);
     }
     // The way out of "nothing is monitored" comes first; otherwise the switch is out of the way.
-    if (view.privacy) parts.unshift(this.toggle("privacy", labels.privacy));
-    else if (view.entities.monitoring) parts[view.monitoring ? "push" : "unshift"](this.toggle("monitoring", labels.monitoring));
+    const power = view.privacy ? "privacy" : "monitoring";
+    if (view.entities[power]) parts[view.monitoring && !view.privacy ? "push" : "unshift"](this.toggle(power));
     if (view.facts.length) {
-      parts.push(el("div", { class: "part facts" }, ...view.facts.map((fact) =>
-        el("div", { class: "fact" }, icon(FACT_ICONS[fact.key]), el("div", {}, el("span", {}, fact.label), fact.value)))));
+      parts.push(["facts", view.facts, () => el("div", { class: "part facts" }, ...view.facts.map((fact) =>
+        el("div", { class: "fact" }, icon(FACT_ICONS[fact.key]), el("div", {}, el("span", {}, fact.label), fact.value))))]);
     }
     return parts;
   }
 
   todo(todo) {
     const { labels, hass } = this.card;
+    const { entities } = this.view;
     const actions = {
-      function_test: [labels.start, (event) => this.press(event, "function_test")],
-      auto_arm: [labels.open, () => this.card.moreInfo(this.view.entities.auto_arm)],
+      function_test: entities.function_test && [labels.start, (event) => this.press(event, "function_test")],
+      auto_arm: entities.auto_arm && [labels.open, () => this.card.moreInfo(entities.auto_arm)],
       // Only an administrator can open the integration.
       phone: hass.user?.is_admin ? [labels.open, () => this.card.navigate("/config/integrations/integration/checkbaby")] : null,
     };
@@ -524,14 +573,14 @@ class Child {
       action ? el("button", { class: "small", type: "button", onclick: action[1] }, action[0]) : null);
   }
 
-  toggle(role, label) {
+  toggle(role) {
     const { labels } = this.card;
     const entity = this.view.entities[role];
     const on = this.view[role] === true;
-    return el("button", {
+    return [role, [entity, on, labels], () => el("button", {
       class: "row", type: "button", role: "switch", "aria-checked": String(on),
       onclick: (event) => this.call(event, "switch", on ? "turn_off" : "turn_on", entity),
-    }, label, el("span", { class: "switch" }, el("span", { class: "value" }, on ? labels.on : labels.off), el("span", { class: "knob" })));
+    }, labels[role], el("span", { class: "switch" }, el("span", { class: "value" }, on ? labels.on : labels.off), el("span", { class: "knob" })))];
   }
 
   /** The few settings a family changes now and then, and the way to all the others. */
@@ -539,22 +588,21 @@ class Child {
     const { labels, hass, withSettings } = this.card;
     this.settings.hidden = !withSettings || offline || !view.settings.length;
     if (this.settings.hidden) return;
-    const states = view.settings.map((id) => hass.states[id]).filter(Boolean);
-    const drawn = JSON.stringify([labels, view.privacy, view.device_id, states.map((state) => [state.entity_id, state.state, state.attributes])]);
-    if (drawn === this.drawnSettings) return;
-    this.drawnSettings = drawn;
-    const rows = states.map((state) => {
+    const row = (state) => {
       const full = state.attributes.friendly_name ?? state.entity_id;
       const label = full.startsWith(`${view.name} `) ? full.slice(view.name.length + 1) : full;
       return el("button", { class: "row", type: "button", onclick: () => this.card.moreInfo(state.entity_id) },
         label, el("span", { class: "value" }, hass.formatEntityState?.(state) ?? state.state));
-    });
-    if (view.entities.privacy && !view.privacy) rows.push(this.toggle("privacy", labels.privacy));
+    };
+    const rows = view.settings.map((id) => hass.states[id]).filter(Boolean)
+      .map((state) => [state.entity_id, [view.name, labels, state.state, state.attributes], () => row(state)]);
+    if (view.entities.privacy && !view.privacy) rows.push(this.toggle("privacy"));
     if (view.device_id && hass.user?.is_admin) {
-      rows.push(el("button", { class: "row", type: "button", onclick: () => this.card.navigate(`/config/devices/device/${view.device_id}`) },
-        labels.expert, icon("mdi:chevron-right")));
+      rows.push(["expert", [view.device_id, labels], () =>
+        el("button", { class: "row", type: "button", onclick: () => this.card.navigate(`/config/devices/device/${view.device_id}`) },
+          labels.expert, icon("mdi:chevron-right"))]);
     }
-    this.settings.replaceChildren(el("summary", {}, labels.settings), ...rows);
+    this.settingParts.show([["summary", labels.settings, () => el("summary", {}, labels.settings)], ...rows]);
   }
 
   press(event, role) {
@@ -564,11 +612,13 @@ class Child {
   async call(event, domain, service, entity) {
     const button = event.currentTarget;
     button.disabled = true;
-    this.node.querySelector(".error")?.remove();
+    this.error?.remove();
     try {
       await this.card.hass.callService(domain, service, { entity_id: entity });
     } catch (_) {
-      this.actions.after(el("p", { class: "error", role: "alert" }, this.card.labels.failed));
+      this.error?.remove();
+      this.error = el("p", { class: "error", role: "alert" }, this.card.labels.failed);
+      this.actions.node.after(this.error);
     } finally {
       button.disabled = false;
     }
@@ -600,8 +650,9 @@ class CheckBabyView extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (this.isConnected && !this.subscription) this.subscribe();
-    if (this.withSettings && this.views) this.draw();
+    const moved = this.isConnected && hass.connection !== this.connection;
+    if (moved) this.follow();
+    if (moved || (this.withSettings && this.views)) this.draw();
   }
 
   get hass() {
@@ -610,38 +661,75 @@ class CheckBabyView extends HTMLElement {
 
   connectedCallback() {
     this.watch = setInterval(() => this.check(), 1_000);
-    if (this._hass) this.subscribe();
+    if (this._hass) this.follow();
     this.draw();
   }
 
   disconnectedCallback() {
     clearInterval(this.watch);
-    clearTimeout(this.retry);
-    this.subscription?.then((unsubscribe) => unsubscribe?.()).catch(() => {});
-    this.subscription = undefined;
+    this.leave();
+    // Whatever happens from now on goes unnoticed, so nothing of this may be shown again.
+    this.views = this.heard = undefined;
     for (const child of this.children_.values()) child.stop();
     this.children_.clear();
     this.list.replaceChildren();
   }
 
-  subscribe() {
-    if (this.subscription) return;
-    const subscription = this._hass.connection.subscribeMessage((event) => {
+  /** Stay with the connection of Home Assistant, through its restarts. */
+  follow() {
+    this.leave();
+    this.connection = this._hass.connection;
+    this.connection.addEventListener("ready", this.subscribe);
+    this.connection.addEventListener("disconnected", this.lost);
+    this.subscribe();
+  }
+
+  leave() {
+    this.connection?.removeEventListener("ready", this.subscribe);
+    this.connection?.removeEventListener("disconnected", this.lost);
+    this.unsubscribe();
+    this.connection = undefined;
+    this.outdated();
+  }
+
+  /** What is shown counts for nothing until the next message. */
+  outdated() {
+    if (this.heard !== undefined) this.heard = -Infinity;
+  }
+
+  lost = () => {
+    // Home Assistant has forgotten the subscription, and its number may soon belong to somebody else: nothing to end.
+    this.subscription = undefined;
+    this.unsubscribe();
+    this.outdated();
+    this.draw();
+  };
+
+  /** Ask for the view. The connection must not ask again by itself: right after a restart
+   *  CheckBaby is not loaded yet, and the connection would give up for good. */
+  subscribe = () => {
+    this.unsubscribe();
+    this.asked = Date.now();
+    // `ready` comes back here.
+    if (this.connection.connected === false) return;
+    const subscription = this.connection.subscribeMessage((event) => {
       if (this.subscription !== subscription) return;
       this.heard = Date.now();
       this.labels = event.labels;
       this.views = event.children;
       this.draw();
-    }, { type: "checkbaby/view", language: this._hass.language ?? "en" });
+    }, { type: "checkbaby/view", language: this._hass.language ?? "en" }, { resubscribe: false });
     this.subscription = subscription;
     subscription.catch(() => {
       // CheckBaby is not running (yet): ask again.
-      if (this.subscription !== subscription) return;
-      this.retry = setTimeout(() => {
-        this.subscription = undefined;
-        if (this.isConnected) this.subscribe();
-      }, RETRY_MS);
+      if (this.subscription === subscription) this.retry = setTimeout(this.subscribe, RETRY_MS);
     });
+  };
+
+  unsubscribe() {
+    clearTimeout(this.retry);
+    this.subscription?.then((unsubscribe) => unsubscribe()).catch(() => {});
+    this.subscription = undefined;
   }
 
   /** Nothing new for too long, or no connection: what is shown proves nothing. */
@@ -650,6 +738,7 @@ class CheckBabyView extends HTMLElement {
   }
 
   check() {
+    if (this.connection && Date.now() - Math.max(this.asked, this.heard ?? 0) > STALE_MS) this.subscribe();
     if (this.offline !== this.wasOffline) this.draw();
     for (const child of this.children_.values()) if (child.view?.camera && this.withCamera) child.picture.age();
   }
