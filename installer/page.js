@@ -14,6 +14,9 @@ const TEXT = {
     missing: "Die Firmware ließ sich nicht laden. Lade die Seite neu oder versuch es später noch einmal.",
   },
 };
+// What the firmware calls itself (esphome.project.name). It is recognised by this name when
+// the kit is connected again, and then updated without erasing the Wi-Fi and the key.
+const FIRMWARE = "checkbaby.mr60bha2";
 const MANIFEST = "firmware/manifest.json";
 
 function choose(language) {
@@ -44,6 +47,7 @@ function installButton(page, text) {
   });
   const installer = document.createElement("esp-web-install-button");
   installer.setAttribute("manifest", MANIFEST);
+  installer.overrides = { checkSameFirmware: (_, device) => device.firmware === FIRMWARE };
   installer.append(button);
   // A click on a locked button still reaches the element around it.
   installer.addEventListener("click", (event) => button.disabled && event.stopImmediatePropagation(), true);

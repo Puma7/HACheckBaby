@@ -83,6 +83,13 @@ def build_firmware(folder: Path, out: Path) -> None:
     (out / "manifest.json").write_text(text + "\n", encoding="utf-8")
 
 
+def check_page_knows_firmware() -> None:
+    """The page recognises an installed kit by this name; otherwise an update would erase its Wi-Fi."""
+    project = yaml.load(CUSTOM.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)["esphome"]["project"]["name"]
+    if f'FIRMWARE = "{project}"' not in (PAGE / "page.js").read_text(encoding="utf-8"):
+        raise ValueError(f"installer/page.js does not know the firmware {project}")
+
+
 def add_web_tools(out: Path) -> None:
     """ESP Web Tools does the flashing. Only the exact release named above is accepted."""
     with urlopen(WEB_TOOLS, timeout=60) as response:
@@ -106,6 +113,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.out.exists():
         parser.error(f"{args.out} exists already")
+    check_page_knows_firmware()
     shutil.copytree(PAGE, args.out)
     add_web_tools(args.out / "esp-web-tools")
     if not args.page:
