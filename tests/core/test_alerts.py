@@ -440,8 +440,89 @@ def test_alerts_survive_a_round_trip() -> None:
     alert = restored.active[AlertKind.CRYING]
     assert (alert.level, alert.acked, alert.detail) == (AlertLevel.WARNING, True, {"seconds": 20})
     assert restored.snooze_until == T0 + 300
-    restored.tick(T0 + 1000)
+    restored.tick(T0 + 603)
     assert restored.drain() == []  # still acknowledged
+    restored.tick(T0 + 604)
+    assert _stages(restored) == [Stage.UPGRADE]  # the reminder comes when it was due
+
+
+def test_acknowledged_alert_of_an_older_version_is_reminded_from_now_on() -> None:
+    manager = AlertManager()
+    manager.raise_alert(AlertKind.SMOKE, AlertLevel.CRITICAL, {}, T0)
+    manager.acknowledge(T0 + 4)
+    stored = manager.to_dict()
+    del stored["active"][0]["acked_at"]
+
+    restored = AlertManager()
+    restored.restore(stored)
+    restored.tick(T0 + 5000)
+    assert restored.drain() == []
+    restored.tick(T0 + 5600)
+    assert _stages(restored) == [Stage.UPGRADE]
+
+
+def test_no_reminder_of_what_seen_really_settles() -> None:
+    """Whoever carries the child around or knows of the fault is not told again and again."""
+    manager = AlertManager()
+    for kind in (AlertKind.LEFT_BED, AlertKind.MONITORING_FAILURE, AlertKind.CLIMATE, AlertKind.AIRWAY_RISK):
+        manager.raise_alert(kind, AlertLevel.WARNING, {}, T0)
+    manager.acknowledge(T0 + 4)
+    manager.drain()
+    manager.tick(T0 + 5000)
+    assert manager.drain() == []
+
+
+def test_a_reminder_waits_for_the_end_of_the_snooze() -> None:
+    manager = AlertManager()
+    manager.raise_alert(AlertKind.CRYING, AlertLevel.WARNING, {}, T0)
+    manager.acknowledge(T0)
+    manager.snooze(T0 + 700, T0 + 500)
+    manager.drain()
+    manager.tick(T0 + 699)
+    assert manager.drain() == []
+    manager.tick(T0 + 700)
+    assert _stages(manager) == [Stage.UPGRADE]
+
+
+def test_the_alert_to_show_is_the_one_nobody_has_answered() -> None:
+    manager = AlertManager()
+    manager.raise_alert(AlertKind.MONITORING_FAILURE, AlertLevel.CRITICAL, {}, T0)
+    manager.raise_alert(AlertKind.CLIMATE, AlertLevel.INFO, {}, T0)
+    manager.acknowledge(T0 + 1)
+    assert manager.top is manager.active[AlertKind.MONITORING_FAILURE]
+    manager.raise_alert(AlertKind.CRYING, AlertLevel.WARNING, {}, T0 + 2)
+    assert manager.top is manager.active[AlertKind.CRYING]
+    assert manager.level is AlertLevel.CRITICAL  # what is active does not change
+    manager.acknowledge(T0 + 3)
+    assert manager.top is manager.active[AlertKind.MONITORING_FAILURE]
+
+
+def test_an_unanswered_critical_alert_does_not_use_up_the_daily_messages_of_a_phone() -> None:
+    """The push service takes 500 a day per phone and drops the rest, new alerts included."""
+    manager = AlertManager()
+    manager.raise_alert(AlertKind.MONITORING_FAILURE, AlertLevel.CRITICAL, {}, T0)
+    manager.drain()
+    at: list[int] = []
+    for second in range(2, 86_400, 2):
+        manager.tick(T0 + second)
+        at += [second for stage in _stages(manager) if stage is Stage.REPEAT]
+    assert [second for second in at if second < 600] == list(range(30, 600, 30))
+    assert len(at) < 400
+    assert max(late - early for early, late in zip(at, at[1:])) <= 300
+    assert manager.local_wanted()  # the siren does not pause
+
+
+def test_a_new_alert_before_the_phones_are_there_is_sent_when_they_are() -> None:
+    manager = AlertManager()
+    manager.reissue_ready = False
+    manager.raise_alert(AlertKind.INTERRUPTION, AlertLevel.WARNING, {}, T0)
+    manager.tick(T0 + 10)
+    manager.drain()
+    manager.reissue_ready = True
+    manager.tick(T0 + 12)
+    assert _stages(manager) == [Stage.REPEAT]
+    manager.tick(T0 + 14)
+    assert _stages(manager) == []
 
 
 def test_restore_drops_malformed_alerts() -> None:

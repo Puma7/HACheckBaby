@@ -339,6 +339,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if self.settings.armed and not self.settings.privacy and isinstance(last_alive, (int, float)):
             gap = now - float(last_alive)
             if gap >= INTERRUPTION_SECONDS:
+                self._follow_phones()
                 self.monitor.report_interruption(gap, now)
 
         # A crash may have left a video behind.
@@ -1191,6 +1192,13 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     def _handle_tick(self, moment: datetime) -> None:
         self.async_refresh_now()
 
+    def _follow_phones(self) -> None:
+        """Tell the monitor whether a phone can be reached. During a start the phones load later."""
+        self.monitor.local_only = not any(
+            self.hass.services.has_service("notify", name) for name in self.notifier.all_services()
+        )
+        self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
+
     @callback
     def async_refresh_now(self) -> None:
         """Re-evaluate the monitor and carry out what it decided."""
@@ -1205,10 +1213,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             )
             self._update_issues()
         self._poll_entities(now)
-        self.monitor.local_only = not any(
-            self.hass.services.has_service("notify", name) for name in self.notifier.all_services()
-        )
-        self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
+        self._follow_phones()
         self.monitor.tick(now, self.profile)
         # After the evaluation: switching off needs the state and the alerts of this moment.
         switched = self._auto_arm(now)

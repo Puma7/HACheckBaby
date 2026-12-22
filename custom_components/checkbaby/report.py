@@ -102,8 +102,8 @@ def morning_report_text(language: str, child: str, report: dict[str, Any], trend
 def quick_check_text(language: str, child: str, snapshot: Snapshot, now: float) -> str:
     """How is the child, in one or two sentences."""
     parts = [text(language, "quick", child=child, state=state_name(language, snapshot.state))]
-    if snapshot.alert_kind is not None and snapshot.level >= AlertLevel.WARNING:
-        alert = alert_message(language, child, snapshot.alert_kind, snapshot.level, snapshot.alert_detail)
+    if snapshot.alert_kind is not None and snapshot.alert_level >= AlertLevel.WARNING:
+        alert = alert_message(language, child, snapshot.alert_kind, snapshot.alert_level, snapshot.alert_detail)
         parts.append(text(language, "quick_alert", alert=alert.rstrip(".")))
     if snapshot.asleep_since is not None and snapshot.state in (ChildState.ASLEEP, ChildState.RESTLESS):
         parts.append(text(language, "quick_asleep", minutes=round((now - snapshot.asleep_since) / 60)))

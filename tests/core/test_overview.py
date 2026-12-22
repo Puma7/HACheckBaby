@@ -10,7 +10,7 @@ from custom_components.checkbaby import coordinator, monitor
 from custom_components.checkbaby.function_test import FunctionTest
 from custom_components.checkbaby.overview import ViewInput, overview, stopped_overview, view_labels
 from custom_components.checkbaby.texts import _EN, duration_text, problem_fix, text
-from custom_components.checkbaby.types import AlertKind, AutoArmMode, ChildState
+from custom_components.checkbaby.types import AlertKind, AlertLevel, AutoArmMode, ChildState
 
 from .helpers import AUDIO, Night
 
@@ -261,3 +261,15 @@ def test_the_quiet_microphone_is_a_fault() -> None:
     assert AUDIO in night.monitor.problems
     assert shown["tone"] in ("warning", "critical")
     assert shown["faults"]
+
+
+def test_a_new_warning_is_shown_although_a_worse_one_has_been_seen() -> None:
+    night = asleep()
+    now = night.now
+    night.monitor.alerts.raise_alert(AlertKind.SMOKE, AlertLevel.CRITICAL, {}, now)
+    night.monitor.alerts.acknowledge(now)
+    night.monitor.alerts.raise_alert(AlertKind.PET_IN_BED, AlertLevel.WARNING, {}, now)
+    shown = view(night)
+    assert (shown["tone"], shown["answer"], shown["can_wait"]) == ("warning", True, True)
+    assert "pet" in shown["headline"].lower()
+    assert "1" in shown["detail"]  # the smoke is still mentioned

@@ -20,7 +20,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 |---|---|---|
 | Zustand | `sensor.baby_zustand` | Der Zustand des Kindes: `empty` (Nicht im Bett), `asleep` (Schläft), `restless` (Unruhig), `awake` (Wach), `crying` (Weint), `attended` (Betreut), `unknown` (Unbekannt). Attribut `since`: seit wann der Zustand gilt. |
 | Alarmstufe | `sensor.baby_alarmstufe` | Höchste Stufe unter den aktiven Alarmen: `none` (Keine), `info` (Hinweis), `warning` (Warnung), `critical` (Kritisch). Attribut `alerts`: jeder aktive Alarm mit `kind`, `level`, `acknowledged`, `shadow` und `since`. Alarme, die nur aufgezeichnet werden (`shadow: true`), erscheinen hier und sonst nirgends. |
-| Alarmgrund | `sensor.baby_alarmgrund` | Welcher Alarm die Stufe bestimmt, oder `none`. Die Attribute tragen die Einzelheiten dieses Alarms, zum Beispiel `seconds`, `problems`, `sources`, `reason`, `hazards` oder `temperature`. |
+| Alarmgrund | `sensor.baby_alarmgrund` | Der Alarm, der am dringendsten eine Antwort braucht, oder `none`: ein unbeantworteter vor einem gesehenen, danach die höhere Stufe. Die Attribute tragen die Einzelheiten dieses Alarms, zum Beispiel `seconds`, `problems`, `sources`, `reason`, `hazards` oder `temperature`. |
 | Geräuschpegel | `sensor.baby_gerauschpegel` | Letzter Geräuschpegel in dBFS. |
 | Gelernter Grundpegel | `sensor.baby_gelernter_grundpegel` | Diagnose. Der gelernte Pegel des Raums in dBFS. |
 | Letzte Bewegung | `sensor.baby_letzte_bewegung` | Zeitpunkt der letzten gemeldeten Bewegung. |
@@ -85,6 +85,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Höchste Luftfeuchte | `number.baby_hochste_luftfeuchte` | 45 bis 80 % | 60 % | Oberes Ende des Bereichs. Liegt das untere Ende über dem oberen, kommt kein Hinweis. |
 | Uhrzeit des Morgenberichts | `number.baby_uhrzeit_des_morgenberichts` | 0 bis 12 h | 7 | Wann der [Morgenbericht](#der-morgenbericht) gesendet wird, in Viertelstunden (7,5 = 07:30). 0 schaltet ihn ab. |
 | Eskalation an alle nach | `number.baby_eskalation_an_alle_nach` | 60 bis 600 s | 180 s | Eine Warnung, die niemand beantwortet, geht nach dieser Zeit an alle Handys. |
+| Nach „Gesehen“ erneut erinnern | `number.baby_nach_gesehen_erneut_erinnern` | 0 bis 60 min | 10 min | Weinen, fehlende Atembewegung, ein Haustier im Bett oder Rauch, die so lange nach „Gesehen“ anhalten, melden sich erneut. 0 schaltet das ab. |
 | Erinnerung an den Funktionstest | `number.baby_erinnerung_an_den_funktionstest` | 0 bis 90 Tage | 30 Tage | Nach so vielen Tagen ohne bestandenen Funktionstest erscheint ein Reparaturhinweis. 0 schaltet die Erinnerung ab. |
 
 ## Auswahlen

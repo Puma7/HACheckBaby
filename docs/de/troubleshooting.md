@@ -135,7 +135,7 @@ Wische die alten Nachrichten selbst weg. Eine alte Nachricht bedeutet nicht, das
 
 Der Push-Dienst der Home-Assistant-App nimmt höchstens 500 Nachrichten pro Handy und Tag an. Die Zählung beginnt um Mitternacht UTC neu. Laut der Dokumentation der App zählen kritische Alarme auf dem iPhone nicht mit. Für laute Alarme unter Android sagt sie das nicht eindeutig; geh deshalb davon aus, dass sie zählen.
 
-Im Alltag bleibst du weit unter diesem Limit. Ein kritischer Alarm, auf den niemand reagiert, sendet 120 Nachrichten pro Stunde. Ein Android-Handy könnte das Limit also nach etwa vier Stunden erreichen. Danach bekommt das Handy keine Nachrichten mehr, bis die Zählung neu beginnt, und CheckBaby merkt das nicht. Der [lokale Alarm](installation.md#wenn-das-internet-ausfällt) hängt nicht an diesem Limit.
+Im Alltag bleibst du weit unter diesem Limit. Ein kritischer Alarm, auf den niemand reagiert, wird immer seltener wiederholt: Das sind etwa 350 Nachrichten in 24 Stunden. Liest das Handy kritische Alarme zusätzlich vor, zählt jede doppelt, und ein Android-Handy könnte das Limit nach etwa 16 Stunden erreichen. Danach bekommt das Handy keine Nachrichten mehr, bis die Zählung neu beginnt, und CheckBaby merkt das nicht. Der [lokale Alarm](installation.md#wenn-das-internet-ausfällt) hängt nicht an diesem Limit.
 
 ## Weinen wird nicht erkannt
 

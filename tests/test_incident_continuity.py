@@ -2,19 +2,27 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
+from homeassistant.core import CoreState, HomeAssistant
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_mqtt_message,
+    async_mock_service,
+)
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from custom_components.checkbaby.alerts import Alert
-from custom_components.checkbaby.const import CONF_CRY_ENTITY, CONF_FRIGATE_CAMERA, CONF_VITAL_STATUS_ENTITY
+from custom_components.checkbaby.const import CONF_CRY_ENTITY, CONF_FRIGATE_CAMERA, CONF_VITAL_STATUS_ENTITY, DOMAIN
 from custom_components.checkbaby.types import AlertKind, AlertLevel
 
-from .conftest import CAMERA, PARENT_A, SIREN, advance, make_entry, setup, state_of, turn_on
+from .conftest import CAMERA, PARENT_A, PARENT_B, SIREN, advance, make_entry, setup, state_of, turn_on
 from .test_monitoring import BASE, Pushes, _sound, _start
+
+CRY = "binary_sensor.cry"
 
 
 def _alert(entry: MockConfigEntry, kind: AlertKind) -> Alert | None:
@@ -108,3 +116,41 @@ async def test_reload_does_not_alarm_again_for_an_acknowledged_failure(
     failure = _alert(entry, AlertKind.MONITORING_FAILURE)
     assert failure is not None and failure.acked and failure.level is AlertLevel.CRITICAL
     assert not [call for call in pushes[PARENT_A][before:] if call.data["message"] != "clear_notification"]
+
+
+async def test_a_warning_reaches_the_other_phone_when_the_one_on_duty_is_gone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """A phone that was renamed in the app keeps "on duty", but its service has a new name."""
+    hass.states.async_set(CRY, "off")
+    entry = make_entry(place={CONF_CRY_ENTITY: CRY})
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    await entry.runtime_data.coordinator.async_set_setting("on_duty", PARENT_A)
+    hass.services.async_remove("notify", PARENT_A)
+    hass.states.async_set(CRY, "on")
+    await advance(hass, freezer, 40)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert any("crying" in call.data["message"] for call in pushes[PARENT_B])
+
+
+async def test_a_warning_from_the_start_reaches_a_phone_that_comes_later(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, hass_storage: dict[str, Any]
+) -> None:
+    """The companion app loads after CheckBaby; "was interrupted" is raised before that."""
+    hass.states.async_set(CRY, "off")
+    entry = make_entry(place={CONF_CRY_ENTITY: CRY})
+    key = f"{DOMAIN}.{entry.entry_id}"
+    hass_storage[key] = {
+        "version": 1, "minor_version": 1, "key": key,
+        "data": {"settings": {"armed": True}, "last_alive": dt_util.utcnow().timestamp() - 7200},
+    }
+    hass.set_state(CoreState.starting)
+    await setup(hass, entry)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    phone = async_mock_service(hass, "notify", PARENT_A)
+    async_mock_service(hass, "notify", PARENT_B)
+    hass.set_state(CoreState.running)
+    await advance(hass, freezer, 10)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(phone) == 1

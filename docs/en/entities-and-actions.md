@@ -18,7 +18,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 |---|---|---|
 | State | `sensor.baby_state` | The child's state: `empty` (Not in bed), `asleep`, `restless`, `awake`, `crying`, `attended`, `unknown`. Attribute `since`: when the state began. |
 | Alert level | `sensor.baby_alert_level` | Highest level among the active alerts: `none`, `info` (Hint), `warning`, `critical`. Attribute `alerts`: every active alert with `kind`, `level`, `acknowledged`, `shadow` and `since`. Alerts that are only recorded (`shadow: true`) appear here and nowhere else. |
-| Alert reason | `sensor.baby_alert_reason` | Which alert sets the level, or `none`. The attributes carry the details of that alert, for example `seconds`, `problems`, `sources`, `reason`, `hazards` or `temperature`. |
+| Alert reason | `sensor.baby_alert_reason` | The alert that needs an answer most, or `none`: an unanswered one before one that has been seen, then the higher level. The attributes carry the details of that alert, for example `seconds`, `problems`, `sources`, `reason`, `hazards` or `temperature`. |
 | Sound level | `sensor.baby_sound_level` | Latest sound level in dBFS. |
 | Learned noise floor | `sensor.baby_learned_noise_floor` | Diagnostic. The learned level of the room in dBFS. |
 | Last movement | `sensor.baby_last_movement` | Time of the last movement reported. |
@@ -83,6 +83,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Highest humidity | `number.baby_highest_humidity` | 45 to 80 % | 60 % | Upper end of the range. With the lower end set above the upper end there is no hint. |
 | Morning report hour | `number.baby_morning_report_hour` | 0 to 12 h | 7 | When the [morning report](#the-morning-report) is sent, in steps of a quarter hour (7.5 = 07:30). 0 switches it off. |
 | Escalate to everyone after | `number.baby_escalate_to_everyone_after` | 60 to 600 s | 180 s | A warning nobody answers is sent to all phones after this long. |
+| Remind again after "Seen" | `number.baby_remind_again_after_seen` | 0 to 60 min | 10 min | Crying, missing breathing movement, a pet in the bed or smoke that goes on this long after "Seen" notifies again. 0 switches this off. |
 | Function test reminder | `number.baby_function_test_reminder` | 0 to 90 days | 30 days | After this many days without a passed function test a repair note appears. 0 switches the reminder off. |
 
 ## Selects

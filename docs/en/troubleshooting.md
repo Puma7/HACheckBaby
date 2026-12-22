@@ -135,7 +135,7 @@ Swipe the old messages away yourself. An old message does not mean that the aler
 
 The push service of the Home Assistant app accepts at most 500 messages per phone per day. The count starts again at midnight UTC. According to the app's documentation, critical alerts on an iPhone do not count. For loud alerts on Android it does not say so clearly, so assume that they count.
 
-Normal use stays far below this limit. A critical alert that nobody answers sends 120 messages per hour, so an Android phone could reach the limit after about four hours. After that the phone gets no more messages until the count starts again, and CheckBaby does not notice it. The [local alarm](installation.md#if-the-internet-fails) does not depend on this limit.
+Normal use stays far below this limit. A critical alert that nobody answers is repeated less and less often: about 350 messages in 24 hours. If the phone also reads critical alerts aloud, each one counts twice, and an Android phone could reach the limit after about 16 hours. After that the phone gets no more messages until the count starts again, and CheckBaby does not notice it. The [local alarm](installation.md#if-the-internet-fails) does not depend on this limit.
 
 ## Crying is not detected
 

@@ -126,11 +126,16 @@ class Notifier:
         return services
 
     def services_for(self, audience: Audience) -> list[str]:
-        """The notify services an audience maps to."""
+        """The notify services an audience maps to.
+
+        A phone on duty that Home Assistant does not have (any more) can take no
+        warning: then everyone is told at once instead of after the escalation.
+        """
         services = self.all_services()
         on_duty = self._coordinator.settings.on_duty
         if audience is Audience.ON_DUTY and on_duty != ON_DUTY_ALL and on_duty in services:
-            return [on_duty]
+            if self._hass.services.has_service("notify", on_duty):
+                return [on_duty]
         return services
 
     def missing_services(self) -> list[str]:

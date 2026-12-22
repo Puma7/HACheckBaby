@@ -140,6 +140,9 @@
       "escalate_s": {
         "default": "mdi:account-multiple-plus-outline"
       },
+      "remind_min": {
+        "default": "mdi:bell-ring-outline"
+      },
       "morning_report_hour": {
         "default": "mdi:weather-sunset-up"
       },
