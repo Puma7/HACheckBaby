@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed: the page for parents after a restart
+
+- **The page comes back by itself** after a restart of Home Assistant or of CheckBaby. Until now it could stay without data until somebody loaded it again.
+- After a lost connection the page shows nothing old as current: it waits for a new message first.
+- If the **Seen** button is switched off in Home Assistant, the page says so and points to the phone. Until now a press looked successful and did nothing.
+- **Talk to the child** records at the microphone's own rate, which Firefox needs, and no longer blames the microphone permission for other faults. Tested with a generated microphone in Chrome, not yet in Firefox.
+- Small buttons and error messages are easier to read, and people who use a keyboard or a screen reader keep their place when the page updates.
+
 ### Documentation
 
 - New section [If the internet fails](docs/en/installation.md#if-the-internet-fails): a push message can get lost without CheckBaby noticing. It explains why a local alarm in your bedroom and an internet sensor belong together.

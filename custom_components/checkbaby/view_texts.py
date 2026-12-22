@@ -56,6 +56,7 @@ VIEW_EN: dict[str, str] = {
     "view_test_push_seen": "Tap “Seen” in the test alarm on your phone",
     # Buttons and labels of the card.
     "view_label_seen": "Seen",
+    "view_label_seen_off": "The “Seen” button is switched off in Home Assistant, but you can answer the alert on your phone.",
     "view_label_quiet": "Quiet for 5 min",
     "view_label_monitoring": "Monitoring",
     "view_label_privacy": "Privacy mode",
@@ -220,6 +221,7 @@ VIEW_DE: dict[str, str] = {
     "view_test_push_seen": "Tippe im Testalarm auf deinem Handy auf „Gesehen“",
     # Buttons and labels of the card.
     "view_label_seen": "Gesehen",
+    "view_label_seen_off": "Der Knopf „Gesehen“ ist in Home Assistant ausgeschaltet, aber du kannst den Alarm auf dem Handy beantworten.",
     "view_label_quiet": "5 Min. Ruhe",
     "view_label_monitoring": "Überwachung",
     "view_label_privacy": "Privatmodus",

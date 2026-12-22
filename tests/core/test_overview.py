@@ -249,6 +249,7 @@ def test_durations_and_labels() -> None:
     assert spans == ["0 minutes", "0 minutes", "1 minute", "2 minutes", "1 h 0 min", "2 h 5 min"]
     labels = view_labels("de")
     assert labels["seen"] == "Gesehen"
+    assert "auf dem Handy" in labels["seen_off"]
     assert labels["old_picture"].replace("{seconds}", "20") == "Das Bild ist 20 s alt"
 
 
