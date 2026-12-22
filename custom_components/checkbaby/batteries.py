@@ -21,6 +21,8 @@ PHONE_LOW = 20.0
 PHONE_FINE = 30.0
 # Coin cells report a coarse level and last for weeks below this.
 SENSOR_LOW = 10.0
+# A note that did not go out is tried again after this time.
+RETRY_S = 300.0
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,7 @@ class PhoneWatch:
         """Start with nothing known."""
         self.low: dict[str, Phone] = {}
         self._told: set[str] = set()
+        self._failed: dict[str, float] = {}
 
     def update(self, phones: Mapping[str, Phone]) -> None:
         """Take the latest levels. A phone that no longer reports keeps nothing."""
@@ -108,9 +111,22 @@ class PhoneWatch:
             if not phone.charging and phone.percent <= (PHONE_FINE if service in self.low else PHONE_LOW)
         }
         self._told &= self.low.keys()
+        self._failed = {name: at for name, at in self._failed.items() if name in self.low}
 
-    def untold(self, services: Iterable[str]) -> dict[str, Phone]:
-        """Those among these phones that run low and have not been told yet. They count as told afterwards."""
-        fresh = {name: self.low[name] for name in services if name in self.low and name not in self._told}
+    def untold(self, services: Iterable[str], now: float) -> dict[str, Phone]:
+        """Those among these phones that run low and are to be told now.
+
+        They count as told from here on, until ``failed`` says otherwise.
+        """
+        fresh = {
+            name: self.low[name] for name in services
+            if name in self.low and name not in self._told
+            and not (name in self._failed and 0 <= now - self._failed[name] < RETRY_S)
+        }
         self._told |= fresh.keys()
         return fresh
+
+    def failed(self, service: str, now: float) -> None:
+        """The note did not reach this phone's service: it is due again after a while."""
+        self._told.discard(service)
+        self._failed[service] = now

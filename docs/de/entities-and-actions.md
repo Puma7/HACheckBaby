@@ -119,7 +119,7 @@ Beide schalten nur aus, was sie selbst eingeschaltet haben, und nie, solange ein
 
 Ein Handy, das sich abgeschaltet hat, nimmt keinen Alarm an, und Home Assistant sagt das nicht. CheckBaby liest deshalb den Akkustand, den die Companion App meldet:
 
-- Bei 20 Prozent oder weniger und ohne Ladegerät steht auf der Elternseite „Lade das Handy“ mit Namen und Rest. Bei eingeschalteter Überwachung bekommt das diensthabende Handy außerdem eine Nachricht. Die nächste kommt erst, nachdem es geladen wurde oder über 30 Prozent lag.
+- Bei 20 Prozent oder weniger und ohne Ladegerät steht auf der Elternseite „Lade das Handy“ mit Namen und Rest. Bei eingeschalteter Überwachung bekommt das diensthabende Handy außerdem eine Nachricht. Lässt sie sich nicht senden, versucht CheckBaby es nach fünf Minuten erneut. Die nächste kommt erst, nachdem es geladen wurde oder über 30 Prozent lag.
 - Die App meldet den Stand ab und zu, nicht jede Minute. Sind ihre Akku-Sensoren in der App ausgeschaltet, weiß CheckBaby nichts über den Akku und sagt nichts.
 - Die Seite nennt außerdem Sensoren des aktiven Schlafplatzes und Rauchmelder, deren Gerät 10 Prozent oder weniger oder eine schwache Batterie meldet. Eine Nachricht gibt es dafür nicht.
 
