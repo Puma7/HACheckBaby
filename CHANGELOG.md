@@ -2,13 +2,10 @@
 
 ## Unreleased
 
-### Alerts that arrive
+### Documentation
 
-- **Crying that goes on after "Seen" warns again**, after 10 minutes by default. Until now one tap half asleep silenced the alert for as long as the child cried. The same holds for missing breathing movement, a pet in the bed and smoke. New number **Remind again after "Seen"**; 0 brings back the old behaviour.
-- **A warning raised while Home Assistant starts** reaches the phone as soon as the companion app has loaded. "Monitoring was interrupted" often reached nobody.
-- **If the phone on duty no longer exists** in Home Assistant, for example after it was renamed in the app, a warning goes to all phones at once instead of after three minutes.
-- A new alert is shown first, on the CheckBaby page and in **Alert reason**, although a more severe one is still active that somebody has seen.
-- A critical alert that nobody answers is repeated every 30 seconds for ten minutes, then every minute, and after an hour every five minutes. At 30 seconds all night, the 500 messages a phone may get per day were gone after about four hours, and new alerts would have been lost with them. The local alarm goes on without a break.
+- New section [If the internet fails](docs/en/installation.md#if-the-internet-fails): a push message can get lost without CheckBaby noticing. It explains why a local alarm in your bedroom and an internet sensor belong together.
+- The guides use the names that the app shows today, list the pages of the setup and the fourth repair notice, and state the 15 seconds after which a radar rate counts as missing. A test now checks links, anchors and quoted labels.
 
 ### Nothing stays on, nothing stays dark
 
