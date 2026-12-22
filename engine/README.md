@@ -99,7 +99,9 @@ Consequences worth knowing on the consuming side:
 
 Every setting can be given as an environment variable (`CHECKBABY_` plus the key in upper case), in
 a YAML or JSON file with the same flat keys (`--config FILE` or `CHECKBABY_CONFIG`), or as Home
-Assistant add-on option. Environment wins over the file. Unknown keys in the file are an error.
+Assistant add-on option. Environment wins over the file. Unknown keys in the file and unknown
+`CHECKBABY_` variables are an error. Put text in a YAML file in quotes if it could pass for a number:
+`mqtt_password: 0123` would arrive as 83 and is rejected.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -122,8 +124,8 @@ least three cycles at the lower edge. Windows are limited to 60 s and `stale_aft
 |---|---|---|
 | `window_s` / `min_window_s` | `25` / `12` | Longest stretch analysed / shortest stretch that may be judged. |
 | `band_low_hz` / `band_high_hz` | `0.3` / `1.5` | Breathing band. For a trial on an adult (12 to 18 breaths per minute) use `band_low_hz=0.15` with `min_window_s=20`. |
-| `periodic_confidence` | `0.3` | Confidence needed for `periodic`. |
-| `min_amplitude` | `0.02` | Smallest periodic component, percent of mean brightness. |
+| `periodic_confidence` | `0.3` | Confidence needed for `periodic`. 0.2 to 0.4. |
+| `min_amplitude` | `0.02` | Smallest periodic component, percent of mean brightness. 0.01 to 0.05. |
 | `gross_motion_threshold` | `3.0` | Block change over `motion_lag_s` (0.5 s), percent of mean brightness. |
 | `max_breathing_motion` | `25` | Block change above which even regular movement stays `gross_motion`, percent of mean brightness. |
 | `below_band_low_hz` | `0.08` | Slowest movement that is told apart from drift and gives `unusable` (`below_band`). |
@@ -131,8 +133,16 @@ least three cycles at the lower edge. Windows are limited to 60 s and `stale_aft
 | `saturated_level` / `max_saturated_fraction` | `250` / `0.25` | More than this share of pixels at or above the level: saturated. |
 | `min_contrast` | `3.0` | Spread of the block brightness, percent of mean. Below it nothing could show a movement. |
 | `max_noise` | `0.08` | Pixel noise divided by mean brightness. |
-| `min_fps`, `max_gap_s`, `stale_after_s`, `frozen_after_s` | `4`, `1`, `2`, `5` | Timing rules: effective frame rate, longest gap that is bridged, age of the newest frame, identical frames. |
+| `min_fps`, `max_gap_s`, `stale_after_s`, `frozen_after_s` | `4`, `1`, `2`, `5` | Timing rules: effective frame rate, longest gap that is bridged, age of the newest frame, identical frames (below `min_window_s`). |
 | `peak_halfwidth_hz`, `grid` | `0.1`, `8` | Tolerated wobble of the rate; blocks per axis. |
+
+The limits of two of these were measured on synthetic scenes. In a picture of low contrast (spread 7 %
+of the mean) 16 % of the reports on a breathing child were `no_motion` with the defaults. With
+`min_amplitude` it stays at 16 % up to 0.05 and is 36 % at 0.1 and 81 % at 0.2; with
+`periodic_confidence` it is 32 % at 0.4 and 40 % at 0.5. In the other direction, a still picture in
+clips of 150 to 400 kbit/s was `periodic` in 0.4 % of the reports at a `periodic_confidence` of 0.2 and
+in 5 % at 0.1, and recognised as `no_motion` in 84 % at a `min_amplitude` of 0.02, 70 % at 0.01 and 32 %
+at 0.
 
 Credentials are never logged. Many cameras take the password in the path or the query of the URL, so
 logs show only its scheme, host and port (`rtsp://host:554/***`). Every part of the user name, password,

@@ -141,6 +141,10 @@ def load_config(path: str | None = None, env: Mapping[str, str] | None = None) -
     file_path = path or environ.get(ENV_PREFIX + "CONFIG")
     if file_path is None and os.path.isfile(ADDON_OPTIONS):
         file_path = str(ADDON_OPTIONS)
+    known = {ENV_PREFIX + key.upper() for key in DEFAULTS} | {ENV_PREFIX + "CONFIG", RUN_AS_UID}
+    unknown = sorted(name for name in environ if name.startswith(ENV_PREFIX) and name not in known)
+    if unknown:
+        raise ConfigError(f"unknown environment variables: {', '.join(unknown)}")
     raw: dict[str, object] = dict(DEFAULTS)
     if file_path:
         raw.update(_read_file(Path(file_path)))
@@ -217,11 +221,14 @@ def _read_file(path: Path) -> dict[str, object]:
 def _coerce(key: str, value: object) -> str | int | float:
     """Convert a file or environment value to the type of the key's default."""
     kind = type(DEFAULTS[key])
+    if kind is str:
+        if not isinstance(value, str):
+            # YAML turns 0123 into 83 and "no" into False: what was meant is lost.
+            raise ConfigError(f"{key}: expected text; put the value in quotes")
+        return value
     try:
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             raise ValueError
-        if kind is str:
-            return str(value)
         number = float(value)
         if not math.isfinite(number):
             raise ValueError
@@ -281,7 +288,11 @@ def _validate(config: Config) -> None:
         "band_high_hz - band_low_hz must cover at least three FFT bins at min_window_s",
     )
     require(0.0 < signal.peak_halfwidth_hz < signal.band_high_hz - signal.band_low_hz, "invalid peak_halfwidth_hz")
-    require(0.0 <= signal.min_amplitude <= 100.0, "min_amplitude must be 0..100")
+    # Above the upper limits normal breathing in a picture of low contrast becomes
+    # no_motion more often, below the lower ones a compressed still picture is
+    # taken for a movement. See "Configuration" in README.md for the numbers.
+    require(0.01 <= signal.min_amplitude <= 0.05, "min_amplitude must be 0.01..0.05")
+    require(0.2 <= signal.periodic_confidence <= 0.4, "periodic_confidence must be 0.2..0.4")
     require(0.0 <= signal.gross_motion_threshold <= 100.0, "gross_motion_threshold must be 0..100")
     require(0.0 <= signal.max_breathing_motion <= 100.0, "max_breathing_motion must be 0..100")
     require(
@@ -293,9 +304,12 @@ def _validate(config: Config) -> None:
     require(0.0 <= signal.min_contrast <= 100.0, "min_contrast must be 0..100")
     require(0.0 <= signal.max_noise <= 1.0, "max_noise must be 0..1")
     require(0.5 <= signal.stale_after_s <= 5.0, "stale_after_s must be 0.5..5")
-    require(0.0 < signal.periodic_confidence <= 1.0, "periodic_confidence must be in (0, 1]")
     require(signal.grid >= 2, "grid must be at least 2")
     require(
         min(signal.max_gap_s, signal.stale_after_s, signal.frozen_after_s, signal.motion_lag_s) > 0.0,
         "max_gap_s, stale_after_s, frozen_after_s and motion_lag_s must be positive",
+    )
+    require(
+        signal.frozen_after_s < signal.min_window_s,
+        "frozen_after_s must be below min_window_s, or a frozen picture could be judged as no movement",
     )

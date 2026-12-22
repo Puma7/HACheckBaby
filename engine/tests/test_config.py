@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 
 import pytest
@@ -44,13 +45,13 @@ def test_environment_values_are_converted() -> None:
             "CHECKBABY_FPS": "10",
             "CHECKBABY_MQTT_HOST": "broker", "CHECKBABY_MQTT_PORT": "8883", "CHECKBABY_MQTT_USERNAME": "cb",
             "CHECKBABY_TOPIC_PREFIX": "checkbaby/engine",
-            "CHECKBABY_PERIODIC_CONFIDENCE": "0.45", "CHECKBABY_GRID": "6", "CHECKBABY_LOG_LEVEL": "debug",
+            "CHECKBABY_PERIODIC_CONFIDENCE": "0.35", "CHECKBABY_GRID": "6", "CHECKBABY_LOG_LEVEL": "debug",
         }
     )
     assert config.engine_id == "bed_2" and config.roi == Roi(0.25, 0.3, 0.5, 0.4) and config.fps == 10.0
     assert (config.mqtt.host, config.mqtt.port, config.mqtt.username) == ("broker", 8883, "cb")
     assert config.mqtt.password == "mqtt-s3cr3t" and config.mqtt.topic_prefix == "checkbaby/engine"
-    assert config.signal.periodic_confidence == 0.45 and config.signal.grid == 6
+    assert config.signal.periodic_confidence == 0.35 and config.signal.grid == 6
     assert isinstance(config.signal.grid, int) and isinstance(config.mqtt.port, int)
     assert config.log_level == "DEBUG"
 
@@ -113,7 +114,14 @@ def test_addon_options_may_not_point_at_the_addon_itself(
         ({"CHECKBABY_PUBLISH_INTERVAL_S": "5.01"}, "publish_interval_s"),
         ({"CHECKBABY_ENGINE_ID": "a" * 65}, "engine_id"),
         ({"CHECKBABY_MIN_AMPLITUDE": "NaN"}, "min_amplitude"),
-        ({"CHECKBABY_MIN_AMPLITUDE": "-1"}, "min_amplitude"),
+        ({"CHECKBABY_MIN_AMPLITUDE": "0"}, "min_amplitude"),
+        ({"CHECKBABY_MIN_AMPLITUDE": "0.1"}, "min_amplitude"),
+        ({"CHECKBABY_PERIODIC_CONFIDENCE": "0.1"}, "periodic_confidence"),
+        ({"CHECKBABY_PERIODIC_CONFIDENCE": "0.5"}, "periodic_confidence"),
+        ({"CHECKBABY_FROZEN_AFTER_S": "12"}, "frozen_after_s must be below min_window_s"),
+        ({"CHECKBABY_FROZEN_AFTER_S": "60"}, "frozen_after_s must be below min_window_s"),
+        ({"CHECKBABY_ROI_WIDTH": "0.4"}, "unknown environment variables: CHECKBABY_ROI_WIDTH"),
+        ({"CHECKBABY_ENGINE_IDS": "a", "CHECKBABY_": "b"}, "CHECKBABY_, CHECKBABY_ENGINE_IDS"),
         ({"CHECKBABY_MAX_BREATHING_MOTION": "101"}, "max_breathing_motion"),
         ({"CHECKBABY_BELOW_BAND_LOW_HZ": "0"}, "below_band_low_hz"),
         ({"CHECKBABY_BELOW_BAND_LOW_HZ": "0.5"}, "below_band_low_hz"),
@@ -151,6 +159,26 @@ def test_file_problems_are_reported(tmp_path: Path) -> None:
     listing.write_text("- a\n- b\n")
     with pytest.raises(ConfigError, match="mapping"):
         load_config(str(listing), env={})
+
+
+@pytest.mark.parametrize("value", ["0123", "4711", "1.50", "no", "2026-12-22"])
+@pytest.mark.parametrize("key", ["mqtt_password", "engine_id"])
+def test_text_that_yaml_reads_as_something_else_is_rejected(tmp_path: Path, key: str, value: str) -> None:
+    path = tmp_path / "engine.yaml"
+    path.write_text(f"rtsp_url: rtsp://cam/sub\n{key}: {value}\n")
+    with pytest.raises(ConfigError, match=f"{key}: expected text; put the value in quotes") as caught:
+        load_config(str(path), env={})
+    assert value not in str(caught.value)
+    path.write_text(f"rtsp_url: rtsp://cam/sub\nmqtt_password: '{value}'\n")
+    assert load_config(str(path), env={}).mqtt.password == value
+
+
+def test_an_unknown_variable_does_not_show_its_value() -> None:
+    with pytest.raises(ConfigError) as caught:
+        load_config(env={"CHECKBABY_RTSP_URL": "rtsp://cam/sub", "CHECKBABY_MQTT_PASWORD": "hunter2"})
+    assert "CHECKBABY_MQTT_PASWORD" in str(caught.value) and "hunter2" not in str(caught.value)
+    # Variables of other programs, and those the image itself sets, are fine.
+    load_config(env={"CHECKBABY_RTSP_URL": "rtsp://cam/sub", "CHECKBABY_RUN_AS_UID": "10001", "CHECKBAB": "x"})
 
 
 def test_a_secret_in_the_wrong_field_is_not_echoed() -> None:
@@ -252,6 +280,23 @@ def test_addon_manifest_matches_the_loader() -> None:
     with pytest.raises(ConfigError, match="rtsp_url is required.*nursery_sub"):
         load_config_from(options)
     assert isinstance(load_config_from({**options, "rtsp_url": "rtsp://cam/sub"}), Config)
+
+
+def test_addon_schema_allows_nothing_the_engine_refuses() -> None:
+    schema = yaml.safe_load((ENGINE_DIR / "config.yaml").read_text())["schema"]
+    # What a number may be at most depends on these two; the widest window allows the most.
+    base = {"rtsp_url": "rtsp://cam/sub", "min_window_s": 60, "window_s": 60, "roi_w": 0.01, "roi_h": 0.01}
+    refused = []
+    for key, kind in schema.items():
+        if key in ("window_s", "min_window_s") or (limits := re.match(r"(?:float|int)\((.+),(.+)\)", kind)) is None:
+            continue
+        for value in limits.groups():
+            try:
+                load_config_from({**base, key: value})
+            except ConfigError:
+                refused.append(f"{key}={value}")
+    # The ends of the region and the grey level may touch the limit but not make sense there.
+    assert refused == ["roi_x=1", "roi_y=1", "roi_w=0", "roi_h=0", "dark_level=255"]
 
 
 def load_config_from(options: dict[str, object]) -> Config:
