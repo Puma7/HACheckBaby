@@ -19,6 +19,7 @@ import numpy as np
 import numpy.typing as npt
 
 FloatArray = npt.NDArray[np.float64]
+ComplexArray = npt.NDArray[np.complex128]
 
 
 class Status(StrEnum):
@@ -67,6 +68,10 @@ class Result:
     observed_at: float | None = None  # time of the latest accepted frame, never advanced by polling
 
 
+# Share of the in-band power in one common pattern that shows an irregular movement.
+# Still pictures: up to 0.19 with white noise, mostly below 0.45 after compression.
+IRREGULAR_SHARE = 0.5
+
 # How long recognised strong breathing explains movement above the gross threshold.
 BREATHING_GRACE_S = 3.0
 
@@ -100,6 +105,19 @@ _UNRESOLVED = Periodicity(0.0, 0.0, 0.0, uncertain="unresolved_spectrum")
 _BAND_EDGE = Periodicity(0.0, 0.0, 0.0, uncertain="band_edge")
 
 
+def _transform(t: FloatArray, x: FloatArray) -> tuple[FloatArray, ComplexArray]:
+    """Frequencies and the Fourier transform of each column: even spacing, no drift, Hann window."""
+    n = t.size
+    grid = np.linspace(t[0], t[-1], n)
+    u = np.column_stack([np.interp(grid, t, column) for column in x.T])
+    ramp = np.linspace(-1.0, 1.0, n)[:, None]
+    u = u - u.mean(axis=0)
+    u = u - ramp * (ramp * u).sum(axis=0) / float((ramp * ramp).sum())
+    window = np.hanning(n)[:, None]
+    transform = np.fft.rfft(u * window, axis=0) / np.sqrt(n * float((window * window).sum()))
+    return np.fft.rfftfreq(n, d=float(t[-1] - t[0]) / (n - 1)), transform
+
+
 def estimate_periodicity(
     timestamps: npt.ArrayLike,
     signals: npt.ArrayLike,
@@ -125,16 +143,9 @@ def estimate_periodicity(
     if n < 8 or x.shape[0] != n or not np.all(np.diff(t) > 0) or not np.all(np.isfinite(x)):
         return _UNRESOLVED
     span = float(t[-1] - t[0])
-    grid = np.linspace(t[0], t[-1], n)
-    u = np.column_stack([np.interp(grid, t, column) for column in x.T])
-    ramp = np.linspace(-1.0, 1.0, n)[:, None]
-    u = u - u.mean(axis=0)
-    u = u - ramp * (ramp * u).sum(axis=0) / float((ramp * ramp).sum())
-    window = np.hanning(n)[:, None]
-    spectrum = np.abs(np.fft.rfft(u * window, axis=0)) ** 2
+    freqs, transform = _transform(t, x)
     # Scaled so that the bins of a sinusoid add up to its variance.
-    power = 2.0 * spectrum.mean(axis=1) / (n * float((window * window).sum()))
-    freqs = np.fft.rfftfreq(n, d=span / (n - 1))
+    power = 2.0 * (np.abs(transform) ** 2).mean(axis=1)
     band = np.flatnonzero((freqs >= config.band_low_hz) & (freqs <= config.band_high_hz))
     if band.size < 3 or band[0] == 0 or band[-1] >= power.size - 1:
         return _UNRESOLVED
@@ -214,6 +225,23 @@ def moves_below_band(t: FloatArray, features: FloatArray, config: SignalConfig) 
     recent = t >= t[-1] - config.min_window_s
     going_on = _oscillation(t[recent], features[recent], float(candidates[best]))
     return min(found[best], 2.0 * going_on) >= 2.0 * config.min_amplitude
+
+
+def moves_irregularly(t: FloatArray, features: FloatArray, config: SignalConfig) -> bool:
+    """Whether the picture moves as one in the breathing band, without a steady rhythm.
+
+    A chest moves all blocks in step, whatever its rhythm: one pattern across
+    the blocks holds most of the in-band power. Sensor noise and the artefacts
+    of video compression differ from block to block. The power alone does not
+    tell them apart: a compressed still picture has far more of it in the band
+    than above, because the encoder carries its errors from frame to frame.
+    What little its keyframes change in step stays below the amplitude limit.
+    """
+    freqs, transform = _transform(t, features)
+    band = transform[(freqs >= config.band_low_hz) & (freqs <= config.band_high_hz)]
+    strengths = np.linalg.svd(np.concatenate([band.real, band.imag]), compute_uv=False) ** 2
+    amplitude = float(np.sqrt(2.0 * strengths[0] / features.shape[1]))  # RMS, as in estimate_periodicity
+    return float(strengths[0]) > IRREGULAR_SHARE * float(strengths.sum()) and amplitude > 3.0 * config.min_amplitude
 
 
 def _measure(frame: FloatArray, config: SignalConfig) -> tuple[FloatArray | None, float, str]:
@@ -371,6 +399,9 @@ class BreathingAnalyzer:
             return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic", observed_at)
         if moves_below_band(ts, features, cfg):
             return _unusable("below_band")
+        recent = ts >= ts[-1] - cfg.min_window_s
+        if moves_irregularly(ts[recent], features[recent], cfg):
+            return _unusable("irregular")
         return Result(Status.NO_MOTION, None, found.confidence, motion, "no_motion", observed_at)
 
     def _still_breathing(self, ts: float, features: FloatArray, before: FloatArray, limit: float) -> bool:

@@ -11,7 +11,7 @@ from functools import partial
 
 import numpy as np
 import pytest
-from helpers import analyze, breathing, check_invariants, statuses
+from helpers import analyze, breathing, check_invariants, irregular_breathing, statuses, through_encoder
 
 from checkbaby_engine.capture import SyntheticSource
 from checkbaby_engine.signal import (
@@ -106,6 +106,36 @@ def test_breathing_that_stops_becomes_no_motion_within_the_window(bpm: float, no
     assert statuses(results, start=first_still) == {"no_motion"}
     # The data stayed valid throughout, so nothing else may show up.
     assert statuses(results, start=READY) == {"periodic", "no_motion"}
+
+
+@pytest.mark.parametrize(
+    ("bpm", "amplitude", "variation"), [(55.0, 0.2, 0.3), (55.0, 0.3, 0.4), (40.0, 0.4, 0.4), (65.0, 0.2, 0.2)]
+)
+@pytest.mark.parametrize("seed", range(4))
+def test_irregular_breathing_is_not_no_motion_and_its_stop_is(
+    bpm: float, amplitude: float, variation: float, seed: int
+) -> None:
+    chest, starts = irregular_breathing(bpm, amplitude, variation, seed)
+    stop = next(t for t in starts if t >= 100.0)  # after a complete breath
+    results = analyze(SyntheticSource(lambda t: chest(min(t, stop)), duration_s=stop + 40.0, seed=seed))
+    still = [r.status is Status.NO_MOTION for t, r in results if READY <= t <= stop]
+    # Home Assistant alerts after 20 s without a breath.
+    assert sum(still) <= 5
+    assert statuses(results, start=stop + CFG.window_s) == {"no_motion"}
+
+
+def test_a_compressed_still_picture_is_not_irregular_breathing() -> None:
+    # The errors of the encoder are not white: a still scene has several times
+    # more power inside the band than above it.
+    scene = SyntheticSource(duration_s=50.0, width=320, height=240, seed=1)
+    analyzer = BreathingAnalyzer()
+    reasons = []
+    for i, (t, image, _) in enumerate(through_encoder(scene, kbit=80, keyframe_s=1.5)):
+        analyzer.add_frame(1_000.0 + t, image)
+        if t >= READY and i % 8 == 0:
+            reasons.append(analyzer.evaluate(1_000.0 + t).reason)
+    assert "irregular" not in reasons
+    assert reasons.count("no_motion") >= 0.9 * len(reasons)
 
 
 # --- gross motion -------------------------------------------------------------

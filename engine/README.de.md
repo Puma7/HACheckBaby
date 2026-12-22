@@ -40,8 +40,8 @@ Aktualisiere Integration und Engine zusammen und synchronisiere beide Systemuhre
 |---|---|
 | `periodic` | Atemähnliche periodische Bewegung mit ausreichender Konfidenz. |
 | `gross_motion` | Größere Bewegung jetzt oder innerhalb der letzten 12 s (`min_window_s`). Atmung ist dabei nicht messbar – völlig normal. Regelmäßige Atmung aus der Nähe ist dagegen `periodic`. |
-| `no_motion` | Mindestens 12 s gültige, regelmäßige Live-Frames ohne periodische Bewegung, ohne Grobbewegung und ohne langsamere regelmäßige Bewegung. |
-| `unusable` | Keine Aussage möglich: zu wenig Daten, Stream hängt/veraltet, Bild zu dunkel, überbelichtet, zu verrauscht, kontrastlos oder eingefroren, unregelmäßige Zeitstempel oder eine regelmäßige Bewegung unterhalb des Bandes (`below_band`). |
+| `no_motion` | Mindestens 12 s gültige, regelmäßige Live-Frames ohne periodische Bewegung, ohne Grobbewegung, ohne langsamere regelmäßige und ohne unregelmäßige Bewegung. |
+| `unusable` | Keine Aussage möglich: zu wenig Daten, Stream hängt/veraltet, Bild zu dunkel, überbelichtet, zu verrauscht, kontrastlos oder eingefroren, unregelmäßige Zeitstempel, eine regelmäßige Bewegung unterhalb des Bandes (`below_band`) oder eine Bewegung im Band ohne gleichmäßigen Rhythmus (`irregular`). |
 
 ## Konfiguration & Start mit Docker
 
@@ -72,6 +72,7 @@ Die Engine misst zunehmende Verzögerung mit einer monotonen Uhr. Hält der Rüc
 - **Ventilator, Mobile, schwingende Wiege, Vorhang oder Haustier in der ROI** erscheinen als `periodic` oder `gross_motion`.
 - **Flacher Kamerawinkel, IR-Nachtrauschen, kontrastlose einfarbige Schlafsäcke oder H.264-Keyframe-Pulsieren** können Fehl- oder `unusable`-Meldungen auslösen.
 - **Raten außerhalb von 18 bis 90 pro Minute** sollen nicht als `periodic` erscheinen. Regelmäßige Bewegung mit 6 bis 18 pro Minute ist `unusable` (`below_band`), nie `no_motion`. Unter 6 pro Minute ist sie nicht von Drift zu unterscheiden und kann `no_motion` ergeben.
+- **Unregelmäßige Atmung:** Schwankt die Länge der Atemzüge um 20 % oder mehr, gibt es oft keine einzelne Rate. Ist mindestens die Hälfte der Leistung im Band während der letzten 12 s ein gemeinsames Muster über die Blöcke, lautet der Zustand `unusable` (`irregular`) statt `no_motion`. Das hat einen Preis: Home Assistant zählt einen Stopp nur, wenn zuvor `periodic` gemeldet wurde und nichts `unusable` dazwischen lag. Manche Stopps direkt nach unregelmäßiger Atmung werden deshalb übersehen. In 480 synthetischen Szenen (25 bis 75 pro Minute, 0,1 bis 1,2 px, Atemlänge um 0 bis 40 % schwankend) lösten atmende Kinder nach der 20-s-Regel von Home Assistant 4 statt 22 Fehlalarme aus, und 392 statt 405 Stopps wurden innerhalb von 70 s gefunden. Bei bis zu 20 % Schwankung ging 1 von 308 Stopps verloren. **Bei 30 bis 40 % waren es 8 von 79, also jeder zehnte.** Schwache unregelmäßige Atmung in einem verrauschten Bild kann weiterhin `no_motion` ergeben.
 - **Latenz:** Zusammen mit der Wartezeit der Integration kann ein Hinweis 40 s oder mehr nach dem Ereignis erscheinen.
 
 ## Entwicklung & Tests

@@ -67,8 +67,8 @@ establish live monitoring with this contract. The live prefix is fixed at `check
 |---|---|
 | `periodic` | Breathing-like periodic motion with sufficient confidence. |
 | `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. Regular breathing seen from close up is `periodic` instead. |
-| `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion nor a slower regular movement in them. |
-| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, or a regular movement slower than the band (`below_band`). The log names the reason on every change. |
+| `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion nor a slower regular or an irregular movement in them. |
+| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, a regular movement slower than the band (`below_band`), or a movement in the band without a steady rhythm (`irregular`). The log names the reason on every change. |
 
 Consequences worth knowing on the consuming side:
 
@@ -206,6 +206,15 @@ Known open points:
 - **Rates outside 18 to 90 per minute** are not meant to be reported as `periodic`. A regular
   movement of 6 to 18 per minute is `unusable` (`below_band`) and never `no_motion`. Below 6 per
   minute it cannot be told apart from drift and can be `no_motion`.
+- **Irregular breathing:** when the length of the breaths varies by 20 % or more, there is often no single
+  rate to report. If at least half of the in-band power of the last 12 s is one common pattern across
+  the blocks, the status is `unusable` (`irregular`) instead of `no_motion`. This has a price: Home
+  Assistant only counts a stop after it has seen `periodic` with nothing `unusable` in between, so some
+  stops right after irregular breathing are missed. In 480 synthetic scenes (25 to 75 per minute, 0.1 to
+  1.2 px, breath length varying by 0 to 40 %) breathing children caused 4 false alerts by Home
+  Assistant's 20 s rule instead of 22, and 392 stops were found within 70 s instead of 405. For breaths
+  that vary by up to 20 %, 1 of 308 stops was lost. **For 30 to 40 % it was 8 of 79, one in ten.** Weak
+  irregular breathing in a noisy picture can still be `no_motion`.
 - **Lighting changes** of the whole region (exposure steps, a lamp, day/night switch) are
   normalised out; a shadow or light moving across part of the region is not.
 - **Latency:** see "Consequences" above. With the integration's own waiting time on top, a hint can
@@ -239,6 +248,8 @@ Tested, automatically (`pytest`, synthetic data only):
   reported as breathing.
 - Breathing that stops becomes `no_motion` within the window length plus 3 s, also when it was
   strong enough to exceed the gross motion threshold (0.3 to 1.5 px at 25, 40 and 60 per minute).
+- Irregular breathing (breath length varying by 20 to 40 %) is hardly ever `no_motion`, its stop is, and
+  a still scene after low-bitrate MPEG-4 compression is not taken for irregular breathing.
 - Movement at 6 to 20 per minute is never `no_motion`. Settling after a movement is.
 - Gross motion, a single twitch and a slow turn are reported as `gross_motion`, and breathing is
   found again afterwards.
