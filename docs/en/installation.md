@@ -28,7 +28,7 @@ Have two names ready, because the setup asks for them:
 - the **name of the camera in Frigate**, for example `nursery`,
 - the **camera entity in Home Assistant**, for example `camera.nursery`.
 
-No Frigate? CheckBaby also runs with a binary sensor that turns on while the child cries. See [Frigate](frigate.md#without-frigate).
+No Frigate? CheckBaby also runs with a binary sensor that turns on while the child cries. See [Frigate](frigate.md#without-frigate-entities-or-radar-only).
 
 ## Step 1: install through HACS
 
@@ -92,13 +92,20 @@ Only the fields for your equipment appear, filled in as far as possible:
 | Field | What to enter |
 |---|---|
 | Phones | Every phone with the Home Assistant companion app is listed by its device name, with a tick box. Tick the parents' phones; nothing has to be typed. Other notify services, for example a notify group, are listed as `notify.<name>`. |
-| Local alarm (siren, light, switch) | Optional but recommended: a device that Home Assistant switches itself. It is switched on when an alert stays unanswered for a minute, or at once while the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark. |
+| Local alarm (siren, light, switch) | Optional but recommended: a device that Home Assistant switches itself. It is switched on when an alert stays unanswered for a minute, or at once while your internet sensor reports an outage. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark. |
 
 You must tick at least one phone or choose a local alarm. Without either, no alert could reach anyone.
 
 **A phone is missing from the list?** Open the Home Assistant app on that phone and sign in to your Home Assistant. The list is read when the page opens, so open the page again afterwards.
 
 **The phone is the main alarm.** A critical alert is sent so that it sounds through Do Not Disturb. A push normally travels through the servers of Apple or Google and therefore needs the internet. The local alarm is the path that works with no internet at all. More on both, and on receiving notifications over the home network, is under [Where an alert arrives](how-it-works.md#where-an-alert-arrives).
+
+#### If the internet fails
+
+Without the internet a notification usually does not reach your phone, and CheckBaby often does not notice this by itself. We therefore strongly recommend two things:
+
+1. **A local alarm.** Choose a siren, a light or a switch in your bedroom that Home Assistant can control without the internet. You can choose it on this page or later under **Configure → Who is told**.
+2. **An internet sensor.** This is a binary sensor in Home Assistant that is on while the internet works. Many routers provide one, and so does the integration **Ping** of Home Assistant if you give it an address on the internet, for example `1.1.1.1`. Choose it after the setup under **Configure → Other devices and settings → Internet connectivity sensor**. The local alarm then switches on at once during an outage instead of after a minute.
 
 ### Page 5: did the test alert arrive?
 
@@ -177,7 +184,7 @@ The thresholds and switches (for example how long crying lasts before a warning)
 
 ### Add the AI assessment afterwards
 
-Add the model's integration as described under page 6, then open **Configure → AI assessment**, choose the model and tick the consent. Then press "AI check now" on the device page: the result appears in Home Assistant's notifications. Details are in [AI assessment](ai-assessment.md#setting-it-up).
+Add the model's integration as described under [Setting it up with an AI task](ai-assessment.md#setting-it-up-with-an-ai-task), then open **Configure → AI assessment**, choose the model and tick the consent. Then press "AI check now" on the device page: the result appears in Home Assistant's notifications. If you use a key from OpenRouter instead, no integration is needed, see [Setting it up with a key](ai-assessment.md#setting-it-up-with-a-key).
 
 ### More sleep places
 
