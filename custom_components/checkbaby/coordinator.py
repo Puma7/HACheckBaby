@@ -334,6 +334,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.monitor.vox.playing = self.relay.restore(stored)
         if self.settings.active_place is None:
             self.settings.active_place = next(iter(self.places), None)
+        elif self.active_place is None and len(self.places) == 1:
+            # The chosen place was deleted. The only one that is left needs no choice; among
+            # several, a guess could watch an empty bed, so a person has to choose.
+            self.settings.active_place = next(iter(self.places))
+            self.monitor.change_place(now)
 
         last_alive = stored.get("last_alive") if stored else None
         if self.settings.armed and not self.settings.privacy and isinstance(last_alive, (int, float)):
@@ -414,7 +419,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         placeholders = {"child": self.child_name}
         checks = {
             "no_alert_target": not self.notifier.has_target(),
-            "no_sleep_place": self.active_place is None,
+            "no_sleep_place": not self.places,
+            "choose_sleep_place": bool(self.places) and self.active_place is None,
             "mqtt_missing": self._mqtt_expected and not self._mqtt_available(),
         }
         for key, broken in checks.items():
@@ -1479,8 +1485,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             player = self._options(CONF_VOX_PLAYER)
             place = self.active_place
             if player and place is not None and place.audio_url:
-                return self.relay.async_start(player, place.audio_url)
+                return self._async_start_relay(player, place.audio_url)
         return self.relay.due()
+
+    async def _async_start_relay(self, player: str, url: str) -> None:
+        if not await self.relay.async_start(player, url):
+            # Shown as off, and tried again while there is something to hear.
+            self.monitor.vox.start_failed(self._now())
+            # An earlier start may still play there.
+            self.relay.request_stop()
+            self.async_refresh_now()
 
     # -- notification actions and shutdown ---------------------------------
 
@@ -1506,14 +1520,19 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     async def _handle_stop(self, event: Event[Any]) -> None:
         """Home Assistant is going down: save first, then tell while armed."""
         await self._store.async_save(self._data_to_save())
-        if self.settings.armed and not self.settings.privacy:
-            try:
-                async with asyncio.timeout(5):
-                    await self.notifier.async_send_text(
-                        text(self.language, "stopping", child=self.child_name), topic="stopping"
-                    )
-            except TimeoutError:
-                _LOGGER.warning("Timed out sending shutdown notification for %s", self.child_name)
+        # Nobody is left to stop the speaker once Home Assistant is gone.
+        await asyncio.gather(self._async_say_stopping(), self.relay.async_release())
+
+    async def _async_say_stopping(self) -> None:
+        if not self.settings.armed or self.settings.privacy:
+            return
+        try:
+            async with asyncio.timeout(5):
+                await self.notifier.async_send_text(
+                    text(self.language, "stopping", child=self.child_name), topic="stopping"
+                )
+        except TimeoutError:
+            _LOGGER.warning("Timed out sending shutdown notification for %s", self.child_name)
 
     # -- AI ----------------------------------------------------------------
 
@@ -1687,8 +1706,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             raise HomeAssistantError(text(self.language, "setting_rejected")) from err
         if name == "auto_arm" and value is AutoArmMode.IN_BED and not self.bed_known:
             raise HomeAssistantError(text(self.language, "auto_arm_no_bed_sensor"))
-        if name == "active_place" and (value not in self.places or self.monitor.alerts.needs_attention()):
-            raise HomeAssistantError("Choose an existing place and acknowledge outstanding alerts first")
+        # Without an active place nothing is monitored; an unanswered alert must not keep it that way.
+        if name == "active_place" and (
+            value not in self.places or (self.active_place is not None and self.monitor.alerts.needs_attention())
+        ):
+            raise HomeAssistantError(text(self.language, "place_rejected"))
         if name in ("active_place", "privacy", "armed", "ai_enabled"):
             self._forget_context()
         if name == "armed":
@@ -1701,6 +1723,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if name == "active_place":
             self.heart_rate = None
             self.monitor.change_place(self._now())
+            # The speaker plays the room of the old place.
+            self.monitor.vox.playing = False
+            self.relay.request_stop()
             await self._async_subscribe_sources()
             self._update_issues()
         self.async_refresh_now()

@@ -998,6 +998,10 @@
       "title": "Für {child} ist kein Schlafplatz eingerichtet",
       "description": "Ohne Schlafplatz gibt es nichts zu überwachen. Füge dem CheckBaby-Eintrag einen hinzu."
     },
+    "choose_sleep_place": {
+      "title": "Wähle aus, wo {child} schläft",
+      "description": "Der bisher aktive Schlafplatz wurde gelöscht, deshalb wird gerade nichts überwacht. Wähle auf der Geräteseite unter „Aktiver Schlafplatz“ einen anderen aus."
+    },
     "mqtt_missing": {
       "title": "CheckBaby braucht MQTT für {child}",
       "description": "Der Schlafplatz nutzt eine Frigate-Kamera oder die Vital-Engine, aber die MQTT-Integration ist nicht eingerichtet. Richte MQTT ein; CheckBaby verbindet sich dann von selbst."

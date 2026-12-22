@@ -394,7 +394,7 @@ class Monitor:
         signals = self.signals
         noise_for = max(signals.loud.active_for(now), signals.crying.active_for(now))
         quiet_for = min(signals.loud.inactive_for(now), signals.crying.inactive_for(now))
-        action = self.vox.update(enabled=active and settings.vox_enabled, noise_for=noise_for, quiet_for=quiet_for)
+        action = self.vox.update(enabled=active and settings.vox_enabled, noise_for=noise_for, quiet_for=quiet_for, now=now)
         if action is not None:
             self._vox_action = action
 

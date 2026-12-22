@@ -87,22 +87,25 @@ class AudioRelay:
         self.player, self.stream = stored_player(stored), stored_stream(stored)
         return self.player is not None
 
-    async def async_start(self, player: str, url: str) -> None:
-        """Play the stream, unless a stop is asked for before it is this start's turn."""
+    async def async_start(self, player: str, url: str) -> bool:
+        """Play the stream, unless a stop is asked for before it is this start's turn.
+
+        False if the speaker cannot be playing it.
+        """
         self._request += 1
         request = self._request
         async with self._lock:
             if self._closed or request != self._request:
-                return
+                return True  # no longer wanted, so nothing failed
             if self.player not in (None, player):
                 # Only one speaker is remembered, so the old one has to be silent first.
                 # Until it is, `due` keeps trying to stop it.
                 if not await async_stop_player(self._hass, self.player, self.stream):
-                    return
+                    return False
                 self.player = self._stop_since = None
                 self._changed()
                 if request != self._request:
-                    return
+                    return True
             before = self.player, self.stream, self._url, self._started_at
             self.player, self.stream, self._stop_since = player, None, None
             self._url, self._started_at = url, time.monotonic()
@@ -123,6 +126,8 @@ class AudioRelay:
                 # A relay whose stop had failed before may still play there.
                 self.player, self.stream, self._url, self._started_at = before
                 self._changed()
+                return False
+            return True
 
     def request_stop(self) -> None:
         """The relay is no longer wanted; `due` says when to act on it."""

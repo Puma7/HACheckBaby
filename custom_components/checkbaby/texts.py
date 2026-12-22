@@ -23,6 +23,7 @@ _EN: dict[str, str] = {
     "setting_rejected": (
         "Setting unchanged. Check the value type and allowed range. The lower limit must not exceed the upper limit."
     ),
+    "place_rejected": "Answer the active alert first, then choose one of the sleep places.",
     "title_critical": "ALARM · {child}",
     "title_warning": "CheckBaby · {child}",
     "crying_warning": "{child} is crying ({seconds} s).",
@@ -99,6 +100,7 @@ _EN: dict[str, str] = {
     # What a decision model found, one sentence each.
     "openrouter_401": "OpenRouter does not accept the key. Enter it again in the options, “AI assessment”.",
     "openrouter_402": "the credit at OpenRouter is used up.",
+    "openrouter_403": "OpenRouter refused the request. Look there whether the key has reached its spending limit or a rule of your account blocks the model.",
     "openrouter_429": "OpenRouter had too many requests; the next check tries again.",
     "decision_view": "The camera does not show the bed clearly enough.",
     "decision_airway_likely": "Something seems to cover the nose or mouth.",
@@ -179,6 +181,7 @@ _DE: dict[str, str] = {
     "setting_rejected": (
         "Einstellung unverändert. Prüfe Datentyp und Wertebereich. Die Untergrenze darf die Obergrenze nicht überschreiten."
     ),
+    "place_rejected": "Beantworte zuerst den aktiven Alarm und wähle dann einen der Schlafplätze.",
     "title_critical": "ALARM · {child}",
     "title_warning": "CheckBaby · {child}",
     "crying_warning": "{child} weint ({seconds} s).",
@@ -259,6 +262,7 @@ _DE: dict[str, str] = {
     # What a decision model found, one sentence each.
     "openrouter_401": "OpenRouter nimmt den Schlüssel nicht an. Trag ihn in den Optionen unter „KI-Bewertung“ neu ein.",
     "openrouter_402": "Das Guthaben bei OpenRouter ist aufgebraucht.",
+    "openrouter_403": "OpenRouter hat die Anfrage abgelehnt. Schau dort nach, ob der Schlüssel sein Ausgabenlimit erreicht hat oder eine Regel deines Kontos das Modell sperrt.",
     "openrouter_429": "OpenRouter hatte zu viele Anfragen; die nächste Prüfung versucht es wieder.",
     "decision_view": "Die Kamera zeigt das Bett nicht deutlich genug.",
     "decision_airway_likely": "Etwas scheint Nase oder Mund zu bedecken.",

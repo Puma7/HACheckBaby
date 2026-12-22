@@ -132,7 +132,7 @@ async def test_switching_off_never_hangs_the_unload() -> None:
     bus = hass.data.setdefault(f"{DOMAIN}_outputs", notifier._Outputs())
     bus.channels[SIREN] = notifier._Channel(managed=True)
     with patch.object(notifier, "_RELEASE_SECONDS", 0.01):
-        await notifier.async_switch_off_unwanted(hass, [SIREN, "siren.unknown"])  # type: ignore[arg-type]
+        await notifier.async_switch_off_unwanted(hass)  # type: ignore[arg-type]
     assert bus.channels[SIREN].managed
 
 
@@ -183,7 +183,7 @@ async def test_off_does_not_settle_a_switch_on_that_was_never_confirmed(hass: Ho
     hass.states.async_set(SIREN, "off")
     bus = hass.data.setdefault(f"{DOMAIN}_outputs", notifier._Outputs())
     bus.channels[SIREN] = notifier._Channel(managed=True, failed=True)
-    await notifier.async_switch_off_unwanted(hass, [SIREN])
+    await notifier.async_switch_off_unwanted(hass)
     assert calls == ["turn_off"]
     assert not bus.channels[SIREN].managed
 
@@ -199,6 +199,6 @@ async def test_two_children_that_stop_at_once_ask_a_failing_siren_only_once(hass
     hass.states.async_set(SIREN, "on")
     bus = hass.data.setdefault(f"{DOMAIN}_outputs", notifier._Outputs())
     bus.channels[SIREN] = notifier._Channel(managed=True)
-    await asyncio.gather(*(notifier.async_switch_off_unwanted(hass, [SIREN]) for _ in range(2)))
+    await asyncio.gather(*(notifier.async_switch_off_unwanted(hass) for _ in range(2)))
     assert len(calls) == 1
     assert bus.channels[SIREN].managed

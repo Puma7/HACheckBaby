@@ -998,6 +998,10 @@
       "title": "No sleep place is set up for {child}",
       "description": "Without a sleep place there is nothing to monitor. Add one to the CheckBaby entry."
     },
+    "choose_sleep_place": {
+      "title": "Choose where {child} sleeps",
+      "description": "The sleep place that was active has been deleted, so nothing is being monitored. Choose another one with \"Active sleep place\" on the device page."
+    },
     "mqtt_missing": {
       "title": "CheckBaby needs MQTT for {child}",
       "description": "The sleep place uses a Frigate camera or the vital engine, but the MQTT integration is not set up. Set up MQTT; CheckBaby then connects by itself."

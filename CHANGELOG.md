@@ -10,6 +10,17 @@
 - A new alert is shown first, on the CheckBaby page and in **Alert reason**, although a more severe one is still active that somebody has seen.
 - A critical alert that nobody answers is repeated every 30 seconds for ten minutes, then every minute, and after an hour every five minutes. At 30 seconds all night, the 500 messages a phone may get per day were gone after about four hours, and new alerts would have been lost with them. The local alarm goes on without a break.
 
+### Nothing stays on, nothing stays dark
+
+- **A siren that is taken out of the options while it sounds** is switched off. Until now it went on, and CheckBaby no longer knew about it.
+- **A lamp that was on before the alert** stays on after "Seen".
+- **If the active sleep place is deleted**, the only one that is left takes over. With several, CheckBaby asks you to choose (new repair notice) and an unanswered alert no longer blocks the choice. Until now the child was not monitored and the notice named the wrong reason.
+- **The audio relay** follows the sleep place, is tried again every 30 seconds when the speaker did not start, is shown as "off" meanwhile, and stops when Home Assistant shuts down.
+- A deleted child takes its alerts off the phones and out of Home Assistant's notifications.
+- A video that was being recorded when privacy mode was switched on is deleted at once.
+- **Actions such as `checkbaby.night_report` and `checkbaby.acknowledge`** ask whether the person may read or control the child's state in Home Assistant. This matters only if you have restricted users.
+- Diagnostics also hide the names you chose for the states of a bed sensor. The setup no longer fails if another integration uses numbers as IDs. A key from OpenRouter that has reached its limit is no longer called wrong.
+
 ## 0.1.0
 
 **In short:** CheckBaby becomes easier for people who do not know Home Assistant. There is one page for parents in the sidebar, a setup that asks only about what you have, and a look back at the last nights. After updating, restart Home Assistant, open **CheckBaby** in the sidebar and press **Test alert** once. Automatic switching, the video with a warning, talking to the child and Gemini Decision 2 stay off until you set them up. If you update from 0.0.6, read the section for 0.0.7 as well. Keep the breathing-movement alert off: it has not been tested on babies.
