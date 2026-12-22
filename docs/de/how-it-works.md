@@ -204,6 +204,7 @@ Ein Babyphone, das still ausfällt, ist schlimmer als keins. Jede Quelle, die de
 | `engine` | ID der Vital-Engine gesetzt | Die Vital-Engine ist offline oder seit mehr als 15 Sekunden stumm. |
 | `vital_sensor` | Atemraten-Sensor oder Radarstatus gesetzt | Der Sensor hat keinen brauchbaren Wert, oder seit mehr als 15 Sekunden keinen neuen. |
 | `breathing_unjudged` | Vitalquelle gesetzt und Schalter „Atembewegungs-Alarm" an | Seit 10 Minuten gilt das Kind als schlafend und die Vitalquellen melden sich, aber keine hätte ein Ausbleiben der Atembewegung bemerken können: Sie sehen nur große Bewegungen oder haben seither keine Atmung gesehen. |
+| `breathing_patchy` | wie oben | In den letzten 30 Minuten Schlaf hätte eine Vitalquelle ein Ausbleiben der Atembewegung nur in weniger als einem Viertel der Zeit bemerken können. Das wird angezeigt, schickt aber keine Nachricht. Es verschwindet, sobald der Anteil über 40 Prozent liegt oder jemand beim Kind war. |
 | `presence_sensor`, `distance_sensor` | Präsenzsensor oder Radar-Abstand gesetzt | Die Entität fehlt oder hat keinen brauchbaren Wert. Das Bett gilt als unbekannt. |
 | `motion_sensor` | Bewegungssensor ohne Frigate | Die Entität fehlt oder hat keinen brauchbaren Wert. |
 | `door_sensor` | Türkontakt gesetzt | Die Entität fehlt oder hat keinen brauchbaren Wert. |

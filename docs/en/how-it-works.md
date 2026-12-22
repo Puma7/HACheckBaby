@@ -204,6 +204,7 @@ A monitor that fails silently is worse than none. Every source that the active s
 | `engine` | Vital engine ID set | The vital engine is offline or silent for more than 15 seconds. |
 | `vital_sensor` | Breathing rate sensor or radar status set | The sensor has no usable value, or none for more than 15 seconds. |
 | `breathing_unjudged` | Vital source set and the switch "Breathing-movement alert" on | For 10 minutes, the child is taken to be asleep and the vital sources report, but none of them could have noticed that breathing stopped: they see nothing but large movement, or have not seen any breathing since. |
+| `breathing_patchy` | as above | In the last 30 minutes of sleep, a vital source could have noticed that breathing stopped for less than a quarter of the time. It is shown, but sends no message. It goes away once the share is above 40 percent, or when somebody was with the child. |
 | `presence_sensor`, `distance_sensor` | Presence sensor or radar distance set | The entity is missing or has no usable value. The bed counts as unknown. |
 | `motion_sensor` | Movement sensor without Frigate | The entity is missing or has no usable value. |
 | `door_sensor` | Door contact set | The entity is missing or has no usable value. |

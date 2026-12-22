@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.checkbaby.monitor import BREATHING_UNJUDGED, UNJUDGED_S, Monitor
+from custom_components.checkbaby.monitor import BREATHING_PATCHY, BREATHING_UNJUDGED, UNJUDGED_S, Monitor
 from custom_components.checkbaby.profiles import AgeProfile
 from custom_components.checkbaby.rules import CLIMATE_HOLD_S
 from custom_components.checkbaby.settings import Settings
@@ -263,3 +263,78 @@ def test_a_second_source_that_sees_breathing_is_enough() -> None:
         night.monitor.signals.set_vital("radar", valid=True, breathing=True, moving=False, rate=38.0, now=night.now)
         night.advance(1)
     assert night.monitor.problems == []
+
+
+# -- breathing that can be judged only now and then -------------------------
+
+
+def _patchy(night: Night, minutes: int, *, readable_s: int) -> None:
+    """In each minute, breathing is seen for a while and then only movement."""
+    for _ in range(minutes):
+        _vital(night, readable_s, breathing=True)
+        _vital(night, 60 - readable_s, moving=True)
+
+
+def test_a_source_that_rarely_sees_breathing_is_shown_but_wakes_nobody() -> None:
+    night = Night(breathing_alert=True)
+    _patchy(night, 28, readable_s=10)
+    assert night.monitor.problems == []
+    _patchy(night, 4, readable_s=10)
+    assert night.monitor.state is ChildState.ASLEEP
+    assert night.monitor.problems == [BREATHING_PATCHY]
+    assert night.monitor.serious_problems() == []
+    assert not night.pushes(AlertKind.MONITORING_FAILURE)
+    _vital(night, 600, breathing=True)
+    assert night.monitor.problems == [BREATHING_PATCHY]  # a third of the time is still not much
+    _vital(night, 300, breathing=True)
+    assert night.monitor.problems == []
+
+
+def test_ordinary_restless_sleep_is_not_reported() -> None:
+    night = Night(breathing_alert=True)
+    _patchy(night, 60, readable_s=25)
+    assert night.monitor.problems == []
+
+
+def test_total_blindness_is_the_serious_problem_and_not_both() -> None:
+    night = Night(breathing_alert=True)
+    _vital(night, 2400, moving=True)
+    assert night.monitor.problems == [BREATHING_UNJUDGED]
+
+
+@pytest.mark.parametrize("why", ["somebody is there", "alert off", "privacy"])
+def test_the_share_starts_anew_when_somebody_was_there_or_nothing_depends_on_it(why: str) -> None:
+    night = Night(breathing_alert=True)
+    _patchy(night, 32, readable_s=10)
+    assert night.monitor.problems == [BREATHING_PATCHY]
+    settings, signals = night.monitor.settings, night.monitor.signals
+
+    def switch(on: bool) -> None:
+        if why == "somebody is there":
+            signals.door_open.set(on, night.now)
+        elif why == "alert off":
+            settings.breathing_alert = not on
+        else:
+            settings.privacy = on
+
+    switch(True)
+    night.advance(10)
+    assert BREATHING_PATCHY not in night.monitor.problems
+    switch(False)
+    _patchy(night, 20, readable_s=10)
+    assert BREATHING_PATCHY not in night.monitor.problems
+
+
+def test_time_awake_and_a_silent_source_do_not_count() -> None:
+    night = Night(breathing_alert=True)
+    _patchy(night, 20, readable_s=10)
+    night.monitor.signals.motion.set(True, night.now)  # wide awake: movement is all there is to see
+    _patchy(night, 40, readable_s=10)
+    assert night.monitor.state is ChildState.AWAKE
+    assert night.monitor.problems == []
+    assert night.monitor.coverage.poor is False
+
+    silent = Night(breathing_alert=True)
+    _patchy(silent, 5, readable_s=40)
+    silent.advance(3600)  # the lost source is a problem of its own, see the watchdog
+    assert silent.monitor.coverage.poor is False

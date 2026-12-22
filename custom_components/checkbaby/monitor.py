@@ -14,6 +14,7 @@ from typing import Any
 from .ai_policy import MIN_CONFIDENCE, evaluate_assessment, needs_recheck
 from .ai_schema import Assessment
 from .alerts import AlertManager, AlertTimes, Notification
+from .coverage import Coverage
 from .profiles import AgeProfile
 from .rules import RULE_KINDS, Durations, RuleContext, evaluate
 from .settings import Settings
@@ -44,6 +45,8 @@ CRY_SENSOR = "cry_sensor"
 VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
 # The vital sources report, but for UNJUDGED_S none could have noticed that breathing stopped.
 BREATHING_UNJUDGED = "breathing_unjudged"
+# They could have noticed it for a small part of the last half hour of sleep only.
+BREATHING_PATCHY = "breathing_patchy"
 UNJUDGED_S = 600.0
 
 # Awake after sleep and calm this long: the child woke without crying.
@@ -122,6 +125,7 @@ class Monitor:
         self.crying_expected: bool | None = None
         self.vox = VoxController()
         self.durations = Durations()
+        self.coverage = Coverage()
         self.state = ChildState.UNKNOWN
         self.state_since = now
         self.problems: list[str] = []
@@ -230,6 +234,7 @@ class Monitor:
             self.alerts.clear(kind, now)
         self.signals = Signals()
         self.durations = Durations()
+        self.coverage = Coverage()
         self.forget_presence()
         self._cough_on_at = None
         self._restored_rules.clear()
@@ -260,6 +265,8 @@ class Monitor:
             problems.append(MICROPHONE)
         if self._breathing_unjudged(now):
             problems.append(BREATHING_UNJUDGED)
+        elif self._breathing_patchy(now):
+            problems.append(BREATHING_PATCHY)
         if problems != self.problems:
             self._log("problems", now, problems=list(problems))
         self.problems = problems
@@ -412,6 +419,27 @@ class Monitor:
         blind = depends and resting and self.signals.breathing_unjudged(now)
         return self.durations.held(BREATHING_UNJUDGED, blind, now) >= UNJUDGED_S
 
+    def _breathing_patchy(self, now: float) -> bool:
+        """True when the breathing-movement alert could have worked only now and then lately.
+
+        One readable moment ends `breathing_unjudged`, although a stop may go
+        unnoticed for all the minutes before and after it.
+        """
+        depends = self.settings.armed and not self.settings.privacy and self.settings.breathing_alert
+        if not depends or self.state in (ChildState.ATTENDED, ChildState.EMPTY):
+            # Whoever is there may have moved the sensor: what was before says nothing about now.
+            self.coverage = Coverage()
+        elif self.state in (ChildState.ASLEEP, ChildState.RESTLESS):
+            readings = self.signals.vitals.values()
+            self.coverage.look(
+                now,
+                reporting=any(reading.usable(now) for reading in readings),
+                judged=any(reading.quiet_for(now, self.signals.last_gross) is not None for reading in readings),
+            )
+        else:
+            self.coverage.pause()
+        return self.coverage.poor
+
     def _minor_problems(self) -> frozenset[str]:
         """Problems that are shown but do not notify.
 
@@ -421,6 +449,9 @@ class Monitor:
         return frozenset(name for name in self.problems if self._is_minor(name))
 
     def _is_minor(self, name: str) -> bool:
+        if name == BREATHING_PATCHY:
+            # Restless sleep alone can cause it. Worth knowing, but not worth waking anybody.
+            return True
         return self.watchdog.minor(name) and not (self.settings.breathing_alert and name in VITAL_SOURCES)
 
     def _waiting_problems(self, now: float) -> frozenset[str]:

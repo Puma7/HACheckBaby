@@ -155,7 +155,7 @@
         },
         "data_description": {
           "notify_services": "Every phone with the Home Assistant app is listed by its name. A phone is missing? Open the Home Assistant app on it and sign in; it then appears here. Other notify services, for example a group, are listed as notify.… Critical alerts go to everyone ticked here.",
-          "local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark."
+          "local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet connectivity sensor (page \"Other devices and settings\") says that the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark."
         }
       },
       "test": {
@@ -245,7 +245,7 @@
         },
         "data_description": {
           "notify_services": "Every phone with the Home Assistant app is listed by its name. A phone is missing? Open the Home Assistant app on it and sign in; it then appears here. Other notify services, for example a group, are listed as notify.… Critical alerts go to everyone ticked here.",
-          "local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark.",
+          "local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet connectivity sensor (page \"Other devices and settings\") says that the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark.",
           "babysitter_service": "For example grandparents or a babysitter. They receive alerts only while the mode is “Babysitter”, in addition to the phones above.",
           "push_image": "Switch off to keep camera snapshots off the lock screen (alerts still include the Live button to open Home Assistant).",
           "push_clip": "About 15 seconds after a warning, a silent second message brings 10 seconds of video. Critical alerts come without one. The video is deleted when the alert has ended.",
