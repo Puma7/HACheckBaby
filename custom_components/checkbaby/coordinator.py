@@ -1168,8 +1168,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.hass.services.has_service("notify", name) for name in self.notifier.all_services()
         )
         self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
-        switched = self._auto_arm(now)
         self.monitor.tick(now, self.profile)
+        # After the evaluation: switching off needs the state and the alerts of this moment.
+        switched = self._auto_arm(now)
 
         if (
             not self._leftovers_cleared
@@ -1256,7 +1257,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             window=window_id(dt_util.now(), settings.auto_arm_from, settings.auto_arm_to),
             in_bed=self.monitor.signals.presence,
             state=self.monitor.state,
-            unanswered=self.monitor.alerts.needs_attention(),
+            unanswered=self.monitor.alerts.needs_attention() or bool(self.monitor.serious_problems()),
             now=now,
         )
         if action is None:

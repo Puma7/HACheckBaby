@@ -114,3 +114,17 @@ async def test_the_schedule_cannot_be_empty(hass: HomeAssistant, pushes: Pushes,
     with pytest.raises(HomeAssistantError):
         await hass.services.async_call("time", "set_value", data, blocking=True)
     assert state_of(hass, entry, "time", "auto_arm_to") == "07:00:00"
+
+
+async def test_a_source_lost_at_the_last_moment_keeps_monitoring_on(
+    hass: HomeAssistant, pushes: Pushes, freezer: FrozenDateTimeFactory
+) -> None:
+    entry = await _start(hass, freezer, "2027-03-02 06:49:00")
+    await _choose(hass, entry, "schedule")
+    # Up since well before seven: the next look after the end of the schedule may switch off.
+    await advance(hass, freezer, 11 * 60 - 2, step=2)
+    assert state_of(hass, entry, "switch", "monitoring") == "on"
+    hass.states.async_set(CRY, "unavailable")
+    await advance(hass, freezer, 60)
+    assert state_of(hass, entry, "sensor", "state") == "unknown"
+    assert state_of(hass, entry, "switch", "monitoring") == "on"
