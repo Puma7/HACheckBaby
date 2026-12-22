@@ -12,8 +12,10 @@
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const PICTURE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>');
   const LABELS = Object.fromEntries(["seen", "quiet", "monitoring", "privacy", "live", "no_picture", "offline", "offline_detail",
-    "loading", "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed"].map((name) => [name, `L:${name}`]));
+    "loading", "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed", "nights", "nights_chart", "nights_report", "nights_csv",
+    "talk", "talk_send", "talk_cancel", "talk_sending", "talk_sent", "talk_failed", "talk_no_microphone"].map((name) => [name, `L:${name}`]));
   LABELS.old_picture = "old {seconds}";
+  LABELS.talk_recording = "left {seconds}";
 
   const child = (changes = {}) => ({
     entry_id: "a", name: "Mia", device_id: "dev", camera: "camera.a", settings: ["select.a"],
@@ -34,6 +36,8 @@
         "select.a": { entity_id: "select.a", state: "off", attributes: { friendly_name: "Mia Automatic" } },
       },
       hassUrl: () => world.picture,
+      fetchWithAuth: async (url, options) => { world.posted = { url, ...options }; return { ok: !world.fail }; },
+      callWS: async (message) => { world.asked = message; if (world.fail) throw new Error("no"); return world.answer; },
       callService: async (...call) => { calls.push(call); if (world.fail) throw new Error("no"); },
       connection: {
         subscribeMessage: async (callback, message) => {
@@ -153,7 +157,7 @@
       world.send(child(), child({ entry_id: "b", name: "Ben", headline: "Ben sleeps" }));
       check("only the chosen child", root.querySelectorAll("h2").length === 1 && text().includes("Ben sleeps"));
       check("without a camera", root.querySelector(".picture").hidden);
-      check("settings are for the page", root.querySelector("details").hidden);
+      check("settings are for the page", root.querySelector("details:last-of-type").hidden);
       world.send();
       check("nobody to show", text().includes("L:none"));
     },
@@ -169,6 +173,93 @@
       check("a setting opens its dialog", opened === "select.a");
       view.narrow = false;
       check("no menu button beside the sidebar", root.querySelector(".menu").hidden);
+    },
+    async "the last nights"() {
+      const { world, root, button } = stand("checkbaby-panel");
+      await wait(10);
+      world.send(child());
+      const nights = root.querySelector("details");
+      world.answer = { summary: ["Average"], nights: [
+        { evening: "2026-12-20", slept_s: 36000, text: "ten hours" }, { evening: "2026-12-21", slept_s: null, text: "not recorded" },
+        { evening: "2026-12-22", slept_s: 18000, text: "five hours" }] };
+      nights.open = true;
+      await wait(100);
+      check("asks for this child", world.asked.type === "checkbaby/nights" && world.asked.entry_id === "a");
+      const bars = [...root.querySelectorAll(".bar")].map((bar) => Math.round(bar.getBoundingClientRect().height));
+      check("half the sleep is half the bar", Math.abs(bars[0] - 2 * bars[2]) <= 1 && bars[2] > 40, bars);
+      check("a night without a record is a gap", root.querySelectorAll(".bar.gap").length === 1);
+      const said = () => root.querySelector('.nights [role="status"]').textContent;
+      check("the newest night is described", said().startsWith("Dienstag, 22. Dezember") && said().endsWith("five hours"), said());
+      root.querySelector(".night").click();
+      check("another one after a tap", said().endsWith("ten hours"));
+      world.answer = { path: "/signed" };
+      let opened;
+      window.open = () => ({ location: { replace: (url) => { opened = url; } } });
+      button("L:nights_report").click();
+      await wait(10);
+      check("the page opens with a signed address", world.asked.path === "/api/checkbaby/nights/a/report.html?language=de" && opened === PICTURE, JSON.stringify(world.asked));
+      world.fail = true;
+      button("L:nights_csv").click();
+      await wait(10);
+      check("a failure is said", nights.textContent.includes("L:failed"));
+    },
+    async "talking to the child"() {
+      const { world, root, text, button } = stand();
+      await wait(10);
+      world.send(child());
+      check("no button without a speaker", root.querySelector(".talk").hidden);
+      world.send(child({ talk: "media_player.a" }));
+      const microphone = (answer) => Object.defineProperty(navigator, "mediaDevices", { value: { getUserMedia: answer }, configurable: true });
+      microphone(async () => { throw new Error("denied"); });
+      button("L:talk").click();
+      await wait(50);
+      check("no microphone is explained", text().includes("L:talk_no_microphone"));
+
+      // Real sound has its own clock, which this test does not wait for.
+      let tap;
+      let stopped = 0;
+      const { AudioContext: RealContext, AudioWorkletNode: RealNode } = window;
+      window.AudioContext = class {
+        sampleRate = 16000;
+        audioWorklet = { addModule: async (url) => { world.module = String(url); } };
+        createMediaStreamSource() { return { connect: (node) => { tap = node; } }; }
+        close() {}
+      };
+      window.AudioWorkletNode = class { port = {}; };
+      microphone(async () => ({ getTracks: () => [{ stop: () => { stopped += 1; } }] }));
+      button("L:talk").click();
+      await wait(50);
+      check("the seconds are counted", text().includes("left 15"));
+      check("the recorder is a file beside the card", world.module.endsWith("/frontend/recorder.js"));
+      button("L:talk_cancel").click();
+      check("cancelled: nothing is sent, the microphone is off", world.posted === undefined && stopped === 1);
+
+      button("L:talk").click();
+      await wait(50);
+      tap.port.onmessage({ data: new Float32Array([0, 1, -1, 2]) });
+      button("L:talk_send").click();
+      await wait(50);
+      check("goes to this child's room", world.posted.url === "/api/checkbaby/talk/a" && world.posted.method === "POST");
+      const wav = new DataView(await world.posted.body.arrayBuffer());
+      check("as 16 bit sound", wav.byteLength === 52 && wav.getUint32(24, true) === 16000 && [46, 48, 50].map((at) => wav.getInt16(at, true)).join() === "32767,-32767,32767");
+      check("says that it was sent", text().includes("L:talk_sent"));
+
+      world.posted = undefined;
+      button("L:talk").click();
+      await wait(50);
+      check("without a sound nothing is sent", (button("L:talk_send").click(), await wait(50), world.posted === undefined && text().includes("L:talk_failed")));
+      world.fail = true;
+      button("L:talk").click();
+      await wait(50);
+      tap.port.onmessage({ data: new Float32Array(8) });
+      await wait(16_000);
+      check("sent by itself after 15 s, and a failure is said", world.posted !== undefined && text().includes("L:talk_failed"));
+      button("L:talk").click();
+      await wait(50);
+      const before = stopped;
+      world.send();
+      check("leaving switches the microphone off", stopped === before + 1);
+      Object.assign(window, { AudioContext: RealContext, AudioWorkletNode: RealNode });
     },
     async "keeps asking until CheckBaby runs"() {
       const { world, view } = stand();

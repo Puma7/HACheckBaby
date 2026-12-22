@@ -48,7 +48,9 @@ Everything is processed in your home, with one exception that you have to switch
 
 | Data | Where it is |
 |---|---|
-| Camera picture and sound | In the camera, in Frigate and in Home Assistant. Recording and retention are Frigate's settings; CheckBaby does not record. |
+| Camera picture and sound | In the camera, in Frigate and in Home Assistant. Recording and retention are Frigate's settings; CheckBaby records only the short video of a warning, if you switch that on. |
+| Video of a warning (off by default) | In a cache folder of Home Assistant until the last alert has ended, at most one per child. Only those who may see the child in Home Assistant can open it. It is not part of backups. |
+| What you say to the child | In memory for one minute. |
 | The child's name and birth date | In the configuration of Home Assistant. |
 | Settings, active alerts, sleep log, learned noise floor | In a file in Home Assistant's storage folder. Deleted when you remove the entry. |
 | Event log (the last 300 decisions with their cause) | In memory only; lost at a restart. Included in the diagnostics download. |
@@ -71,6 +73,8 @@ CheckBaby sends nothing to the project or to third parties, and it contacts a se
 ### Pictures in notifications
 
 If the sleep place has a camera entity, each alert notification carries a current picture by default. The phone loads it from your Home Assistant; away from home this needs your external address. The picture can appear on the lock screen. To leave pictures out of push notifications while keeping the camera entity for live view and AI assessment, turn off **Attach camera picture to notifications** under **Configure → Who is told**.
+
+**A short video** can follow each warning if you tick **Add a short video to warnings** on the same page. About 15 seconds after the warning a silent second message replaces it and brings 10 seconds of video. It needs a camera that can stream in Home Assistant. Critical alerts come without one: they are there to make somebody go. In privacy mode nothing is recorded.
 
 Push notifications normally travel through Apple's or Google's servers.
 

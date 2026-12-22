@@ -15,6 +15,7 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 
 from .alerts import Notification
+from .clips import AlertClips
 from .const import (
     CONF_BABYSITTER_SERVICE,
     CONF_CRITICAL_TTS_SERVICES,
@@ -23,6 +24,7 @@ from .const import (
     CONF_HEARTBEAT_BUTTONS,
     DOMAIN,
     CONF_NOTIFY_SERVICES,
+    CONF_PUSH_CLIP,
     CONF_PUSH_IMAGE,
     DEFAULT_DASHBOARD_PATH,
     OLD_DASHBOARD_PATH,
@@ -99,6 +101,7 @@ class Notifier:
         self._wanted = False
         # Where each alert is showing. Mode and phones may change before it ends.
         self._reached: dict[str, set[str]] = {}
+        self.clips = AlertClips(hass, coordinator.config_entry.entry_id)
 
     def detach(self) -> None:
         """Forget a removed owner. An unloaded armed entry withholds heartbeat until reload."""
@@ -171,6 +174,8 @@ class Notifier:
                     persistent_notification.async_create(
                         self._hass, report, title=title, notification_id=f"{tag}_delivery"
                     )
+            if note.stage is Stage.FIRST and note.level is AlertLevel.WARNING and sent:
+                await self._async_add_clip(note)
             if note.level is AlertLevel.CRITICAL and not sent:
                 active = self._coordinator.monitor.alerts.active.get(note.kind)
                 if active and active.action_id == note.action_id and not active.acked and not active.local_fired:
@@ -179,12 +184,43 @@ class Notifier:
         elif note.stage is not Stage.LOCAL:
             await self._async_clear(note.kind)
 
+    async def _async_add_clip(self, note: Notification) -> None:
+        """Replace a warning that is still open by one with a clip, without another sound.
+
+        Only for warnings: a critical alert is there to make somebody go, not
+        to be watched. The first message never waits for the camera.
+        """
+        coordinator = self._coordinator
+        place = coordinator.active_place
+        if not self._options.get(CONF_PUSH_CLIP) or place is None or not place.camera_entity or coordinator.settings.privacy:
+            return
+        clip = await self.clips.async_record(place.camera_entity)
+        active = coordinator.monitor.alerts.active.get(note.kind)
+        if active is None:
+            # It ended while the camera was recording; its clear came too early for this file.
+            await self._async_discard_clip()
+        elif (
+            clip is not None
+            and active.action_id == note.action_id
+            and active.level is AlertLevel.WARNING
+            and not active.acked
+            and not coordinator.settings.privacy
+            and coordinator.active_place == place
+        ):
+            await self._async_push(note, clip=clip)
+
+    async def _async_discard_clip(self) -> None:
+        """The video goes with the last alert."""
+        if not self._coordinator.monitor.alerts.active:
+            await self.clips.async_discard()
+
     async def _async_clear(self, kind: AlertKind) -> None:
         entry_id = self._coordinator.config_entry.entry_id
         persistent_notification.async_dismiss(self._hass, notification_tag(entry_id, kind))
         services = self.all_services()
         services += sorted(self._reached.pop(kind.value, set()).difference(services))
         await self._async_notify(services, build_clear(entry_id, kind))
+        await self._async_discard_clip()
 
     async def async_clear_leftovers(self) -> None:
         """Remove what is still showing from before a restart although it is over."""
@@ -209,7 +245,7 @@ class Notifier:
         path = str(self._options.get(CONF_DASHBOARD_PATH) or DEFAULT_DASHBOARD_PATH)
         return DEFAULT_DASHBOARD_PATH if path == OLD_DASHBOARD_PATH else path
 
-    async def _async_push(self, note: Notification) -> tuple[list[str], list[str]]:
+    async def _async_push(self, note: Notification, *, clip: str | None = None) -> tuple[list[str], list[str]]:
         coordinator = self._coordinator
         place = coordinator.active_place
         language = self._hass.config.language
@@ -224,6 +260,7 @@ class Notifier:
             action_id=note.action_id,
             dashboard_path=self._dashboard_path(),
             include_image=bool(self._options.get(CONF_PUSH_IMAGE, True)),
+            clip=clip,
         )
         services = self.services_for(note.audience)
         self._reached.setdefault(note.kind.value, set()).update(services)
@@ -296,6 +333,7 @@ class Notifier:
                     if self._coordinator.settings.privacy:
                         data.pop("image", None)
                         data.pop("entity_id", None)
+                        data.pop("video", None)
                     await self._hass.services.async_call("notify", name, {**message, "data": data}, blocking=True)
             except Exception:  # noqa: BLE001 - handle each destination independently
                 _LOGGER.exception("Sending to notify.%s failed", name)

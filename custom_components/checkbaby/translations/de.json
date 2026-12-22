@@ -108,11 +108,12 @@
           },
           "room": {
             "name": "Zimmer und Bett",
-            "description": "Klima, Tür und ob das Kind im Bett liegt.",
+            "description": "Klima, Tür, ein Lautsprecher zum Sprechen und ob das Kind im Bett liegt.",
             "data": {
               "temperature_entity": "Raumtemperatur",
               "humidity_entity": "Luftfeuchte",
               "door_entity": "Türkontakt",
+              "talk_entity": "Lautsprecher zum Sprechen mit dem Kind",
               "presence_entity": "Präsenzsensor für das Bett",
               "in_bed_states": "Zustände für „im Bett“",
               "empty_states": "Zustände für „Bett leer“",
@@ -120,6 +121,7 @@
             },
             "data_description": {
               "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+              "talk_entity": "Ein Lautsprecher im Kinderzimmer. Die CheckBaby-Seite zeigt dann einen Knopf, der dort abspielt, was du sagst. Stell zuerst im Zimmer seine Lautstärke ein, und stell ihn außer Reichweite des Kindes auf.",
               "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
               "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
               "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
@@ -135,10 +137,12 @@
           "temperature_entity": "Raumtemperatur",
           "humidity_entity": "Luftfeuchte",
           "door_entity": "Türkontakt",
+          "talk_entity": "Lautsprecher zum Sprechen mit dem Kind",
           "presence_entity": "Bettsensor"
         },
         "data_description": {
           "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+          "talk_entity": "Ein Lautsprecher im Kinderzimmer. Die CheckBaby-Seite zeigt dann einen Knopf, der dort abspielt, was du sagst. Stell zuerst im Zimmer seine Lautstärke ein, und stell ihn außer Reichweite des Kindes auf.",
           "presence_entity": "Ein Sensor, der an ist, solange das Kind im Bett liegt, zum Beispiel eine Druckmatte. Damit kann sich die Überwachung selbst einschalten."
         }
       },
@@ -235,6 +239,7 @@
           "local_alarm_entities": "Lokaler Alarm (Sirene, Licht, Schalter)",
           "babysitter_service": "Handys der Babysitter",
           "push_image": "Kamerabild in Push-Nachrichten anzeigen",
+          "push_clip": "Warnungen um ein kurzes Video ergänzen",
           "critical_tts_services": "Android-Sprachalarm bei kritischen Alarmen (optional)",
           "heartbeat_buttons": "Lebenszeichen für einen Ausfall-Summer (optional)"
         },
@@ -243,6 +248,7 @@
           "local_alarm_entities": "Wird eingeschaltet, wenn ein Alarm eine Minute unbeantwortet bleibt, oder sofort, wenn das Internet ausgefallen ist. Gehört ins Elternschlafzimmer, nie ins Kinderzimmer. Das Gerät muss in Home Assistant erreichbar sein: Eine Lampe, die am Wandschalter aus ist, bleibt dunkel.",
           "babysitter_service": "Zum Beispiel Großeltern oder ein Babysitter. Sie bekommen Alarme nur, solange der Modus auf „Babysitter“ steht, zusätzlich zu den Handys oben.",
           "push_image": "Ausschalten, damit kein Kamerabild auf dem Sperrbildschirm erscheint (der Knopf „Live“ öffnet weiterhin Home Assistant).",
+          "push_clip": "Etwa 15 Sekunden nach einer Warnung bringt eine stille zweite Nachricht 10 Sekunden Video. Kritische Alarme kommen ohne. Nach dem Ende des Alarms wird das Video gelöscht.",
           "critical_tts_services": "Nur Android-Handys ankreuzen. Bei kritischen Alarmen sendet CheckBaby zusätzlich eine Companion-App-TTS-Ansage über alarm_stream_max, damit der Alarm auch dann laut vorgelesen wird, wenn „Nicht stören“ oder der Stumm-Modus den normalen Alarm-Kanal stummschaltet. Keine iPhones ankreuzen.",
           "heartbeat_buttons": "Lass das leer, wenn du keinen Ausfall-Summer („Dead-Man-Summer“) gebaut hast: ein kleines eigenes Gerät, das piept, sobald Home Assistant verstummt, zum Beispiel nach einem Absturz oder wenn Strom oder WLAN ausfallen. CheckBaby drückt die hier gewählte Taste alle 30 Sekunden als Lebenszeichen, solange die Überwachung an ist und funktioniert; bleibt das Drücken aus, schlägt der Summer Alarm. Ein Baubeispiel steht in der Dokumentation."
         }
@@ -389,11 +395,12 @@
             },
             "room": {
               "name": "Zimmer und Bett",
-              "description": "Klima, Tür und ob das Kind im Bett liegt.",
+              "description": "Klima, Tür, ein Lautsprecher zum Sprechen und ob das Kind im Bett liegt.",
               "data": {
                 "temperature_entity": "Raumtemperatur",
                 "humidity_entity": "Luftfeuchte",
                 "door_entity": "Türkontakt",
+                "talk_entity": "Lautsprecher zum Sprechen mit dem Kind",
                 "presence_entity": "Präsenzsensor für das Bett",
                 "in_bed_states": "Zustände für „im Bett“",
                 "empty_states": "Zustände für „Bett leer“",
@@ -401,6 +408,7 @@
               },
               "data_description": {
                 "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+                "talk_entity": "Ein Lautsprecher im Kinderzimmer. Die CheckBaby-Seite zeigt dann einen Knopf, der dort abspielt, was du sagst. Stell zuerst im Zimmer seine Lautstärke ein, und stell ihn außer Reichweite des Kindes auf.",
                 "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
                 "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
                 "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
@@ -416,10 +424,12 @@
             "temperature_entity": "Raumtemperatur",
             "humidity_entity": "Luftfeuchte",
             "door_entity": "Türkontakt",
+            "talk_entity": "Lautsprecher zum Sprechen mit dem Kind",
             "presence_entity": "Bettsensor"
           },
           "data_description": {
             "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+            "talk_entity": "Ein Lautsprecher im Kinderzimmer. Die CheckBaby-Seite zeigt dann einen Knopf, der dort abspielt, was du sagst. Stell zuerst im Zimmer seine Lautstärke ein, und stell ihn außer Reichweite des Kindes auf.",
             "presence_entity": "Ein Sensor, der an ist, solange das Kind im Bett liegt, zum Beispiel eine Druckmatte. Damit kann sich die Überwachung selbst einschalten."
           }
         },
@@ -485,11 +495,12 @@
             },
             "room": {
               "name": "Zimmer und Bett",
-              "description": "Klima, Tür und ob das Kind im Bett liegt.",
+              "description": "Klima, Tür, ein Lautsprecher zum Sprechen und ob das Kind im Bett liegt.",
               "data": {
                 "temperature_entity": "Raumtemperatur",
                 "humidity_entity": "Luftfeuchte",
                 "door_entity": "Türkontakt",
+                "talk_entity": "Lautsprecher zum Sprechen mit dem Kind",
                 "presence_entity": "Präsenzsensor für das Bett",
                 "in_bed_states": "Zustände für „im Bett“",
                 "empty_states": "Zustände für „Bett leer“",
@@ -497,6 +508,7 @@
               },
               "data_description": {
                 "door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
+                "talk_entity": "Ein Lautsprecher im Kinderzimmer. Die CheckBaby-Seite zeigt dann einen Knopf, der dort abspielt, was du sagst. Stell zuerst im Zimmer seine Lautstärke ein, und stell ihn außer Reichweite des Kindes auf.",
                 "presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
                 "in_bed_states": "Nur für einen Präsenzsensor, der nicht einfach an/aus ist, zum Beispiel die Zustandsklassifikation von Frigate 0.17 (ein Sensor der Frigate-Integration). Die Zustände, die „das Kind liegt im Bett“ bedeuten, durch Kommas getrennt, zum Beispiel: baby_im_bett",
                 "empty_states": "Die Zustände, die „das Bett ist leer“ bedeuten, zum Beispiel: leer. Jeder andere Zustand (ein Erwachsener am Bett, ein Zustand, bei dem das Modell unsicher ist) macht das Bett unbekannt, nie leer.",
@@ -861,7 +873,7 @@
         "frigate": "Eine Kamera in Frigate (erkennt Weinen)",
         "camera": "Eine andere Kamera mit Wein-Sensor",
         "radar": "Ein Radar, zum Beispiel das Seeed MR60BHA2 (experimentell)",
-        "room": "Sensoren im Zimmer: Temperatur, Luftfeuchte, Tür oder Bett",
+        "room": "Im Zimmer: Thermometer, Luftfeuchte, Tür- oder Bettsensor, Lautsprecher zum Sprechen",
         "everything": "Alle Felder zeigen (für Fortgeschrittene)"
       }
     },

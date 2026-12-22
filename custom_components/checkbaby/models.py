@@ -30,6 +30,7 @@ from .const import (
     CONF_MOTION_ENTITY,
     CONF_PERSON_IS_CAREGIVER,
     CONF_PRESENCE_ENTITY,
+    CONF_TALK_ENTITY,
     CONF_TEMPERATURE_ENTITY,
     CONF_VITAL_HEARTBEAT_ENTITY,
     CONF_VITAL_STATUS_ENTITY,
@@ -85,6 +86,7 @@ class SleepPlace:
     motion_entity: str | None = None
     level_entity: str | None = None
     distance_entity: str | None = None
+    talk_entity: str | None = None
     bed_distance_min_cm: float = DEFAULT_BED_DISTANCE_MIN
     bed_distance_max_cm: float = DEFAULT_BED_DISTANCE_MAX
     in_bed_states: tuple[str, ...] = ()
@@ -115,6 +117,7 @@ class SleepPlace:
             motion_entity=_text(data, CONF_MOTION_ENTITY),
             level_entity=_text(data, CONF_LEVEL_ENTITY),
             distance_entity=_text(data, CONF_DISTANCE_ENTITY),
+            talk_entity=_text(data, CONF_TALK_ENTITY),
             bed_distance_min_cm=_float(data, CONF_BED_DISTANCE_MIN, DEFAULT_BED_DISTANCE_MIN),
             bed_distance_max_cm=_float(data, CONF_BED_DISTANCE_MAX, DEFAULT_BED_DISTANCE_MAX),
             in_bed_states=parse_states(data.get(CONF_IN_BED_STATES)),

@@ -246,7 +246,7 @@ def test_every_source_has_a_name_and_every_fault_a_way_out() -> None:
 
 def test_durations_and_labels() -> None:
     spans = [duration_text("en", seconds) for seconds in (-5, 59, 60, 150, 3600, 7500)]
-    assert spans == ["just now", "just now", "1 minute", "2 minutes", "1 h 0 min", "2 h 5 min"]
+    assert spans == ["0 minutes", "0 minutes", "1 minute", "2 minutes", "1 h 0 min", "2 h 5 min"]
     labels = view_labels("de")
     assert labels["seen"] == "Gesehen"
     assert labels["old_picture"].replace("{seconds}", "20") == "Das Bild ist 20 s alt"
