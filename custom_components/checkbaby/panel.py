@@ -128,7 +128,8 @@ def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str) -> d
             return None
         return known.entity_id
 
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    device = next((one for one in devices if (DOMAIN, entry.entry_id) in one.identifiers), None)
     child: dict[str, Any] = {
         "entry_id": entry.entry_id,
         "name": entry.title,

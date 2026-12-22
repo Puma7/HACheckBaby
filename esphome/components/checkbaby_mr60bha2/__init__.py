@@ -147,6 +147,9 @@ def _final_validate_update_guard(config):
     if guard is None:
         return config
     full = fv.full_config.get()
+    if sum(CONF_UPDATE_GUARD in hub for hub in full["checkbaby_mr60bha2"]) > 1:
+        # There is one image: the second guard could undo what the first has confirmed.
+        raise cv.Invalid("Only one radar hub can have an update_guard", path=[CONF_UPDATE_GUARD])
     for component in ("ota", "api", "safe_mode"):
         if component not in full:
             raise cv.Invalid(f"update_guard needs the '{component}' component", path=[CONF_UPDATE_GUARD])
