@@ -13,10 +13,10 @@ def build(t):
     place_data = {k: t[f"place.{k}"] for k in ["name", "frigate_camera", "camera_entity", "bed_zone", "door_entity",
         "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "caregiver_states", "temperature_entity", "humidity_entity", "breath_rate_entity",
         "vital_status_entity", "vital_heartbeat_entity", "heart_rate_entity", "distance_entity", "bed_distance_min_cm", "bed_distance_max_cm", "engine_id",
-        "audio_stream_url", "cry_entity", "motion_entity", "level_entity"]}
+        "audio_stream_url", "cry_entity", "motion_entity", "level_entity", "talk_entity"]}
     place_desc = {k: t[f"place_desc.{k}"] for k in ["frigate_camera", "camera_entity", "bed_zone", "door_entity",
         "person_is_caregiver", "presence_entity", "in_bed_states", "empty_states", "caregiver_states", "breath_rate_entity", "vital_status_entity", "vital_heartbeat_entity", "distance_entity", "bed_distance_min_cm",
-        "bed_distance_max_cm", "engine_id", "audio_stream_url", "cry_entity"]}
+        "bed_distance_max_cm", "engine_id", "audio_stream_url", "cry_entity", "talk_entity"]}
     def described(keys):
         return {"data": {k: place_data[k] for k in keys}, "data_description": {k: place_desc[k] for k in keys if k in place_desc}}
     groups = {
@@ -24,7 +24,7 @@ def build(t):
         "sound": ["cry_entity", "level_entity", "motion_entity"],
         "radar": ["vital_status_entity", "vital_heartbeat_entity", "breath_rate_entity", "heart_rate_entity", "distance_entity",
                   "bed_distance_min_cm", "bed_distance_max_cm"],
-        "room": ["temperature_entity", "humidity_entity", "door_entity", "presence_entity", "in_bed_states", "empty_states", "caregiver_states"],
+        "room": ["temperature_entity", "humidity_entity", "door_entity", "talk_entity", "presence_entity", "in_bed_states", "empty_states", "caregiver_states"],
     }
     assert sorted(sum(groups.values(), ["name"])) == sorted(place_data)
     equipment = {"title": t["equipment.title"], "description": t["equipment.desc"], "data": {"equipment": t["equipment.equipment"]}}
@@ -32,7 +32,7 @@ def build(t):
     short["data"] |= {k: t[f"short.{k}"] for k in ["frigate_camera", "camera_entity"]}
     short["data"]["radar_device"] = t["place.radar_device"]
     short["data_description"]["radar_device"] = t["place_desc.radar_device"]
-    room = described(groups["room"][:4])
+    room = described(groups["room"][:5])
     room["data"]["presence_entity"] = t["room.presence_entity"]
     room["data_description"]["presence_entity"] = t["room.presence_entity.desc"]
     def everything(title):
@@ -46,11 +46,11 @@ def build(t):
     test_options = ["test_done", "test_again", "test_help", "notify", "test_later"]
     notify_data = {k: t[f"opt.{k}"] for k in ["notify_services", "local_alarm_entities"]}
     notify_desc = {k: t[f"opt_desc.{k}"] for k in ["notify_services", "local_alarm_entities"]}
-    opt_keys = ["notify_services", "local_alarm_entities", "babysitter_service", "push_image", "critical_tts_services",
+    opt_keys = ["notify_services", "local_alarm_entities", "babysitter_service", "push_image", "push_clip", "critical_tts_services",
         "heartbeat_buttons", "smoke_entities", "internet_entity", "vox_media_player", "openrouter_key", "ai_task_entities", "ai_consent",
         "ai_calls_per_hour", "frigate_topic_prefix", "dashboard_path"]
     sections = {
-        "notify": ["notify_services", "local_alarm_entities", "babysitter_service", "push_image", "critical_tts_services",
+        "notify": ["notify_services", "local_alarm_entities", "babysitter_service", "push_image", "push_clip", "critical_tts_services",
                    "heartbeat_buttons"],
         "ai": ["openrouter_key", "ai_task_entities", "ai_consent", "ai_calls_per_hour"],
         "devices": ["smoke_entities", "internet_entity", "vox_media_player", "frigate_topic_prefix", "dashboard_path"],
@@ -162,7 +162,7 @@ EN = {
  "equipment.frigate": "A camera in Frigate (detects crying)",
  "equipment.camera": "Another camera with a crying sensor",
  "equipment.radar": "A radar, for example the Seeed MR60BHA2 (experimental)",
- "equipment.room": "Sensors in the room: temperature, humidity, door or bed",
+ "equipment.room": "In the room: thermometer, humidity, door or bed sensor, a speaker for talking",
  "equipment.everything": "Show every field (for experts)",
  "err.choose_equipment": "Tick at least a camera or a radar.",
  "place.radar_device": "Radar",
@@ -175,7 +175,7 @@ EN = {
  "group.radar": "Radar",
  "group.radar.desc": "For hints on breathing movement. Leave the breathing-movement alert off.",
  "group.room": "Room and bed",
- "group.room.desc": "Climate, door and whether the child is in bed.",
+ "group.room.desc": "Climate, door, a speaker for talking and whether the child is in bed.",
  "room.title": "The room",
  "room.desc": "Everything here is optional. Leave out what you do not have.",
  "room.presence_entity.desc": "A sensor that is on while the child is in bed, for example a pressure mat. With it, Monitoring can switch itself on.",
@@ -192,6 +192,7 @@ EN = {
  "user.child_name.desc": "Used for the device, its entities and the notifications.", "user.birth_date.desc": "Sets the age profile, which decides which alerts apply (prone position, leaving the bed).",
  "place.title": "Sleep place", "place.desc": "Where the child sleeps. More sleep places can be added later.",
  "place.name": "Name of the sleep place", "place.frigate_camera": "Frigate camera name", "place.camera_entity": "Camera entity", "place.bed_zone": "Frigate zone of the bed",
+ "place.talk_entity": "Speaker for talking to the child",
  "place.door_entity": "Door contact", "place.person_is_caregiver": "A person seen by the camera counts as a caregiver", "place.presence_entity": "Presence sensor for the bed",
  "place.temperature_entity": "Room temperature", "place.humidity_entity": "Room humidity", "place.breath_rate_entity": "Breathing rate sensor (radar)",
  "place.vital_status_entity": "Vital status sensor (radar)", "place.vital_heartbeat_entity": "Vital heartbeat sensor (radar)", "place.heart_rate_entity": "Heart rate sensor (radar)", "place.engine_id": "Vital engine ID", "place.audio_stream_url": "Audio stream address",
@@ -208,6 +209,7 @@ EN = {
  "place_desc.frigate_camera": "The camera's name in the Frigate configuration. Crying, sound level and motion are read from Frigate over MQTT.",
  "place_desc.camera_entity": "Used for the picture in notifications and for the AI assessment.",
  "place_desc.bed_zone": "If set, a cat or dog detected in this zone raises a warning.",
+ "place_desc.talk_entity": "A speaker in the child's room. The CheckBaby page then shows a button that plays what you say there. Set its volume in the room first, and keep it out of the child's reach.",
  "place_desc.door_entity": "While the door is open someone is with the child and child-related alerts pause.",
  "place_desc.person_is_caregiver": "Leave off if Frigate detects the child itself as a person.",
  "place_desc.presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
@@ -224,6 +226,7 @@ EN = {
  "ai.title": "AI assessment (optional)", "ai.desc": "An AI model can look at a camera picture and say whether the child lies on its back, whether the face is free and whether loose things are in the bed. Leave this page empty to skip it; everything else works without it.\n\nChoose one of the two ways: enter a key from OpenRouter, or choose a model that is already connected to Home Assistant (for example Ollama, which keeps the pictures at home). You can also do this later under Settings > Devices & services > CheckBaby > Configure > AI assessment.\n\nNobody has checked yet how reliable the answers are for babies. The AI can raise an alert, but never cancels one.",
  "created": "Done. Two things before the first night: switch on \"Monitoring\" on the device page when the child sleeps, and press \"Test alert\" once to check that the alert arrives on every phone, also when it is muted.",
  "opt.notify_services": "Phones", "opt.local_alarm_entities": "Local alarm (siren, light, switch)", "opt.babysitter_service": "Babysitters' phones",
+ "opt.push_clip": "Add a short video to warnings",
  "opt.push_image": "Show camera snapshot in push notifications", "opt.critical_tts_services": "Android alarm speech on critical alerts (optional)",
  "opt.heartbeat_buttons": "Sign of life for an outage buzzer (optional)", "opt.smoke_entities": "Smoke and CO detectors", "opt.internet_entity": "Internet connectivity sensor",
  "opt.vox_media_player": "Speaker for the audio relay", "opt.openrouter_key": "OpenRouter key (for Gemini Decision 2)", "opt.ai_task_entities": "Other AI model (an \"AI task\" of Home Assistant)", "opt.ai_consent": "Images of the child may be sent to this AI",
@@ -231,6 +234,7 @@ EN = {
  "opt_desc.notify_services": "Every phone with the Home Assistant app is listed by its name. A phone is missing? Open the Home Assistant app on it and sign in; it then appears here. Other notify services, for example a group, are listed as notify.… Critical alerts go to everyone ticked here.",
  "opt_desc.local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark.",
  "opt_desc.babysitter_service": "For example grandparents or a babysitter. They receive alerts only while the mode is “Babysitter”, in addition to the phones above.",
+ "opt_desc.push_clip": "About 15 seconds after a warning, a silent second message brings 10 seconds of video. Critical alerts come without one. The video lies in Home Assistant's media folder until the alert ends and can be seen there by everyone who is signed in.",
  "opt_desc.push_image": "Switch off to keep camera snapshots off the lock screen (alerts still include the Live button to open Home Assistant).",
  "opt_desc.critical_tts_services": "Tick Android phones only. On critical alerts, CheckBaby sends an additional Companion App TTS message over alarm_stream_max so the alert is spoken loudly even if Android Do Not Disturb or silent mode mutes the regular alarm channel. Do not tick iPhones here.",
  "opt_desc.heartbeat_buttons": "Leave this empty unless you have built an outage buzzer (\"dead-man buzzer\"): a small device of its own that beeps when Home Assistant falls silent, for example after a crash or a power or Wi-Fi failure. CheckBaby presses the button chosen here every 30 seconds as a sign of life while monitoring is on and working; when the presses stop, the buzzer sounds. The documentation has a build example.",
@@ -305,7 +309,7 @@ DE = {
  "equipment.frigate": "Eine Kamera in Frigate (erkennt Weinen)",
  "equipment.camera": "Eine andere Kamera mit Wein-Sensor",
  "equipment.radar": "Ein Radar, zum Beispiel das Seeed MR60BHA2 (experimentell)",
- "equipment.room": "Sensoren im Zimmer: Temperatur, Luftfeuchte, Tür oder Bett",
+ "equipment.room": "Im Zimmer: Thermometer, Luftfeuchte, Tür- oder Bettsensor, Lautsprecher zum Sprechen",
  "equipment.everything": "Alle Felder zeigen (für Fortgeschrittene)",
  "err.choose_equipment": "Hake mindestens eine Kamera oder ein Radar an.",
  "place.radar_device": "Radar",
@@ -318,7 +322,7 @@ DE = {
  "group.radar": "Radar",
  "group.radar.desc": "Für Hinweise zur Atembewegung. Lass den Atembewegungs-Alarm aus.",
  "group.room": "Zimmer und Bett",
- "group.room.desc": "Klima, Tür und ob das Kind im Bett liegt.",
+ "group.room.desc": "Klima, Tür, ein Lautsprecher zum Sprechen und ob das Kind im Bett liegt.",
  "room.title": "Das Zimmer",
  "room.desc": "Hier ist alles optional. Lass weg, was du nicht hast.",
  "room.presence_entity.desc": "Ein Sensor, der an ist, solange das Kind im Bett liegt, zum Beispiel eine Druckmatte. Damit kann sich die Überwachung selbst einschalten.",
@@ -335,6 +339,7 @@ DE = {
  "user.child_name.desc": "Wird für das Gerät, seine Entitäten und die Benachrichtigungen verwendet.", "user.birth_date.desc": "Bestimmt das Altersprofil und damit, welche Alarme gelten (Bauchlage, Bett verlassen).",
  "place.title": "Schlafplatz", "place.desc": "Wo das Kind schläft. Weitere Schlafplätze lassen sich später hinzufügen.",
  "place.name": "Name des Schlafplatzes", "place.frigate_camera": "Name der Frigate-Kamera", "place.camera_entity": "Kamera-Entität", "place.bed_zone": "Frigate-Zone des Bettes",
+ "place.talk_entity": "Lautsprecher zum Sprechen mit dem Kind",
  "place.door_entity": "Türkontakt", "place.person_is_caregiver": "Eine von der Kamera erkannte Person zählt als Betreuung", "place.presence_entity": "Präsenzsensor für das Bett",
  "place.temperature_entity": "Raumtemperatur", "place.humidity_entity": "Luftfeuchte", "place.breath_rate_entity": "Atemraten-Sensor (Radar)",
  "place.vital_status_entity": "Vitalstatus-Sensor (Radar)", "place.vital_heartbeat_entity": "Vital-Heartbeat-Sensor (Radar)", "place.heart_rate_entity": "Herzraten-Sensor (Radar)", "place.engine_id": "ID der Vital-Engine", "place.audio_stream_url": "Adresse des Ton-Streams",
@@ -351,6 +356,7 @@ DE = {
  "place_desc.frigate_camera": "Der Name der Kamera in der Frigate-Konfiguration. Weinen, Geräuschpegel und Bewegung kommen per MQTT aus Frigate.",
  "place_desc.camera_entity": "Für das Bild in Benachrichtigungen und für die KI-Bewertung.",
  "place_desc.bed_zone": "Wenn gesetzt, löst eine Katze oder ein Hund in dieser Zone eine Warnung aus.",
+ "place_desc.talk_entity": "Ein Lautsprecher im Kinderzimmer. Die CheckBaby-Seite zeigt dann einen Knopf, der dort abspielt, was du sagst. Stell zuerst im Zimmer seine Lautstärke ein, und stell ihn außer Reichweite des Kindes auf.",
  "place_desc.door_entity": "Solange die Tür offen ist, ist jemand beim Kind und die kindbezogenen Alarme pausieren.",
  "place_desc.person_is_caregiver": "Ausgeschaltet lassen, wenn Frigate das Kind selbst als Person erkennt.",
  "place_desc.presence_entity": "An, solange das Kind im Bett liegt, zum Beispiel eine Zone eines Präsenzradars, oder ein Sensor mit benannten Zuständen wie die Zustandsklassifikation von Frigate 0.17 (dann die beiden Listen darunter ausfüllen). Nicht „Person Information“ des MR60BHA2: Die erfasst den ganzen Raum. Nimm stattdessen dessen Abstand weiter unten.",
@@ -367,6 +373,7 @@ DE = {
  "ai.title": "KI-Bewertung (optional)", "ai.desc": "Ein KI-Modell kann ein Kamerabild ansehen und sagen, ob das Kind auf dem Rücken liegt, ob das Gesicht frei ist und ob lose Dinge im Bett liegen. Lass die Seite leer, um das zu überspringen; alles andere funktioniert auch ohne.\n\nNimm einen von zwei Wegen: Trag einen Schlüssel von OpenRouter ein, oder wähle ein Modell, das schon mit Home Assistant verbunden ist (zum Beispiel Ollama, dann bleiben die Bilder zu Hause). Das geht auch später unter Einstellungen > Geräte & Dienste > CheckBaby > Konfigurieren > KI-Bewertung.\n\nWie zuverlässig die Antworten bei Babys sind, hat noch niemand geprüft. Die KI kann einen Alarm auslösen, aber nie einen aufheben.",
  "created": "Fertig. Zwei Dinge vor der ersten Nacht: Schalte auf der Geräteseite „Überwachung“ ein, wenn das Kind schläft, und drücke einmal „Testalarm“, um zu prüfen, dass der Alarm auf jedem Handy ankommt, auch stumm geschaltet.",
  "opt.notify_services": "Handys", "opt.local_alarm_entities": "Lokaler Alarm (Sirene, Licht, Schalter)", "opt.babysitter_service": "Handys der Babysitter",
+ "opt.push_clip": "Warnungen um ein kurzes Video ergänzen",
  "opt.push_image": "Kamerabild in Push-Nachrichten anzeigen", "opt.critical_tts_services": "Android-Sprachalarm bei kritischen Alarmen (optional)",
  "opt.heartbeat_buttons": "Lebenszeichen für einen Ausfall-Summer (optional)", "opt.smoke_entities": "Rauch- und CO-Melder", "opt.internet_entity": "Sensor für die Internetverbindung",
  "opt.vox_media_player": "Lautsprecher für die Ton-Weiterleitung", "opt.openrouter_key": "OpenRouter-Schlüssel (für Gemini Decision 2)", "opt.ai_task_entities": "Anderes KI-Modell (eine „KI-Aufgabe“ von Home Assistant)", "opt.ai_consent": "Bilder des Kindes dürfen an diese KI gesendet werden",
@@ -374,6 +381,7 @@ DE = {
  "opt_desc.notify_services": "Jedes Handy mit der Home-Assistant-App steht hier mit seinem Namen. Fehlt ein Handy? Öffne auf ihm die Home-Assistant-App und melde dich an; danach erscheint es hier. Andere Benachrichtigungsdienste, zum Beispiel eine Gruppe, stehen als notify.… in der Liste. Kritische Alarme gehen an alle, die hier angekreuzt sind.",
  "opt_desc.local_alarm_entities": "Wird eingeschaltet, wenn ein Alarm eine Minute unbeantwortet bleibt, oder sofort, wenn das Internet ausgefallen ist. Gehört ins Elternschlafzimmer, nie ins Kinderzimmer. Das Gerät muss in Home Assistant erreichbar sein: Eine Lampe, die am Wandschalter aus ist, bleibt dunkel.",
  "opt_desc.babysitter_service": "Zum Beispiel Großeltern oder ein Babysitter. Sie bekommen Alarme nur, solange der Modus auf „Babysitter“ steht, zusätzlich zu den Handys oben.",
+ "opt_desc.push_clip": "Etwa 15 Sekunden nach einer Warnung bringt eine stille zweite Nachricht 10 Sekunden Video. Kritische Alarme kommen ohne. Das Video liegt bis zum Ende des Alarms im Medienordner von Home Assistant und ist dort für alle sichtbar, die angemeldet sind.",
  "opt_desc.push_image": "Ausschalten, damit kein Kamerabild auf dem Sperrbildschirm erscheint (der Knopf „Live“ öffnet weiterhin Home Assistant).",
  "opt_desc.critical_tts_services": "Nur Android-Handys ankreuzen. Bei kritischen Alarmen sendet CheckBaby zusätzlich eine Companion-App-TTS-Ansage über alarm_stream_max, damit der Alarm auch dann laut vorgelesen wird, wenn „Nicht stören“ oder der Stumm-Modus den normalen Alarm-Kanal stummschaltet. Keine iPhones ankreuzen.",
  "opt_desc.heartbeat_buttons": "Lass das leer, wenn du keinen Ausfall-Summer („Dead-Man-Summer“) gebaut hast: ein kleines eigenes Gerät, das piept, sobald Home Assistant verstummt, zum Beispiel nach einem Absturz oder wenn Strom oder WLAN ausfallen. CheckBaby drückt die hier gewählte Taste alle 30 Sekunden als Lebenszeichen, solange die Überwachung an ist und funktioniert; bleibt das Drücken aus, schlägt der Summer Alarm. Ein Baubeispiel steht in der Dokumentation.",

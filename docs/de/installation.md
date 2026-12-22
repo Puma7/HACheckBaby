@@ -76,6 +76,7 @@ Es erscheinen nur die Felder für deine Ausstattung, so weit wie möglich schon 
 |---|---|
 | Frigate-Zone des Bettes | Eine Katze oder ein Hund, die Frigate in dieser Zone sieht, löst eine Warnung aus. |
 | Türkontakt | Solange die Tür offen ist, gilt jemand als beim Kind, und die kindbezogenen Alarme pausieren. |
+| Lautsprecher zum Sprechen mit dem Kind | Ein Lautsprecher im Kinderzimmer. Die CheckBaby-Seite hat dann einen Knopf, um [mit dem Kind zu sprechen](#mit-dem-kind-sprechen). |
 | Eine von der Kamera erkannte Person zählt als Betreuung | Nur einschalten, wenn Frigate das Kind nicht selbst als Person erkennt. |
 | Präsenzsensor für das Bett | Ein Binärsensor, der an ist, solange das Kind im Bett liegt, oder ein Sensor mit benannten Zuständen wie die [Zustandsklassifikation von Frigate](frigate.md#das-bett-mit-der-zustandsklassifikation-erkennen-ab-frigate-017). |
 | Zustände für „im Bett“, Zustände für „Bett leer“ | Nur für einen solchen Sensor: welche Zustände was bedeuten, durch Kommas getrennt. Jeder andere Zustand gilt als unbekannt. |
@@ -161,7 +162,7 @@ Gehe zu **Einstellungen → Geräte & Dienste → CheckBaby** und wähle **Konfi
 
 | Seite | Was darauf steht |
 |---|---|
-| Wer benachrichtigt wird | Handys, lokaler Alarm, Handys der Babysitter, Lebenszeichen für einen Ausfall-Summer |
+| Wer benachrichtigt wird | Handys, lokaler Alarm, Bild und kurzes Video in Benachrichtigungen, Handys der Babysitter, Lebenszeichen für einen Ausfall-Summer |
 | KI-Bewertung | OpenRouter-Schlüssel, anderes KI-Modell (eine „KI-Aufgabe" von Home Assistant), die Einwilligung zum Senden von Bildern, KI-Aufrufe pro Stunde höchstens (Standard 30) |
 | Weitere Geräte und Einstellungen | Rauch- und CO-Melder, Sensor für die Internetverbindung, Lautsprecher für die Ton-Weiterleitung, MQTT-Präfix von Frigate (Standard `frigate`), Dashboard, das eine Benachrichtigung öffnet (Standard: die CheckBaby-Seite) |
 
@@ -199,6 +200,16 @@ Nach der Einrichtung steht in der Seitenleiste die Seite **CheckBaby**. Sie zeig
 - Unter **Einstellungen** ganz unten steht, was eine Familie ab und zu ändert. Wer Administrator ist, kommt von dort zu allen Einstellungen und Messwerten.
 
 Dieselbe Ansicht gibt es als Karte für eigene Dashboards: **Dashboard bearbeiten → Karte hinzufügen → CheckBaby**. In der Karte kannst du ein Kind auswählen, das Bild weglassen oder die Einstellungen einblenden.
+
+### Mit dem Kind sprechen
+
+Hast du einen Lautsprecher im Zimmer gewählt, steht auf der CheckBaby-Seite der Knopf **Mit dem Kind sprechen**. Tippe darauf, sag etwas und tippe auf **Senden**. Nach 15 Sekunden wird von selbst gesendet. **Abbrechen** verwirft die Aufnahme.
+
+- Es ist eine Nachricht, kein Telefonat: Das Kind hört sie einen Moment später. Das Zimmer hörst du über **Live mit Ton**.
+- Das Mikrofon funktioniert in der Home-Assistant-App oder unter einer Adresse, die mit `https` beginnt. Der Browser fragt einmal um Erlaubnis.
+- Stell zuerst am Lautsprecher die Lautstärke ein und probier es ohne das Kind aus. Unterstützt der Lautsprecher Durchsagen, läuft ein Schlaflied danach weiter, sonst endet es.
+- „An den Lautsprecher im Zimmer geschickt“ heißt, dass der Lautsprecher es angenommen hat, nicht dass das Kind es gehört hat.
+- Die Aufnahme bleibt eine Minute im Arbeitsspeicher von Home Assistant und wird nie auf die Festplatte geschrieben.
 
 ### Dashboard und Automationen
 

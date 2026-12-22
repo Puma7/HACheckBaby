@@ -49,6 +49,7 @@ from .const import (
     CONF_LOCAL_ALARM,
     CONF_NOTIFY_SERVICES,
     CONF_PLACE_NAME,
+    CONF_PUSH_CLIP,
     CONF_PUSH_IMAGE,
     CONF_SMOKE_ENTITIES,
     CONF_TOPIC_PREFIX,
@@ -142,6 +143,7 @@ def _section_fields(hass: HomeAssistant, section: str, options: dict[str, Any]) 
                 hass, as_list(options.get(CONF_BABYSITTER_SERVICE))
             ),
             vol.Optional(CONF_PUSH_IMAGE, default=True): BooleanSelector(),
+            vol.Optional(CONF_PUSH_CLIP, default=False): BooleanSelector(),
             vol.Optional(CONF_CRITICAL_TTS_SERVICES, default=[]): _targets(
                 hass, as_list(options.get(CONF_CRITICAL_TTS_SERVICES))
             ),
@@ -170,6 +172,7 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
         CONF_LOCAL_ALARM,
         CONF_BABYSITTER_SERVICE,
         CONF_PUSH_IMAGE,
+        CONF_PUSH_CLIP,
         CONF_CRITICAL_TTS_SERVICES,
         CONF_HEARTBEAT_BUTTONS,
     ),

@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from aiohttp import web
-from homeassistant.auth.models import User
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
@@ -19,11 +18,13 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.loader import async_get_integration
 
+from .access import readable_entry
 from .const import DOMAIN, PANEL_PATH, VIEW_KEEPALIVE
 from .models import CheckBabyConfigEntry
 from .nights import nights_csv, nights_report, nights_view
 from .overview import stopped_overview, view_labels
 from .schema_compat import vol
+from .talk import RecordingView, TalkView
 from .types import AutoArmMode
 
 SIGNAL_VIEW = f"{DOMAIN}_view"
@@ -99,11 +100,12 @@ def async_hide_panel(hass: HomeAssistant) -> None:
 
 @callback
 def async_register_view(hass: HomeAssistant) -> None:
-    """Register what the card asks for: the live view and the last nights."""
+    """Register what the card uses: the live view, the last nights and talking to the child."""
     websocket_api.async_register_command(hass, _subscribe)
     websocket_api.async_register_command(hass, _nights)
     if "http" in hass.config.components:
-        hass.http.register_view(NightsView)
+        for view in (NightsView, RecordingView, TalkView):
+            hass.http.register_view(view)
 
 
 @callback
@@ -127,6 +129,7 @@ def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str) -> d
         "entities": {role: find(*target) for role, target in _ENTITIES.items()},
         "settings": [],
         "camera": None,
+        "talk": None,
     }
     if entry.state is not ConfigEntryState.LOADED:
         # Its entities do nothing now; a switch that only looks alive would mislead.
@@ -143,8 +146,10 @@ def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str) -> d
         entity_id for platform, key in _SETTINGS if key not in hidden and (entity_id := find(platform, key))
     ]
     place = coordinator.active_place
-    if place is not None and not coordinator.settings.privacy:
-        child["camera"] = place.camera_entity
+    if place is not None:
+        child["talk"] = place.talk_entity
+        if not coordinator.settings.privacy:
+            child["camera"] = place.camera_entity
     return {**child, **coordinator.overview(language)}
 
 
@@ -196,15 +201,6 @@ def _subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     send(always=True)
 
 
-def _readable(hass: HomeAssistant, user: User, entry_id: str) -> CheckBabyConfigEntry | None:
-    """The running child with this id, if the user may see it."""
-    entry: CheckBabyConfigEntry | None = hass.config_entries.async_get_entry(entry_id)
-    if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
-        return None
-    state = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry_id}_state")
-    return entry if state is not None and user.permissions.check_entity(state, POLICY_READ) else None
-
-
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/nights",
@@ -215,7 +211,7 @@ def _readable(hass: HomeAssistant, user: User, entry_id: str) -> CheckBabyConfig
 @callback
 def _nights(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """The last two weeks of one child."""
-    entry = _readable(hass, connection.user, msg["entry_id"])
+    entry = readable_entry(hass, connection.user, msg["entry_id"])
     if entry is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown child")
         return
@@ -230,7 +226,7 @@ class NightsView(HomeAssistantView):
 
     async def get(self, request: web.Request, entry_id: str, name: str) -> web.Response:
         """Return report.html or nights.csv in the language asked for."""
-        entry = _readable(request.app[KEY_HASS], request[KEY_HASS_USER], entry_id)
+        entry = readable_entry(request.app[KEY_HASS], request[KEY_HASS_USER], entry_id)
         if entry is None or name not in ("report.html", "nights.csv"):
             return web.Response(status=HTTPStatus.NOT_FOUND)
         language = request.query.get("language", "en")

@@ -108,11 +108,12 @@
           },
           "room": {
             "name": "Room and bed",
-            "description": "Climate, door and whether the child is in bed.",
+            "description": "Climate, door, a speaker for talking and whether the child is in bed.",
             "data": {
               "temperature_entity": "Room temperature",
               "humidity_entity": "Room humidity",
               "door_entity": "Door contact",
+              "talk_entity": "Speaker for talking to the child",
               "presence_entity": "Presence sensor for the bed",
               "in_bed_states": "States for \"in bed\"",
               "empty_states": "States for \"bed empty\"",
@@ -120,6 +121,7 @@
             },
             "data_description": {
               "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+              "talk_entity": "A speaker in the child's room. The CheckBaby page then shows a button that plays what you say there. Set its volume in the room first, and keep it out of the child's reach.",
               "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
               "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
               "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
@@ -135,10 +137,12 @@
           "temperature_entity": "Room temperature",
           "humidity_entity": "Room humidity",
           "door_entity": "Door contact",
+          "talk_entity": "Speaker for talking to the child",
           "presence_entity": "Bed sensor"
         },
         "data_description": {
           "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+          "talk_entity": "A speaker in the child's room. The CheckBaby page then shows a button that plays what you say there. Set its volume in the room first, and keep it out of the child's reach.",
           "presence_entity": "A sensor that is on while the child is in bed, for example a pressure mat. With it, Monitoring can switch itself on."
         }
       },
@@ -235,6 +239,7 @@
           "local_alarm_entities": "Local alarm (siren, light, switch)",
           "babysitter_service": "Babysitters' phones",
           "push_image": "Show camera snapshot in push notifications",
+          "push_clip": "Add a short video to warnings",
           "critical_tts_services": "Android alarm speech on critical alerts (optional)",
           "heartbeat_buttons": "Sign of life for an outage buzzer (optional)"
         },
@@ -243,6 +248,7 @@
           "local_alarm_entities": "Switched on when an alert stays unanswered for a minute, or at once if the internet is down. Put it where you sleep, never in the child's room. The device has to be reachable in Home Assistant: a lamp that is off at the wall switch stays dark.",
           "babysitter_service": "For example grandparents or a babysitter. They receive alerts only while the mode is “Babysitter”, in addition to the phones above.",
           "push_image": "Switch off to keep camera snapshots off the lock screen (alerts still include the Live button to open Home Assistant).",
+          "push_clip": "About 15 seconds after a warning, a silent second message brings 10 seconds of video. Critical alerts come without one. The video lies in Home Assistant's media folder until the alert ends and can be seen there by everyone who is signed in.",
           "critical_tts_services": "Tick Android phones only. On critical alerts, CheckBaby sends an additional Companion App TTS message over alarm_stream_max so the alert is spoken loudly even if Android Do Not Disturb or silent mode mutes the regular alarm channel. Do not tick iPhones here.",
           "heartbeat_buttons": "Leave this empty unless you have built an outage buzzer (\"dead-man buzzer\"): a small device of its own that beeps when Home Assistant falls silent, for example after a crash or a power or Wi-Fi failure. CheckBaby presses the button chosen here every 30 seconds as a sign of life while monitoring is on and working; when the presses stop, the buzzer sounds. The documentation has a build example."
         }
@@ -389,11 +395,12 @@
             },
             "room": {
               "name": "Room and bed",
-              "description": "Climate, door and whether the child is in bed.",
+              "description": "Climate, door, a speaker for talking and whether the child is in bed.",
               "data": {
                 "temperature_entity": "Room temperature",
                 "humidity_entity": "Room humidity",
                 "door_entity": "Door contact",
+                "talk_entity": "Speaker for talking to the child",
                 "presence_entity": "Presence sensor for the bed",
                 "in_bed_states": "States for \"in bed\"",
                 "empty_states": "States for \"bed empty\"",
@@ -401,6 +408,7 @@
               },
               "data_description": {
                 "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+                "talk_entity": "A speaker in the child's room. The CheckBaby page then shows a button that plays what you say there. Set its volume in the room first, and keep it out of the child's reach.",
                 "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
                 "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
                 "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
@@ -416,10 +424,12 @@
             "temperature_entity": "Room temperature",
             "humidity_entity": "Room humidity",
             "door_entity": "Door contact",
+            "talk_entity": "Speaker for talking to the child",
             "presence_entity": "Bed sensor"
           },
           "data_description": {
             "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+            "talk_entity": "A speaker in the child's room. The CheckBaby page then shows a button that plays what you say there. Set its volume in the room first, and keep it out of the child's reach.",
             "presence_entity": "A sensor that is on while the child is in bed, for example a pressure mat. With it, Monitoring can switch itself on."
           }
         },
@@ -485,11 +495,12 @@
             },
             "room": {
               "name": "Room and bed",
-              "description": "Climate, door and whether the child is in bed.",
+              "description": "Climate, door, a speaker for talking and whether the child is in bed.",
               "data": {
                 "temperature_entity": "Room temperature",
                 "humidity_entity": "Room humidity",
                 "door_entity": "Door contact",
+                "talk_entity": "Speaker for talking to the child",
                 "presence_entity": "Presence sensor for the bed",
                 "in_bed_states": "States for \"in bed\"",
                 "empty_states": "States for \"bed empty\"",
@@ -497,6 +508,7 @@
               },
               "data_description": {
                 "door_entity": "While the door is open someone is with the child and child-related alerts pause.",
+                "talk_entity": "A speaker in the child's room. The CheckBaby page then shows a button that plays what you say there. Set its volume in the room first, and keep it out of the child's reach.",
                 "presence_entity": "On while the child is in bed, for example a zone of a presence radar, or a sensor with named states such as the state classification of Frigate 0.17 (then fill in the two lists below). Not the \"Person Information\" of the MR60BHA2: it covers the whole room. Use its distance below instead.",
                 "in_bed_states": "Only for a presence sensor that is not simply on/off, for example the state classification of Frigate 0.17 (a sensor of the Frigate integration). The states that mean \"the child is in bed\", separated by commas, for example: baby_in_bed",
                 "empty_states": "The states that mean \"the bed is empty\", for example: empty. Any other state (an adult at the bed, a state the model is unsure of) makes the bed unknown, never empty.",
@@ -861,7 +873,7 @@
         "frigate": "A camera in Frigate (detects crying)",
         "camera": "Another camera with a crying sensor",
         "radar": "A radar, for example the Seeed MR60BHA2 (experimental)",
-        "room": "Sensors in the room: temperature, humidity, door or bed",
+        "room": "In the room: thermometer, humidity, door or bed sensor, a speaker for talking",
         "everything": "Show every field (for experts)"
       }
     },

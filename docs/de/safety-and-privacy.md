@@ -48,7 +48,9 @@ Alles wird bei dir zu Hause verarbeitet, mit einer Ausnahme, die du selbst einsc
 
 | Daten | Wo sie liegen |
 |---|---|
-| Kamerabild und Ton | In der Kamera, in Frigate und in Home Assistant. Aufzeichnung und Aufbewahrung sind Einstellungen von Frigate; CheckBaby zeichnet nichts auf. |
+| Kamerabild und Ton | In der Kamera, in Frigate und in Home Assistant. Aufzeichnung und Aufbewahrung sind Einstellungen von Frigate; CheckBaby nimmt nur das kurze Video einer Warnung auf, falls du das einschaltest. |
+| Video einer Warnung (standardmäßig aus) | Im Medienordner von Home Assistant, bis der letzte Alarm zu Ende ist, höchstens eines je Kind. Bis dahin können es alle öffnen, die dort angemeldet sind. |
+| Was du dem Kind sagst | Eine Minute im Arbeitsspeicher. |
 | Name und Geburtsdatum des Kindes | In der Konfiguration von Home Assistant. |
 | Einstellungen, aktive Alarme, Schlafprotokoll, gelernter Grundpegel | In einer Datei im Speicherordner von Home Assistant. Wird gelöscht, wenn du den Eintrag entfernst. |
 | Ereignisprotokoll (die letzten 300 Entscheidungen mit ihrer Ursache) | Nur im Arbeitsspeicher; bei einem Neustart verloren. Im Diagnose-Download enthalten. |
@@ -71,6 +73,8 @@ CheckBaby sendet nichts an das Projekt oder an Dritte, und es spricht nur dann s
 ### Bilder in Benachrichtigungen
 
 Hat der Schlafplatz eine Kamera-Entität, enthält jede Alarm-Benachrichtigung standardmäßig ein aktuelles Bild. Das Handy lädt es von deinem Home Assistant; von unterwegs braucht es dafür deine externe Adresse. Das Bild kann auf dem Sperrbildschirm erscheinen. Wenn du Bilder aus Push-Nachrichten weglassen willst, die Kamera-Entität aber für Live-Ansicht und KI-Bewertung behalten möchtest, schalte **Kamerabild in Benachrichtigungen anhängen** unter **Konfigurieren → Wer benachrichtigt wird** aus.
+
+**Ein kurzes Video** kann jeder Warnung folgen, wenn du auf derselben Seite **Warnungen um ein kurzes Video ergänzen** ankreuzt. Etwa 15 Sekunden nach der Warnung tritt eine stille zweite Nachricht an ihre Stelle und bringt 10 Sekunden Video. Das braucht eine Kamera, die in Home Assistant streamen kann. Kritische Alarme kommen ohne: Bei ihnen soll jemand hingehen. Im Privatmodus wird nichts aufgenommen.
 
 Push-Nachrichten laufen normalerweise über die Server von Apple oder Google.
 

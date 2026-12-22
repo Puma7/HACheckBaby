@@ -247,8 +247,10 @@ def view_labels(language: str) -> dict[str, str]:
         "seen", "quiet", "monitoring", "privacy", "live", "no_picture", "offline", "offline_detail", "loading",
         "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed",
         "nights", "nights_chart", "nights_report", "nights_csv",
+        "talk", "talk_send", "talk_cancel", "talk_sending", "talk_sent", "talk_failed", "talk_no_microphone",
     )
     labels = {name: text(language, f"view_label_{name}") for name in names}
-    # The age of the picture is counted in the browser.
+    # These seconds are counted in the browser.
     labels["old_picture"] = text(language, "view_label_old_picture", seconds="{seconds}")
+    labels["talk_recording"] = text(language, "view_label_talk_recording", seconds="{seconds}")
     return labels

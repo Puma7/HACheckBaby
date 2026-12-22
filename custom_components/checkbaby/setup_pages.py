@@ -44,6 +44,7 @@ from .const import (
     CONF_PERSON_IS_CAREGIVER,
     CONF_PLACE_NAME,
     CONF_PRESENCE_ENTITY,
+    CONF_TALK_ENTITY,
     CONF_TEMPERATURE_ENTITY,
     CONF_VITAL_HEARTBEAT_ENTITY,
     CONF_VITAL_STATUS_ENTITY,
@@ -81,6 +82,7 @@ _ROOM_FIELDS: dict[Any, Any] = {
     vol.Optional(CONF_TEMPERATURE_ENTITY): entity("sensor", device_class="temperature"),
     vol.Optional(CONF_HUMIDITY_ENTITY): entity("sensor", device_class="humidity"),
     vol.Optional(CONF_DOOR_ENTITY): entity("binary_sensor"),
+    vol.Optional(CONF_TALK_ENTITY): entity("media_player"),
 }
 _RADAR_FIELDS: dict[Any, Any] = {
     vol.Optional(CONF_VITAL_STATUS_ENTITY): entity("sensor"),

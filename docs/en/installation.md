@@ -76,6 +76,7 @@ Only the fields for your equipment appear, filled in as far as possible:
 |---|---|
 | Frigate zone of the bed | A cat or dog that Frigate sees in this zone raises a warning. |
 | Door contact | While the door is open, someone is assumed to be with the child and the child-related alerts pause. |
+| Speaker for talking to the child | A media player in the child's room. The CheckBaby page then has a button to [talk to the child](#talking-to-the-child). |
 | A person seen by the camera counts as a caregiver | Turn on only if Frigate does not detect the child itself as a person. |
 | Presence sensor for the bed | A binary sensor that is on while the child is in bed, or a sensor with named states such as the [state classification of Frigate](frigate.md#finding-the-bed-with-state-classification-frigate-017-and-later). |
 | States for "in bed", States for "bed empty" | Only for such a sensor: which states mean what, separated by commas. Any other state counts as unknown. |
@@ -161,7 +162,7 @@ Go to **Settings → Devices & services → CheckBaby** and choose **Configure**
 
 | Page | What is on it |
 |---|---|
-| Who is told | Phones, local alarm, babysitters' phones, sign of life for an outage buzzer |
+| Who is told | Phones, local alarm, picture and short video in notifications, babysitters' phones, sign of life for an outage buzzer |
 | AI assessment | OpenRouter key, other AI model (an "AI task" of Home Assistant), the consent to send images, AI calls per hour at most (default 30) |
 | Other devices and settings | Smoke and CO detectors, internet connectivity sensor, speaker for the audio relay, Frigate MQTT topic prefix (default `frigate`), dashboard that a notification opens (default: the CheckBaby page) |
 
@@ -199,6 +200,16 @@ After the setup there is a page **CheckBaby** in the sidebar. It shows the pictu
 - **Settings** at the bottom holds what a family changes now and then. Administrators get to every setting and value from there.
 
 The same view is available as a card for your own dashboards: **Edit dashboard → Add card → CheckBaby**. In the card you can choose one child, leave out the picture or show the settings.
+
+### Talking to the child
+
+If you chose a speaker in the room, the CheckBaby page has the button **Talk to the child**. Tap it, say something, tap **Send**. After 15 seconds it is sent by itself. **Cancel** throws the recording away.
+
+- It is a message, not a phone call: the child hears it a moment later. You hear the room through **Live with sound**.
+- The microphone works in the Home Assistant app or at an address that begins with `https`. The browser asks for permission once.
+- Set the volume at the speaker first and try it without the child. If the speaker supports announcements, a lullaby goes on afterwards; otherwise it stops.
+- "Sent to the speaker in the room" means that the speaker accepted it, not that the child heard it.
+- The recording stays in the memory of Home Assistant for one minute and is never written to disk.
 
 ### Dashboard and automations
 

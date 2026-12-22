@@ -341,6 +341,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if gap >= INTERRUPTION_SECONDS:
                 self.monitor.report_interruption(gap, now)
 
+        # A crash may have left a video behind.
+        await self.notifier.clips.async_discard()
         await self._async_subscribe_sources()
         self._unsubs.append(
             async_track_time_interval(self.hass, self._handle_tick, timedelta(seconds=TICK_SECONDS))
@@ -365,7 +367,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             unsub()
         self._unsubs.clear()
         self._source_unsubs.clear()
-        await asyncio.gather(self.notifier.async_release(), self.relay.async_release())
+        await asyncio.gather(
+            self.notifier.async_release(), self.relay.async_release(), self.notifier.clips.async_discard()
+        )
         await self._store.async_save(self._data_to_save())
 
     def _data_to_save(self) -> dict[str, Any]:

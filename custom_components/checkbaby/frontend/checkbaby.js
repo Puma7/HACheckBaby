@@ -8,6 +8,7 @@
 // The server sends at least every 20 s.
 const STALE_MS = 50_000;
 const RETRY_MS = 10_000;
+const TALK_SECONDS = 15;
 const PICTURE_PAUSE_MS = 1_000;
 const PICTURE_TIMEOUT_MS = 10_000;
 const PICTURE_OLD_MS = 15_000;
@@ -98,6 +99,11 @@ const STYLE = `
   .night[aria-pressed="false"] .bar { opacity: .55; }
   .night[aria-pressed="true"] { color: inherit; font-weight: 700; }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .talk p { margin: 0; line-height: 1.45; }
+  .talk p:empty { display: none; }
+  .talk .small { display: inline-flex; align-items: center; gap: 8px; }
+  .talk .small + p { margin-top: 10px; }
+  .plain { background: transparent; color: inherit; box-shadow: inset 0 0 0 2px var(--divider-color, #bdbdbd); }
   .note { margin: 0; font-size: .85rem; line-height: 1.45; color: var(--secondary-text-color); }
   .error { color: var(--cb-critical); padding: 0 16px 16px; margin: 0; font-weight: 500; }
   button:focus-visible, summary:focus-visible { outline: 3px solid var(--primary-color, #0277bd); outline-offset: 2px; }
@@ -194,6 +200,139 @@ class Picture {
     this.request = this.started = undefined;
     if (this.url) URL.revokeObjectURL(this.url);
     this.url = undefined;
+  }
+}
+
+/** The samples as a WAV file, 16 bit mono: every speaker can play that. */
+const wavFile = (chunks, rate) => {
+  const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const view = new DataView(new ArrayBuffer(44 + length * 2));
+  const word = (offset, letters) => [...letters].forEach((letter, index) => view.setUint8(offset + index, letter.charCodeAt(0)));
+  word(0, "RIFF");
+  view.setUint32(4, 36 + length * 2, true);
+  word(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  word(36, "data");
+  view.setUint32(40, length * 2, true);
+  let offset = 44;
+  for (const chunk of chunks) {
+    for (const sample of chunk) {
+      view.setInt16(offset, Math.max(-1, Math.min(1, sample)) * 32767, true);
+      offset += 2;
+    }
+  }
+  return new Blob([view], { type: "audio/wav" });
+};
+
+/** Records one sentence. The microphone is on only between start and stop. */
+class Recorder {
+  async start() {
+    this.chunks = [];
+    // Missing without https; the caller explains it.
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    try {
+      this.context = new AudioContext({ sampleRate: 16_000 });
+      await this.context.audioWorklet.addModule(new URL("recorder.js", import.meta.url));
+      const tap = new AudioWorkletNode(this.context, "checkbaby-recorder", { numberOfOutputs: 0 });
+      tap.port.onmessage = (event) => this.chunks.push(event.data);
+      this.context.createMediaStreamSource(this.stream).connect(tap);
+    } catch (error) {
+      this.stop();
+      throw error;
+    }
+  }
+
+  stop() {
+    for (const track of this.stream?.getTracks() ?? []) track.stop();
+    const rate = this.context?.sampleRate;
+    this.context?.close();
+    this.stream = this.context = undefined;
+    return this.chunks.length ? wavFile(this.chunks, rate) : null;
+  }
+}
+
+/** Talk to the child: one tap to speak, one to send. It is sent by itself after TALK_SECONDS. */
+class Talk {
+  constructor(card) {
+    this.card = card;
+    this.node = el("div", { class: "part talk" });
+    this.node.hidden = true;
+  }
+
+  show(view, offline) {
+    this.view = view;
+    this.node.hidden = offline || !view.talk;
+    if (this.node.hidden) this.cancel();
+    else if (!this.node.hasChildNodes()) this.idle();
+  }
+
+  idle(message = "") {
+    const { labels } = this.card;
+    this.node.replaceChildren(
+      el("button", { class: "small", type: "button", onclick: () => this.start() }, icon("mdi:microphone"), labels.talk),
+      el("p", { role: "status" }, message));
+  }
+
+  async start() {
+    const { labels } = this.card;
+    const recorder = (this.recorder = new Recorder());
+    this.node.replaceChildren(el("p", { role: "status" }, labels.loading));
+    try {
+      await recorder.start();
+    } catch (_) {
+      if (this.recorder === recorder) this.idle(labels.talk_no_microphone);
+      return;
+    }
+    // Closed or cut off while the browser was still asking for permission.
+    if (this.recorder !== recorder) {
+      recorder.stop();
+      return;
+    }
+    let left = TALK_SECONDS;
+    const text = el("p", { role: "status" });
+    const tell = () => { text.textContent = labels.talk_recording.replace("{seconds}", left); };
+    tell();
+    this.timer = setInterval(() => {
+      left -= 1;
+      if (left > 0) tell();
+      else this.send();
+    }, 1_000);
+    this.node.replaceChildren(text, el("div", { class: "buttons" },
+      el("button", { class: "small", type: "button", onclick: () => this.send() }, icon("mdi:send"), labels.talk_send),
+      el("button", { class: "small plain", type: "button", onclick: () => this.cancel() }, labels.talk_cancel)));
+  }
+
+  /** End the recording; nothing leaves the browser unless it is sent. */
+  end() {
+    clearInterval(this.timer);
+    const sound = this.recorder?.stop() ?? null;
+    this.recorder = undefined;
+    return sound;
+  }
+
+  cancel() {
+    if (!this.recorder) return;
+    this.end();
+    this.idle();
+  }
+
+  async send() {
+    const { hass, labels } = this.card;
+    const body = this.end();
+    this.node.replaceChildren(el("p", { role: "status" }, labels.talk_sending));
+    let sent = false;
+    try {
+      sent = body !== null && (await hass.fetchWithAuth(`/api/checkbaby/talk/${this.view.entry_id}`, { method: "POST", body })).ok;
+    } catch (_) {
+      // Said below.
+    }
+    this.idle(sent ? labels.talk_sent : labels.talk_failed);
   }
 }
 
@@ -296,11 +435,12 @@ class Child {
     this.status = el("div", { class: "status" }, this.icon, el("div", { role: "status" }, this.headline, this.detail));
     this.actions = el("div");
     this.rest = el("div");
+    this.talk = new Talk(card);
     this.nights = new Nights(card);
     this.settings = el("details");
     this.settings.hidden = true;
     this.noteText = el("p", { class: "note" });
-    this.node = el("section", { class: "child" }, this.name, this.picture.node, this.status, this.actions, this.rest,
+    this.node = el("section", { class: "child" }, this.name, this.picture.node, this.status, this.actions, this.talk.node, this.rest,
       this.nights.node, this.settings, el("div", { class: "part" }, this.noteText));
   }
 
@@ -324,6 +464,7 @@ class Child {
       this.rest.replaceChildren(...(offline ? [] : this.parts(view)));
       this.noteText.textContent = view.note;
     }
+    this.talk.show(view, offline);
     this.nights.show(view, offline);
     this.drawSettings(view, offline);
   }
@@ -435,6 +576,7 @@ class Child {
 
   stop() {
     this.picture.stop();
+    this.talk.cancel();
   }
 }
 
