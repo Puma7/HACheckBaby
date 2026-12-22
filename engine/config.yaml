@@ -12,7 +12,9 @@ init: false
 startup: application
 boot: auto
 options:
-  rtsp_url: rtsp://127.0.0.1:8554/nursery_sub
+  # Has to be filled in, e.g. rtsp://ccab4aaf-frigate:8554/nursery_sub for the
+  # go2rtc inside the Frigate add-on. 127.0.0.1 would be this add-on itself.
+  rtsp_url: ""
   engine_id: nursery
   roi_x: 0.0
   roi_y: 0.0

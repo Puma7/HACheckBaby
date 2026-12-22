@@ -79,6 +79,21 @@ def test_addon_options_file_is_used_when_nothing_else_is_given(
     assert (config.rtsp_url, config.mqtt.host) == ("rtsp://addon/sub", "core-mosquitto")
 
 
+@pytest.mark.parametrize("url", ["rtsp://127.0.0.1:8554/sub", "rtsp://u:p@localhost/sub", "rtsp://[::1]:8554/sub"])
+def test_addon_options_may_not_point_at_the_addon_itself(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, url: str
+) -> None:
+    options = tmp_path / "options.json"
+    options.write_text(json.dumps({"rtsp_url": url}))
+    monkeypatch.setattr(config_module, "ADDON_OPTIONS", options)
+    with pytest.raises(ConfigError, match="is the add-on itself"):
+        load_config(env={})
+    # Elsewhere the stream may well come from the same machine.
+    own_file = tmp_path / "engine.json"
+    own_file.write_text(json.dumps({"rtsp_url": url}))
+    assert load_config(str(own_file), env={}).rtsp_url == url
+
+
 @pytest.mark.parametrize(
     ("env", "message"),
     [
@@ -206,8 +221,10 @@ def test_addon_manifest_matches_the_loader() -> None:
     assert {"rtsp_url", "engine_id", "roi_x", "roi_y", "roi_w", "roi_h", "fps"} <= set(options)
     assert {"mqtt_host", "mqtt_port", "mqtt_username", "mqtt_password"} <= set(options)
     assert schema["mqtt_password"].startswith("password")
-    # The add-on defaults are a configuration the engine accepts as it stands.
-    assert isinstance(load_config_from(options), Config)
+    # Only the camera is missing from the defaults, and the engine says so.
+    with pytest.raises(ConfigError, match="rtsp_url is required.*nursery_sub"):
+        load_config_from(options)
+    assert isinstance(load_config_from({**options, "rtsp_url": "rtsp://cam/sub"}), Config)
 
 
 def load_config_from(options: dict[str, object]) -> Config:
@@ -219,6 +236,7 @@ def test_compose_example_uses_known_settings_and_no_inline_password() -> None:
     (service,) = compose["services"].values()
     env: dict[str, str] = service["environment"]
     assert env and all(key.removeprefix("CHECKBABY_").lower() in DEFAULTS for key in env)
+    assert service["user"] == "10001:10001"  # root without capabilities could not change the user
     assert env["CHECKBABY_MQTT_PASSWORD"].startswith("${")  # taken from .env, not written down
     usable = {**env, "CHECKBABY_MQTT_PASSWORD": "x"}
     assert load_config(env=usable).roi == Roi(0.30, 0.35, 0.40, 0.30)

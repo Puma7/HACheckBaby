@@ -58,6 +58,8 @@ docker run --rm \
   checkbaby-engine
 ```
 
+Der Container startet als root, liest seine Konfiguration, wechselt zu UID 10001, bevor er eine Verbindung öffnet, und beendet sich, wenn das nicht gelingt. Mit `--user 10001:10001` ist er nie root; die Konfigurationsdatei muss dann für diesen Benutzer lesbar sein. **Mit `cap_drop: ALL` ist diese Einstellung nötig**, weil root ohne Capabilities den Benutzer nicht wechseln kann: Ergänze `user: "10001:10001"` in einer älteren Kopie der Compose-Datei. Ein fertiges Image gibt es noch nicht.
+
 Zum Testen ohne Kamera dient `CHECKBABY_RTSP_URL=synthetic://40`. Das Testmuster verwendet eine eigene MQTT-Client-ID und die Topics `checkbaby/lab/engine/<engine_id>/state` und `/availability`. Die Integration zeigt einen Simulationshinweis und schließt die Testwerte von der Überwachung aus. Beende den Test, um den Hinweis zu löschen. Ohne Docker läuft die Engine mit `pip install -r requirements.txt && python -m checkbaby_engine --config engine.yaml` (Python 3.13).
 
 `fps` legt nur die Bildrate des Testmusters fest. Wähle die RTSP-Bildrate an der Kamera und prüfe die Rechenlast. `publish_interval_s` und `stale_after_s` liegen bei 0,5 bis 5 Sekunden. Alle Zahlen müssen endlich sein. Das Frequenzband muss innerhalb von 0,1 bis 2 Hz liegen und im kürzesten Analysefenster mindestens drei FFT-Bins umfassen. Dieses Fenster muss mindestens drei Perioden der niedrigsten Frequenz enthalten. Das längste Fenster ist auf 60 Sekunden begrenzt.
@@ -65,6 +67,16 @@ Zum Testen ohne Kamera dient `CHECKBABY_RTSP_URL=synthetic://40`. Das Testmuster
 Bei fehlenden Zeitstempeln oder zu großer Verzögerung verwirft die Engine die Bilder. Sobald der Rückstand aufgeholt ist, beginnt ein neues Messfenster. Eine bereits bei Verbindungsaufbau bestehende konstante Verzögerung lässt sich aus relativen Zeitstempeln nicht bestimmen. Unklare Spitzen am Bandrand, zu geringe Frequenzauflösung oder dominante schnelle Vibrationen können zu `unusable` führen.
 
 Die Engine misst zunehmende Verzögerung mit einer monotonen Uhr. Hält der Rückstand 30 Sekunden oder zweimal `stale_after_s` an, gilt der längere Zeitraum. Dann verbindet sich die Engine neu. Bei einem Sprung der Systemzeit um mehr als 250 ms verwirft sie die bisherige Zeitzuordnung und das Messfenster. Halte die Uhren von Kamera, Engine und HA synchron. Nach einer Rückstellung kann HA ältere Unix-Zeitstempel zurückweisen, bis die Uhr aufgeholt hat. Prüfe, ob wieder aktuelle Meldungen ankommen.
+
+### Home-Assistant-Add-on (ungetestet)
+
+`config.yaml` in diesem Verzeichnis ist ein Add-on-Manifest. **Das Add-on wurde noch nie unter einem echten Supervisor installiert oder gestartet.** Bekannte offene Punkte:
+
+- Ein Add-on-Repository braucht eine `repository.yaml` im Wurzelverzeichnis; diese Datei gibt es noch nicht.
+- Der Supervisor schreibt die Optionen nach `/data/options.json`, lesbar nur für root. Die Engine liest sie als root und wechselt dann zu UID 10001. Getestet ist das mit einer Datei mit diesen Rechten und einem als root gestarteten Prozess, nicht mit einem echten Supervisor.
+- `rtsp_url` hat keine Vorgabe und muss eingetragen werden; bis dahin beendet sich das Add-on mit einer Meldung. `127.0.0.1` wird abgelehnt, denn das ist innerhalb des Add-ons das Add-on selbst. Nimm den Hostnamen des Add-ons, das den Stream liefert, zum Beispiel `rtsp://ccab4aaf-frigate:8554/nursery_sub` für das go2rtc im Frigate-Add-on (Hostname aus dem Gedächtnis, prüfe ihn auf der Seite des Add-ons), oder die Adresse der Kamera.
+- Der Broker wird von Hand eingetragen (`mqtt_host` ist mit `core-mosquitto` vorbelegt); die MQTT-Erkennung des Supervisors wird nicht genutzt.
+- Aufgeführt sind nur `amd64` und `aarch64`, weil es PyAV dafür fertig gebaut gibt.
 
 ## Bekannte Grenzen
 

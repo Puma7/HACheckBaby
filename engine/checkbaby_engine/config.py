@@ -22,7 +22,9 @@ from .signal import SignalConfig
 
 ENV_PREFIX = "CHECKBABY_"
 ADDON_OPTIONS = Path("/data/options.json")  # written by the Home Assistant Supervisor
+RUN_AS_UID = ENV_PREFIX + "RUN_AS_UID"  # set in the image: the user to change to when started as root
 
+_LOOPBACK = re.compile(r"\w+://([^/?#]*@)?(127\.0\.0\.1|localhost|\[::1\])(?![\w.-])", re.IGNORECASE)
 _SIGNAL_KEYS = tuple(f.name for f in dataclasses.fields(SignalConfig))
 
 DEFAULTS: dict[str, str | int | float] = {
@@ -122,7 +124,7 @@ def load_config(path: str | None = None, env: Mapping[str, str] | None = None) -
     """Build the configuration from an optional file plus the environment."""
     environ = os.environ if env is None else env
     file_path = path or environ.get(ENV_PREFIX + "CONFIG")
-    if file_path is None and ADDON_OPTIONS.is_file():
+    if file_path is None and os.path.isfile(ADDON_OPTIONS):
         file_path = str(ADDON_OPTIONS)
     raw: dict[str, object] = dict(DEFAULTS)
     if file_path:
@@ -150,7 +152,33 @@ def load_config(path: str | None = None, env: Mapping[str, str] | None = None) -
         log_level=str(values["log_level"]).upper(),
     )
     _validate(config)
+    if file_path == str(ADDON_OPTIONS) and _LOOPBACK.match(config.rtsp_url):
+        raise ConfigError("rtsp_url: inside the add-on, 127.0.0.1 is the add-on itself; use the host of the camera stream")
     return config
+
+
+def drop_root(env: Mapping[str, str] | None = None) -> None:
+    """Change from root to the user the image names, for good.
+
+    Does nothing without that setting or when the process is not root.
+    Raises :class:`ConfigError` if it would have to go on as root.
+    """
+    value = (os.environ if env is None else env).get(RUN_AS_UID)
+    if value is None or 0 not in os.getresuid():
+        return
+    if not (value.isascii() and value.isdigit() and int(value) > 0):
+        raise ConfigError(f"{RUN_AS_UID} must be the number of a user other than root")
+    uid = int(value)
+    try:
+        os.setgroups([])
+        os.setgid(uid)
+        os.setuid(uid)
+    except OSError as err:
+        raise ConfigError(
+            f"cannot change from root to user {uid} ({type(err).__name__}); start the container with --user {uid}:{uid}"
+        ) from None
+    if os.getgroups() or {*os.getresuid(), *os.getresgid()} != {uid}:
+        raise ConfigError(f"still not user {uid} after giving up root")
 
 
 def _read_file(path: Path) -> dict[str, object]:
@@ -197,7 +225,7 @@ def _validate(config: Config) -> None:
             raise ConfigError(message)
 
     roi, mqtt, signal = config.roi, config.mqtt, config.signal
-    require(bool(config.rtsp_url), "rtsp_url is required (set CHECKBABY_RTSP_URL)")
+    require(bool(config.rtsp_url), "rtsp_url is required: the camera sub-stream, e.g. rtsp://HOST:8554/nursery_sub")
     require(
         re.fullmatch(r"[A-Za-z0-9_-]{1,64}", config.engine_id) is not None,
         "engine_id may only contain letters, digits, '_' and '-'",

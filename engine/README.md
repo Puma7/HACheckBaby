@@ -152,8 +152,12 @@ docker run --rm \
 ```
 
 Or copy `compose.example.yaml`, adjust it and put `CHECKBABY_MQTT_PASSWORD=...` into a `.env` file
-next to it. The image runs as a non-root user and works with a read-only root file system. No
-image is published yet; build it yourself.
+next to it. The image works with a read-only root file system. The container starts as root, reads its
+configuration, changes to uid 10001 before it opens any connection, and stops if it cannot. With
+`--user 10001:10001` it never is root; the configuration file then has to be readable for that user.
+**With `cap_drop: ALL` that setting is needed**, because root without capabilities cannot change to
+another user: add `user: "10001:10001"` to an older copy of the compose file. No image is published
+yet; build it yourself.
 
 Set `CHECKBABY_RTSP_URL=synthetic://40` for a test pattern. It uses its own MQTT client ID and
 `checkbaby/lab/engine/<engine_id>/state` and `/availability`. The integration shows a simulation
@@ -170,9 +174,14 @@ installed or run under the Supervisor.** The manifest follows the documented for
 Known open points:
 
 - An add-on repository needs a `repository.yaml` at the repository root; that file does not exist yet.
-- The engine reads the add-on options from `/data/options.json`. The image runs as uid 10001; if the
-  Supervisor writes that file readable for root only, the engine cannot read it and the Dockerfile
-  needs a different user for the add-on build.
+- The Supervisor writes the add-on options to `/data/options.json`, readable for root only. The engine
+  reads them as root and then changes to uid 10001. This was tested with a file of that mode and a
+  process started as root, not with a real Supervisor.
+- `rtsp_url` has no default and has to be filled in; the add-on stops with a message until it is.
+  `127.0.0.1` is refused, because inside the add-on that is the add-on itself. Use the host name of the
+  add-on that serves the stream, for example `rtsp://ccab4aaf-frigate:8554/nursery_sub` for the go2rtc
+  inside the Frigate add-on (host name from memory, check it on the page of that add-on), or the
+  address of the camera.
 - The broker is configured by hand (`mqtt_host` defaults to `core-mosquitto`); the Supervisor's
   MQTT service discovery is not used.
 - Only `amd64` and `aarch64` are listed, because PyAV publishes binary wheels for those.
@@ -288,14 +297,16 @@ Tested, automatically (`pytest`, synthetic data only):
 - RTSP reader against a fake container: native cadence, backlog recovery, grayscale conversion, region crop,
   reconnect with backoff, masked URLs in logs. One test decodes a generated MPEG-4 file with the
   real PyAV.
+- Giving up root: a process started as root reads a file with mode 0600, continues as uid 10001 and
+  cannot go back; it stops if any step fails.
 - Configuration from environment and file, validation, and that credentials appear in no log line
   or `repr`.
 
 Tested once by hand, not part of the test suite (versions: Python 3.13, numpy 2.5.5, PyAV 19.0.2,
 paho-mqtt 2.2.0, PyYAML 6.0.4, Mosquitto 2.1.4, MediaMTX 1.21.4):
 
-- The image built from this Dockerfile (with the base image pulled through a registry mirror) ran
-  as uid 10001 with a read-only root file system against a Mosquitto broker with password
+- An earlier version of the image, which started as uid 10001 (with the base image pulled through a
+  registry mirror), ran with a read-only root file system against a Mosquitto broker with password
   authentication, using the synthetic source: state messages arrived, `offline` was published on
   `docker stop` (exit code 0), the last will fired on `docker kill`, availability was retained.
 - The RTSP reader read a synthetic H.264 stream (320 x 240, 10 fps) over RTSP/TCP from a local
@@ -311,7 +322,7 @@ Not tested:
   The thresholds will need tuning; that is what the shadow mode is for.
 - go2rtc as the RTSP server, RTSP over UDP, RTSP authentication, streams with B-frames or with
   missing presentation timestamps (handled in code, exercised only with a fake).
-- The Home Assistant add-on packaging (see above).
+- The Home Assistant add-on packaging (see above), and the image since it starts as root.
 - Long runs: memory use and clock drift over days, behaviour across broker restarts.
 - CPU load on small hardware. On the development machine the analysis itself takes about 0.3 ms per
   frame and 1 ms per evaluation; decoding the stream was not measured.
