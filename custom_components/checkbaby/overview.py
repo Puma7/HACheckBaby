@@ -45,6 +45,9 @@ class ViewInput:
     serious: Collection[str]
     waiting: Sequence[str]
     has_phone: bool
+    # Phones that may not last the night, with what is left; sensors that need a new battery.
+    low_phones: Sequence[tuple[str, int]]
+    low_sensors: Sequence[str]
     watches_breathing: bool
     bed_known: bool
     in_window: bool
@@ -68,24 +71,24 @@ def _state_sentence(language: str, child: str, data: ViewInput) -> str:
 def _alert(language: str, child: str, data: ViewInput) -> tuple[Tone, str, str] | None:
     """The active warning or critical alert, as long as it lasts."""
     snapshot = data.snapshot
-    if snapshot.alert_kind is None or snapshot.level < AlertLevel.WARNING:
+    if snapshot.alert_kind is None or snapshot.alert_level < AlertLevel.WARNING:
         return None
     if snapshot.alert_kind is AlertKind.CRYING:
         # The alert outlasts the crying for a while; the sentence has to say what is true now.
         message = text(language, "view_crying" if snapshot.crying else "view_cried", child=child)
     else:
-        message = alert_message(language, child, snapshot.alert_kind, snapshot.level, snapshot.alert_detail)
+        message = alert_message(language, child, snapshot.alert_kind, snapshot.alert_level, snapshot.alert_detail)
     others = sum(
         not alert["shadow"] and alert["level"] in ("warning", "critical") for alert in snapshot.alerts
     ) - 1
     details = []
     if not snapshot.needs_attention:
         details.append(text(language, "view_seen"))
-    elif snapshot.alert_kind is AlertKind.CRYING and snapshot.level is AlertLevel.CRITICAL:
+    elif snapshot.alert_kind is AlertKind.CRYING and snapshot.alert_level is AlertLevel.CRITICAL:
         details.append(text(language, "view_nobody_answered"))
     if others > 0:
         details.append(text(language, "view_more_alerts", count=others))
-    return Tone.CRITICAL if snapshot.level is AlertLevel.CRITICAL else Tone.WARNING, message, " ".join(details)
+    return Tone.CRITICAL if snapshot.alert_level is AlertLevel.CRITICAL else Tone.WARNING, message, " ".join(details)
 
 
 def _off(language: str, child: str, data: ViewInput) -> tuple[Tone, str, str]:
@@ -116,7 +119,7 @@ def _watching(language: str, child: str, data: ViewInput) -> tuple[Tone, str, st
         names = ", ".join(text(language, f"source_{name}") for name in data.waiting)
         return Tone.WAIT, sentence, text(language, "view_waiting", names=names)
     if snapshot.alert_kind is not None:
-        hint = alert_message(language, child, snapshot.alert_kind, snapshot.level, snapshot.alert_detail)
+        hint = alert_message(language, child, snapshot.alert_kind, snapshot.alert_level, snapshot.alert_detail)
         return Tone.NOTICE, sentence, hint
     left = data.settings.snooze_until - data.now
     if left > 0:
@@ -154,6 +157,10 @@ def _todo(language: str, child: str, data: ViewInput) -> list[dict[str, str]]:
 
     if not data.has_phone:
         add("phone", "phone")
+    for name, percent in data.low_phones:
+        add("charge", "charge", name=name, percent=percent)
+    if data.low_sensors:
+        add("batteries", "batteries", names=", ".join(data.low_sensors))
     test = data.function_test
     if not test.running:
         failed = [step for step, passed in test.last_steps.items() if passed is False]
@@ -212,7 +219,7 @@ def overview(language: str, child: str, data: ViewInput) -> dict[str, Any]:
         "privacy": settings.privacy,
         "answer": snapshot.needs_attention,
         # Only warnings can wait; a critical alarm needs somebody to look.
-        "can_wait": snapshot.needs_attention and snapshot.level is AlertLevel.WARNING,
+        "can_wait": snapshot.needs_attention and snapshot.alert_level is AlertLevel.WARNING,
         "faults": [
             {"name": problem_names(language, [name]), "fix": problem_fix(language, name)} for name in snapshot.problems
         ],
@@ -245,7 +252,7 @@ def view_labels(language: str) -> dict[str, str]:
     """The words of the card itself."""
     names = (
         "seen", "quiet", "monitoring", "privacy", "live", "no_picture", "offline", "offline_detail", "loading",
-        "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed",
+        "none", "start", "open", "on", "off", "settings", "expert", "faults", "failed", "seen_off",
         "nights", "nights_chart", "nights_report", "nights_csv",
         "talk", "talk_send", "talk_cancel", "talk_sending", "talk_sent", "talk_failed", "talk_no_microphone",
     )

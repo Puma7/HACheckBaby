@@ -98,7 +98,7 @@ flowchart LR
 - **Three-Tier Alert Escalation:**
   - **Hint (`INFO`):** Minor notices (climate/humidity, wake-window notes, minor source hints) without waking parents.
   - **Warning:** Sent to the parent on duty first, escalating to everyone after a configurable timeout (default 3 min).
-  - **Critical:** Bypasses Do Not Disturb (iOS Critical Alerts, Android `alarm_stream` + optional `TTS` over `alarm_stream_max`), ignores cooldowns, repeats every 30 s, and drives a **local bedroom siren/light** after 60 s (or immediately when internet is down).
+  - **Critical:** Bypasses Do Not Disturb (iOS Critical Alerts, Android `alarm_stream` + optional `TTS` over `alarm_stream_max`), ignores cooldowns, repeats every 30 s, and drives a **local bedroom siren/light** after 60 s (or immediately when an internet sensor reports an outage).
   - Interactive push buttons (**Seen**, **Quiet for 5 min**, **Live**), optional lock-screen snapshot toggle (`push_image`), babysitter mode, and mirror notifications in Home Assistant's own bell menu.
 - **Watchdog and outage buzzer.** Check the configured sources and test the optional [buzzer automation](blueprints/automation/checkbaby/outage_buzzer.yaml) separately. An optional source fault can remain informational.
 - **Optional Privacy-First AI Assessment:** Asks Gemini Decision 2 with one OpenRouter key, or any Home Assistant `ai_task` (Google Gemini, OpenRouter, or local Ollama), with a strict JSON schema, hourly budget, timeout, and fallback chain. Reaches a warning on its own, critical only after a confirming second look, provides cross-modal context on `no_breathing` alerts (`no_breathing_ai`), **never suppresses deterministic alerts**, and sends **zero images in Privacy Mode**.
@@ -152,7 +152,7 @@ Read this before installing. CheckBaby is under active pre-v1.0 development:
    - **One-click HACS:** Click the button above → **Download** → restart Home Assistant.
    - **Manual HACS:** HACS → Integrations → `⋮` → **Custom repositories** → add `https://github.com/Puma7/HACheckBaby` (category: **Integration**) → **Download** → restart Home Assistant.
    - **HA 2026.11+ Marketplace:** **Settings → Marketplace → Add from link** → paste `https://github.com/Puma7/HACheckBaby`.
-2. **Configure CheckBaby:** Go to **Settings → Devices & services → Add integration → CheckBaby** and complete the 5 short steps (child, sleep place, who is told, optional AI assessment, intended-use notice).
+2. **Configure CheckBaby:** Go to **Settings → Devices & services → Add integration → CheckBaby** and complete the short pages (child, what equipment you have, sleep place, who is told, a test alert on your phones, optional AI assessment, intended-use notice).
 3. **Test alert delivery.** With the phone silent and Do Not Disturb on, press **Test alert** on the device page. Verify the sound and inspect the delivery report in Home Assistant. This checks only the notification path. Keep the breathing-movement alert off.
 
 Step-by-step instructions and the first function test are in [**Installation**](docs/en/installation.md).

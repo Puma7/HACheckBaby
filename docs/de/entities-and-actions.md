@@ -20,7 +20,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 |---|---|---|
 | Zustand | `sensor.baby_zustand` | Der Zustand des Kindes: `empty` (Nicht im Bett), `asleep` (Schläft), `restless` (Unruhig), `awake` (Wach), `crying` (Weint), `attended` (Betreut), `unknown` (Unbekannt). Attribut `since`: seit wann der Zustand gilt. |
 | Alarmstufe | `sensor.baby_alarmstufe` | Höchste Stufe unter den aktiven Alarmen: `none` (Keine), `info` (Hinweis), `warning` (Warnung), `critical` (Kritisch). Attribut `alerts`: jeder aktive Alarm mit `kind`, `level`, `acknowledged`, `shadow` und `since`. Alarme, die nur aufgezeichnet werden (`shadow: true`), erscheinen hier und sonst nirgends. |
-| Alarmgrund | `sensor.baby_alarmgrund` | Welcher Alarm die Stufe bestimmt, oder `none`. Die Attribute tragen die Einzelheiten dieses Alarms, zum Beispiel `seconds`, `problems`, `sources`, `reason`, `hazards` oder `temperature`. |
+| Alarmgrund | `sensor.baby_alarmgrund` | Der Alarm, der am dringendsten eine Antwort braucht, oder `none`: ein unbeantworteter vor einem gesehenen, danach die höhere Stufe. Die Attribute tragen die Einzelheiten dieses Alarms, zum Beispiel `seconds`, `problems`, `sources`, `reason`, `hazards` oder `temperature`. |
 | Geräuschpegel | `sensor.baby_gerauschpegel` | Letzter Geräuschpegel in dBFS. |
 | Gelernter Grundpegel | `sensor.baby_gelernter_grundpegel` | Diagnose. Der gelernte Pegel des Raums in dBFS. |
 | Letzte Bewegung | `sensor.baby_letzte_bewegung` | Zeitpunkt der letzten gemeldeten Bewegung. |
@@ -85,6 +85,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Höchste Luftfeuchte | `number.baby_hochste_luftfeuchte` | 45 bis 80 % | 60 % | Oberes Ende des Bereichs. Liegt das untere Ende über dem oberen, kommt kein Hinweis. |
 | Uhrzeit des Morgenberichts | `number.baby_uhrzeit_des_morgenberichts` | 0 bis 12 h | 7 | Wann der [Morgenbericht](#der-morgenbericht) gesendet wird, in Viertelstunden (7,5 = 07:30). 0 schaltet ihn ab. |
 | Eskalation an alle nach | `number.baby_eskalation_an_alle_nach` | 60 bis 600 s | 180 s | Eine Warnung, die niemand beantwortet, geht nach dieser Zeit an alle Handys. |
+| Nach „Gesehen“ erneut erinnern | `number.baby_nach_gesehen_erneut_erinnern` | 0 bis 60 min | 10 min | Weinen, fehlende Atembewegung, ein Haustier im Bett oder Rauch, die so lange nach „Gesehen“ anhalten, melden sich erneut. 0 schaltet das ab. |
 | Erinnerung an den Funktionstest | `number.baby_erinnerung_an_den_funktionstest` | 0 bis 90 Tage | 30 Tage | Nach so vielen Tagen ohne bestandenen Funktionstest erscheint ein Reparaturhinweis. 0 schaltet die Erinnerung ab. |
 
 ## Auswahlen
@@ -113,6 +114,14 @@ Ein vergessener Schalter ist eine Nacht ohne Überwachung. Die Auswahl **Überwa
 - **Wenn das Kind im Bett liegt** braucht einen Sensor, der das meldet: einen Bettsensor, den Radar-Abstand oder den Vitalstatus des Radars. Eingeschaltet wird nach zwei Minuten im Bett, bei Weinen im Bett sofort, und ausgeschaltet nach 15 Minuten leerem Bett. Lässt sich der Sensor zehn Minuten lang nicht lesen, geht die Überwachung vorsichtshalber an.
 
 Beide schalten nur aus, was sie selbst eingeschaltet haben, und nie, solange ein Alarm unbeantwortet oder der Zustand unbekannt ist. Benutzt du den Schalter selbst, gilt deine Wahl bis zum nächsten geplanten Abend oder bis das Kind wieder ins Bett gelegt wird. Ein leiser Hinweis auf dem Handy im Dienst meldet jeden Wechsel. Achte am ersten Abend darauf. Ist in dem Moment der Privatmodus an, sagt der Hinweis, dass **nichts** überwacht wird: Die Automatik beendet den Privatmodus nie.
+
+## Batterien und Akkus, die leer werden
+
+Ein Handy, das sich abgeschaltet hat, nimmt keinen Alarm an, und Home Assistant sagt das nicht. CheckBaby liest deshalb den Akkustand, den die Companion App meldet:
+
+- Bei 20 Prozent oder weniger und ohne Ladegerät steht auf der Elternseite „Lade das Handy“ mit Namen und Rest. Bei eingeschalteter Überwachung bekommt das diensthabende Handy außerdem eine Nachricht. Lässt sie sich nicht senden, versucht CheckBaby es nach fünf Minuten erneut. Die nächste kommt erst, nachdem es geladen wurde oder über 30 Prozent lag.
+- Die App meldet den Stand ab und zu, nicht jede Minute. Sind ihre Akku-Sensoren in der App ausgeschaltet, weiß CheckBaby nichts über den Akku und sagt nichts.
+- Die Seite nennt außerdem Sensoren des aktiven Schlafplatzes und Rauchmelder, deren Gerät 10 Prozent oder weniger oder eine schwache Batterie meldet. Eine Nachricht gibt es dafür nicht.
 
 ## Tasten
 
@@ -144,7 +153,7 @@ Wie du diese Entität, den Binärsensor „Unbeantworteter Alarm" oder den lokal
 
 ## Aktionen
 
-Jede Aktion nimmt das optionale Feld `config_entry_id` an (angezeigt als „Kind"). Du brauchst es nur, wenn mehr als ein Kind eingerichtet ist; bei genau einem Kind kannst du es weglassen. Fehlt es bei mehreren Kindern, scheitert die Aktion mit „Bitte das Kind wählen".
+Jede Aktion nimmt das optionale Feld `config_entry_id` an (angezeigt als „Kind"). Du brauchst es nur, wenn mehr als ein Kind eingerichtet ist; bei genau einem Kind kannst du es weglassen. Fehlt es bei mehreren Kindern, scheitert die Aktion mit „Bitte das Kind wählen". Wer in Home Assistant eingeschränkte Rechte hat, braucht für `night_report` und `quick_check` das Recht, den Sensor „Zustand“ des Kindes zu lesen, und für alles andere das Recht, ihn zu steuern.
 
 | Aktion | Felder | Was sie tut | Rückgabe |
 |---|---|---|---|

@@ -14,6 +14,7 @@ from typing import Any
 from .ai_policy import MIN_CONFIDENCE, evaluate_assessment, needs_recheck
 from .ai_schema import Assessment
 from .alerts import AlertManager, AlertTimes, Notification
+from .coverage import Coverage
 from .profiles import AgeProfile
 from .rules import RULE_KINDS, Durations, RuleContext, evaluate
 from .settings import Settings
@@ -44,6 +45,8 @@ CRY_SENSOR = "cry_sensor"
 VITAL_SOURCES = frozenset({"engine", "vital_sensor"})
 # The vital sources report, but for UNJUDGED_S none could have noticed that breathing stopped.
 BREATHING_UNJUDGED = "breathing_unjudged"
+# They could have noticed it for a small part of the last half hour of sleep only.
+BREATHING_PATCHY = "breathing_patchy"
 UNJUDGED_S = 600.0
 
 # Awake after sleep and calm this long: the child woke without crying.
@@ -57,7 +60,9 @@ class Snapshot:
     state: ChildState
     state_since: float
     level: AlertLevel
+    # The alert to show. Its level is below `level` while a worse one has been seen already.
     alert_kind: AlertKind | None
+    alert_level: AlertLevel
     alert_detail: dict[str, Any]
     needs_attention: bool
     alerts: tuple[dict[str, Any], ...]
@@ -122,6 +127,7 @@ class Monitor:
         self.crying_expected: bool | None = None
         self.vox = VoxController()
         self.durations = Durations()
+        self.coverage = Coverage()
         self.state = ChildState.UNKNOWN
         self.state_since = now
         self.problems: list[str] = []
@@ -230,6 +236,7 @@ class Monitor:
             self.alerts.clear(kind, now)
         self.signals = Signals()
         self.durations = Durations()
+        self.coverage = Coverage()
         self.forget_presence()
         self._cough_on_at = None
         self._restored_rules.clear()
@@ -252,14 +259,22 @@ class Monitor:
         self.alerts.everyone = settings.mode.value == "babysitter"
         self.alerts.local_immediately = self.local_only or self.signals.internet is False
         self.alerts.snooze_until = settings.snooze_until
-        if self.alerts.times.warning_escalate_s != settings.escalate_s:
-            self.alerts.times = replace(self.alerts.times, warning_escalate_s=settings.escalate_s)
+        if (self.alerts.times.warning_escalate_s, self.alerts.times.remind_s) != (
+            settings.escalate_s, settings.remind_min * 60.0
+        ):
+            self.alerts.times = replace(
+                self.alerts.times, warning_escalate_s=settings.escalate_s, remind_s=settings.remind_min * 60.0
+            )
 
         problems = self.watchdog.problems(now)
         if self.signals.microphone_flat(now):
             problems.append(MICROPHONE)
-        if self._breathing_unjudged(now):
+        # Both keep their own time, also while only the more serious one is shown.
+        unjudged, patchy = self._breathing_unjudged(now), self._breathing_patchy(now)
+        if unjudged:
             problems.append(BREATHING_UNJUDGED)
+        elif patchy:
+            problems.append(BREATHING_PATCHY)
         if problems != self.problems:
             self._log("problems", now, problems=list(problems))
         self.problems = problems
@@ -388,7 +403,7 @@ class Monitor:
         signals = self.signals
         noise_for = max(signals.loud.active_for(now), signals.crying.active_for(now))
         quiet_for = min(signals.loud.inactive_for(now), signals.crying.inactive_for(now))
-        action = self.vox.update(enabled=active and settings.vox_enabled, noise_for=noise_for, quiet_for=quiet_for)
+        action = self.vox.update(enabled=active and settings.vox_enabled, noise_for=noise_for, quiet_for=quiet_for, now=now)
         if action is not None:
             self._vox_action = action
 
@@ -412,6 +427,27 @@ class Monitor:
         blind = depends and resting and self.signals.breathing_unjudged(now)
         return self.durations.held(BREATHING_UNJUDGED, blind, now) >= UNJUDGED_S
 
+    def _breathing_patchy(self, now: float) -> bool:
+        """True when the breathing-movement alert could have worked only now and then lately.
+
+        One readable moment ends `breathing_unjudged`, although a stop may go
+        unnoticed for all the minutes before and after it.
+        """
+        depends = self.settings.armed and not self.settings.privacy and self.settings.breathing_alert
+        if not depends or self.state in (ChildState.ATTENDED, ChildState.EMPTY):
+            # Whoever is there may have moved the sensor: what was before says nothing about now.
+            self.coverage = Coverage()
+        elif self.state in (ChildState.ASLEEP, ChildState.RESTLESS):
+            readings = self.signals.vitals.values()
+            self.coverage.look(
+                now,
+                reporting=any(reading.usable(now) for reading in readings),
+                judged=any(reading.quiet_for(now, self.signals.last_gross) is not None for reading in readings),
+            )
+        else:
+            self.coverage.pause()
+        return self.coverage.poor
+
     def _minor_problems(self) -> frozenset[str]:
         """Problems that are shown but do not notify.
 
@@ -421,6 +457,9 @@ class Monitor:
         return frozenset(name for name in self.problems if self._is_minor(name))
 
     def _is_minor(self, name: str) -> bool:
+        if name == BREATHING_PATCHY:
+            # Restless sleep alone can cause it. Worth knowing, but not worth waking anybody.
+            return True
         return self.watchdog.minor(name) and not (self.settings.breathing_alert and name in VITAL_SOURCES)
 
     def _waiting_problems(self, now: float) -> frozenset[str]:
@@ -701,6 +740,7 @@ class Monitor:
             state_since=self.state_since,
             level=self.alerts.level,
             alert_kind=top.kind if top else None,
+            alert_level=top.level if top else AlertLevel.NONE,
             alert_detail=dict(top.detail) if top else {},
             needs_attention=self.alerts.needs_attention(),
             alerts=tuple(
@@ -775,6 +815,8 @@ class Monitor:
                 incident.raised_at -= shift
                 incident.level_since -= shift
                 incident.last_push -= shift
+                if incident.acked_at is not None:
+                    incident.acked_at -= shift
                 if incident.unanswered_since is not None:
                     incident.unanswered_since -= shift
                 incident.held_until = incident.deferred_until = 0.0

@@ -4,6 +4,68 @@
 
 - **The radar firmware installs from a browser.** The [installer page](https://puma7.github.io/HACheckBaby/) puts CheckBaby's firmware on the MR60BHA2 kit over USB and asks for the Wi-Fi. The firmware contains no password, opens no port for uploads and shows new versions as an update in Home Assistant. It is built automatically and not yet tried on a real kit; the breathing-movement alert stays off.
 
+## 0.2.0
+
+**In short:** this version is about nights in which something goes wrong. Alerts reach you after a tap half asleep, after a restart and with an almost empty phone; nothing stays switched on that nobody needs; and CheckBaby says more often what it cannot know. After updating, restart Home Assistant and press **Test alert** once. New in everyday use: crying that goes on warns again 10 minutes after **Seen**. If you run the video engine as a container of your own, read "Before upgrading" in its section. If you update from 0.0.6, read the sections for 0.1.0 and 0.0.7 as well. Keep the breathing-movement alert off: nothing here has been tried on a child, and most of it was tested only with simulated devices.
+
+### Alerts that arrive
+
+- **Crying that goes on after "Seen" warns again**, after 10 minutes by default. Until now one tap half asleep silenced the alert for as long as the child cried. The same holds for missing breathing movement, a pet in the bed and smoke. New number **Remind again after "Seen"**; 0 brings back the old behaviour.
+- **A warning raised while Home Assistant starts** reaches the phone as soon as the companion app has loaded. "Monitoring was interrupted" often reached nobody.
+- **If the phone on duty no longer exists** in Home Assistant, for example after it was renamed in the app, a warning goes to all phones at once instead of after three minutes.
+- A new alert is shown first, on the CheckBaby page and in **Alert reason**, although a more severe one is still active that somebody has seen.
+- A critical alert that nobody answers is repeated every 30 seconds for ten minutes, then every minute, and after an hour every five minutes. At 30 seconds all night, the 500 messages a phone may get per day were gone after about four hours, and new alerts would have been lost with them. The local alarm goes on without a break.
+
+### Batteries that run out
+
+- **The phone on duty is told once to be charged** when it has 20 percent or less left while Monitoring is on. A phone that is empty takes no alert, and nothing said so until now. The page for parents names the phone, and also sensors of the sleep place and smoke detectors with an almost empty battery. It uses what the companion app and the sensors report to Home Assistant; there is nothing to set up.
+
+### Nothing stays on, nothing stays dark
+
+- **A siren that is taken out of the options while it sounds** is switched off. Until now it went on, and CheckBaby no longer knew about it.
+- **A lamp that was on before the alert** stays on after "Seen".
+- **If the active sleep place is deleted**, the only one that is left takes over. With several, CheckBaby asks you to choose (new repair notice) and an unanswered alert no longer blocks the choice. Until now the child was not monitored and the notice named the wrong reason.
+- **The audio relay** follows the sleep place, is tried again every 30 seconds when the speaker did not start, is shown as "off" meanwhile, and stops when Home Assistant shuts down.
+- A deleted child takes its alerts off the phones and out of Home Assistant's notifications.
+- A video that was being recorded when privacy mode was switched on is deleted at once.
+- **Actions such as `checkbaby.night_report` and `checkbaby.acknowledge`** ask whether the person may read or control the child's state in Home Assistant. This matters only if you have restricted users.
+- Diagnostics also hide the names you chose for the states of a bed sensor. The setup no longer fails if another integration uses numbers as IDs. A key from OpenRouter that has reached its limit is no longer called wrong.
+
+### Frigate restarts
+
+- **Crying no longer stays switched on for half an hour** when Frigate is restarted while it hears crying. Frigate up to 0.17 leaves without a word, so the end of the crying was never reported, and meanwhile the breathing-movement hint was held back.
+- **Crying that began while Home Assistant or the connection was down** is known at once with Frigate 0.17 or newer. CheckBaby now asks Frigate what it hears.
+- "No sound from the camera" goes away after ten seconds of live sound, even if Frigate's all-clear was missed. Until now it could stay until CheckBaby was reloaded.
+- The topics were compared with the source code of Frigate 0.16.4, 0.17.2 and 0.18.4, not yet with a running Frigate.
+
+### Radar and breathing movement
+
+- **A sensor that can judge breathing only now and then is shown.** One readable moment used to end the notice "breathing movement cannot be judged", although a stop could have gone unnoticed in all the minutes around it. The new notice compares half an hour of sleep and does not wake anybody, because restless sleep alone can cause it.
+- **Two radars on one controller:** the one without `update_guard` could undo a firmware update that the other had already confirmed. A second guard in the same image is refused now. Nobody has to act with one radar.
+
+### Fixed: the page for parents after a restart
+
+- **The page comes back by itself** after a restart of Home Assistant or of CheckBaby. Until now it could stay without data until somebody loaded it again.
+- After a lost connection the page shows nothing old as current: it waits for a new message first.
+- If the **Seen** button is switched off in Home Assistant, the page says so and points to the phone. Until now a press looked successful and did nothing.
+- **Talk to the child** records at the microphone's own rate, which Firefox needs, and no longer blames the microphone permission for other faults. Tested with a generated microphone in Chrome, not yet in Firefox.
+- Small buttons and error messages are easier to read, and people who use a keyboard or a screen reader keep their place when the page updates.
+
+### Video engine 0.2.2
+
+- **Irregular breathing is `unusable`, not `no_motion`.** Newborns breathe irregularly, and the engine could take that for a stop. In 480 synthetic scenes false stops fell from 22 to 4. Price: some stops right after very irregular breathing are reported as `unusable` instead, about one in ten when the rhythm varies by 30 to 40 percent.
+- **Strong breathing close to the camera** no longer has to be regular to be recognised. In 300 synthetic scenes the engine now finds 280 stops instead of 154. A slow turn counts as movement, not as breathing.
+- **A still picture that pulses with the keyframes of the camera** is no longer taken for breathing. The README recommends camera settings that avoid it.
+- **The add-on can read its options.** It starts as root, reads them, and then gives up root for good before it opens a connection. Its camera address is empty until you enter one, because `127.0.0.1` is the add-on itself. Not yet tested in a real Supervisor.
+- Logs show only scheme, host and port of the camera address.
+- **Before upgrading:** a container that runs with `cap_drop: ALL` now needs `user: "10001:10001"`. Unknown `CHECKBABY_` variables, text settings without quotes in YAML that look like a number, and thresholds that would switch the detection off are refused at the start: `min_amplitude` has to be 0.01 to 0.05, `periodic_confidence` 0.2 to 0.4, and `frozen_after_s` below `min_window_s`.
+- All numbers come from synthetic scenes. Keep the breathing-movement alert off.
+
+### Documentation
+
+- New section [If the internet fails](docs/en/installation.md#if-the-internet-fails): a push message can get lost without CheckBaby noticing. It explains why a local alarm in your bedroom and an internet sensor belong together.
+- The guides use the names that the app shows today, list the pages of the setup and all repair notices, and state the 15 seconds after which a radar rate counts as missing. A test now checks links, anchors and quoted labels.
+
 ## 0.1.0
 
 **In short:** CheckBaby becomes easier for people who do not know Home Assistant. There is one page for parents in the sidebar, a setup that asks only about what you have, and a look back at the last nights. After updating, restart Home Assistant, open **CheckBaby** in the sidebar and press **Test alert** once. Automatic switching, the video with a warning, talking to the child and Gemini Decision 2 stay off until you set them up. If you update from 0.0.6, read the section for 0.0.7 as well. Keep the breathing-movement alert off: it has not been tested on babies.

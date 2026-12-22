@@ -19,6 +19,7 @@ import numpy as np
 import numpy.typing as npt
 
 FloatArray = npt.NDArray[np.float64]
+ComplexArray = npt.NDArray[np.complex128]
 
 
 class Status(StrEnum):
@@ -67,6 +68,14 @@ class Result:
     observed_at: float | None = None  # time of the latest accepted frame, never advanced by polling
 
 
+# Share of the in-band power in one common pattern that shows an irregular movement.
+# Still pictures: up to 0.19 with white noise, mostly below 0.45 after compression.
+IRREGULAR_SHARE = 0.5
+
+# Amplitude of a rhythm, relative to the jumps of the picture at keyframes, up to which
+# the encoder alone can make it. Still pictures: up to 0.31.
+KEYFRAME_SHARE = 0.35
+
 # How long recognised strong breathing explains movement above the gross threshold.
 BREATHING_GRACE_S = 3.0
 
@@ -78,13 +87,33 @@ class Periodicity(NamedTuple):
     uncertain: str = ""  # reason if the spectrum cannot support a decision
 
 
-class _Breathing(NamedTuple):
-    """Strong breathing as it was last recognised: where the picture moves, and how far."""
+class _Positions(NamedTuple):
+    """The positions the picture takes during a movement to and fro."""
 
-    seen_at: float
-    centre: FloatArray  # block features at rest
+    centre: FloatArray  # mean block features
     directions: FloatArray  # orthonormal, one row per direction of the movement
     reach: float  # largest distance from the centre along them
+
+    @classmethod
+    def of(cls, features: FloatArray) -> _Positions:
+        centre = features.mean(axis=0)
+        _, strength, directions = np.linalg.svd(features - centre, full_matrices=False)
+        directions = directions[strength > 0.1 * strength[0]]
+        return cls(centre, directions, float(np.linalg.norm((features - centre) @ directions.T, axis=1).max()))
+
+    def hold(self, features: FloatArray, slack: float, limit: float) -> bool:
+        """Whether every row lies within ``slack`` times the reach and at most ``limit`` beside it."""
+        offset = features - self.centre
+        along = offset @ self.directions.T
+        beside = np.abs(offset - along @ self.directions).mean(axis=1)
+        return bool(np.linalg.norm(along, axis=1).max() <= slack * self.reach and beside.max() <= limit)
+
+
+class _Breathing(NamedTuple):
+    """Strong breathing as it was last recognised."""
+
+    seen_at: float
+    positions: _Positions
 
 
 class _Sample(NamedTuple):
@@ -93,11 +122,25 @@ class _Sample(NamedTuple):
     motion: float
     gross: bool
     limit: float  # motion above which this frame counts as gross
+    keyframe: bool = False
 
 
 _NOT_PERIODIC = Periodicity(0.0, 0.0, 0.0)
 _UNRESOLVED = Periodicity(0.0, 0.0, 0.0, uncertain="unresolved_spectrum")
 _BAND_EDGE = Periodicity(0.0, 0.0, 0.0, uncertain="band_edge")
+
+
+def _transform(t: FloatArray, x: FloatArray) -> tuple[FloatArray, ComplexArray]:
+    """Frequencies and the Fourier transform of each column: even spacing, no drift, Hann window."""
+    n = t.size
+    grid = np.linspace(t[0], t[-1], n)
+    u = np.column_stack([np.interp(grid, t, column) for column in x.T])
+    ramp = np.linspace(-1.0, 1.0, n)[:, None]
+    u = u - u.mean(axis=0)
+    u = u - ramp * (ramp * u).sum(axis=0) / float((ramp * ramp).sum())
+    window = np.hanning(n)[:, None]
+    transform = np.fft.rfft(u * window, axis=0) / np.sqrt(n * float((window * window).sum()))
+    return np.fft.rfftfreq(n, d=float(t[-1] - t[0]) / (n - 1)), transform
 
 
 def estimate_periodicity(
@@ -125,16 +168,9 @@ def estimate_periodicity(
     if n < 8 or x.shape[0] != n or not np.all(np.diff(t) > 0) or not np.all(np.isfinite(x)):
         return _UNRESOLVED
     span = float(t[-1] - t[0])
-    grid = np.linspace(t[0], t[-1], n)
-    u = np.column_stack([np.interp(grid, t, column) for column in x.T])
-    ramp = np.linspace(-1.0, 1.0, n)[:, None]
-    u = u - u.mean(axis=0)
-    u = u - ramp * (ramp * u).sum(axis=0) / float((ramp * ramp).sum())
-    window = np.hanning(n)[:, None]
-    spectrum = np.abs(np.fft.rfft(u * window, axis=0)) ** 2
+    freqs, transform = _transform(t, x)
     # Scaled so that the bins of a sinusoid add up to its variance.
-    power = 2.0 * spectrum.mean(axis=1) / (n * float((window * window).sum()))
-    freqs = np.fft.rfftfreq(n, d=span / (n - 1))
+    power = 2.0 * (np.abs(transform) ** 2).mean(axis=1)
     band = np.flatnonzero((freqs >= config.band_low_hz) & (freqs <= config.band_high_hz))
     if band.size < 3 or band[0] == 0 or band[-1] >= power.size - 1:
         return _UNRESOLVED
@@ -178,12 +214,12 @@ def estimate_periodicity(
     return Periodicity(60.0 * freq, min(1.0, excess / band_power), float(np.sqrt(excess)))
 
 
-def _sinusoid(t: FloatArray, features: FloatArray, hz: float, harmonics: int = 1) -> tuple[FloatArray, FloatArray]:
+def _sinusoid(t: FloatArray, features: FloatArray, hz: float) -> tuple[FloatArray, FloatArray]:
     """Least-squares fit of a periodic movement on top of a linear drift.
 
     Returns (what the oscillation explains, what is left), one column per block.
     """
-    phase = 2.0 * np.pi * hz * (t - t.mean())[:, None] * np.arange(1, harmonics + 1)
+    phase = 2.0 * np.pi * hz * (t - t.mean())
     drift = np.column_stack([np.ones(t.size), np.linspace(-1.0, 1.0, t.size)])
     q, _ = np.linalg.qr(np.column_stack([drift, np.cos(phase), np.sin(phase)]))
     detrended = features - q[:, :2] @ (q[:, :2].T @ features)
@@ -214,6 +250,47 @@ def moves_below_band(t: FloatArray, features: FloatArray, config: SignalConfig) 
     recent = t >= t[-1] - config.min_window_s
     going_on = _oscillation(t[recent], features[recent], float(candidates[best]))
     return min(found[best], 2.0 * going_on) >= 2.0 * config.min_amplitude
+
+
+def moves_irregularly(t: FloatArray, features: FloatArray, config: SignalConfig) -> bool:
+    """Whether the picture moves as one in the breathing band, without a steady rhythm.
+
+    A chest moves all blocks in step, whatever its rhythm: one pattern across
+    the blocks holds most of the in-band power. Sensor noise and the artefacts
+    of video compression differ from block to block. The power alone does not
+    tell them apart: a compressed still picture has far more of it in the band
+    than above, because the encoder carries its errors from frame to frame.
+    What little its keyframes change in step stays below the amplitude limit.
+    """
+    freqs, transform = _transform(t, features)
+    band = transform[(freqs >= config.band_low_hz) & (freqs <= config.band_high_hz)]
+    strengths = np.linalg.svd(np.concatenate([band.real, band.imag]), compute_uv=False) ** 2
+    amplitude = float(np.sqrt(2.0 * strengths[0] / features.shape[1]))  # RMS, as in estimate_periodicity
+    return float(strengths[0]) > IRREGULAR_SHARE * float(strengths.sum()) and amplitude > 3.0 * config.min_amplitude
+
+
+def comes_from_keyframes(
+    t: FloatArray, features: FloatArray, keyframes: npt.NDArray[np.bool_], found: Periodicity
+) -> bool:
+    """Whether the rhythm that was found may be the encoder pulsing, not the child.
+
+    Every keyframe is encoded afresh. At a low bitrate the picture jumps a
+    little each time, which is periodic at the keyframe rate and its harmonics,
+    or at multiples of half that rate if the encoder alternates between two.
+    Such a rhythm is weak for the size of the jumps. Breathing at the same rate
+    moves the picture between the keyframes as well, and is stronger.
+    """
+    at = np.flatnonzero(keyframes)
+    if at.size < 2 or at.size == t.size:
+        return False
+    keyframe_rate = 60.0 * (at.size - 1) / float(t[at[-1]] - t[at[0]])
+    multiple = 0.5 * max(1, round(2.0 * found.rate / keyframe_rate))
+    if abs(found.rate - multiple * keyframe_rate) > 60.0 / float(t[-1] - t[0]):
+        return False
+    change = (np.diff(features, axis=0) ** 2).mean(axis=1)
+    pulse = keyframes[1:]
+    jump = float(np.sqrt(max(0.0, change[pulse].mean() - change[~pulse].mean())))  # RMS beyond an ordinary frame
+    return found.amplitude < KEYFRAME_SHARE * jump
 
 
 def _measure(frame: FloatArray, config: SignalConfig) -> tuple[FloatArray | None, float, str]:
@@ -274,15 +351,15 @@ class BreathingAnalyzer:
         self._last_ts = self._previous = self._same_since = self._breathing = None
         self._fault = ""
 
-    def add_frame(self, ts: float, frame: npt.ArrayLike) -> None:
+    def add_frame(self, ts: float, frame: npt.ArrayLike, *, keyframe: bool = False) -> None:
         """Add one grayscale frame (2-D, grey levels 0..255) taken at ``ts`` seconds."""
         try:
-            self._add_frame(ts, frame)
+            self._add_frame(ts, frame, keyframe)
         except Exception:
             self.reset()
             raise
 
-    def _add_frame(self, ts: float, frame: npt.ArrayLike) -> None:
+    def _add_frame(self, ts: float, frame: npt.ArrayLike, keyframe: bool) -> None:
         if not np.isfinite(ts):
             raise ValueError("frame timestamp must be finite")
         image = np.asarray(frame, dtype=np.float64)
@@ -320,10 +397,10 @@ class BreathingAnalyzer:
                     break
             motion = float(np.abs(features - reference.features).mean())
         limit = max(cfg.gross_motion_threshold, 5.0 * noise_motion)
-        gross = motion > limit and not (
-            reference is not None and self._still_breathing(ts, features, reference.features, limit)
-        )
-        self._samples.append(_Sample(ts, features, motion, gross, limit))
+        gross = motion > limit
+        if reference is not None and (seen := self._recent_breathing(ts, features)) is not None:
+            gross = _is_more_than_breathing(seen, features, features - reference.features, limit)
+        self._samples.append(_Sample(ts, features, motion, gross, limit, keyframe))
         while self._samples[0].ts < ts - cfg.window_s:
             self._samples.popleft()
 
@@ -352,51 +429,47 @@ class BreathingAnalyzer:
             return _unusable("irregular_timestamps")
         features = np.stack([s.features for s in run])
         found = estimate_periodicity(ts, features, cfg)
-        if found.uncertain == "band_edge":
+        # The latest min_window_s on their own: what is still going on.
+        i = max(0, int(np.searchsorted(ts, ts[-1] - cfg.min_window_s, side="right")) - 1)
+        recent = estimate_periodicity(ts[i:], features[i:], cfg) if _regular(ts[i:], cfg) else _UNRESOLVED
+        faded = i > 0 and not recent.uncertain and recent.confidence < cfg.periodic_confidence
+        if found.uncertain == "band_edge" and faded and recent.amplitude < cfg.min_amplitude:
             # A decaying peak from motion that ended many seconds ago can drift
             # across a boundary. Only an independently quiet, complete recent
             # window can resolve that case. An ongoing edge tone stays uncertain.
-            i = int(np.searchsorted(ts, ts[-1] - cfg.min_window_s, side="right")) - 1
-            if i > 0 and _regular(ts[i:], cfg):
-                recent = estimate_periodicity(ts[i:], features[i:], cfg)
-                if (
-                    not recent.uncertain
-                    and recent.confidence < cfg.periodic_confidence
-                    and recent.amplitude < cfg.min_amplitude
-                ):
-                    found = recent
+            found = recent
         if found.uncertain:
             return _unusable(found.uncertain)
         if found.confidence >= cfg.periodic_confidence and found.amplitude >= cfg.min_amplitude:
-            return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic", observed_at)
+            if not comes_from_keyframes(ts, features, np.array([s.keyframe for s in run]), found):
+                return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic", observed_at)
+            # Breathing that ended fades from the window until only the pulses
+            # are left. Nothing else is periodic any more by then.
+            if not faded:
+                return _unusable("keyframes")
         if moves_below_band(ts, features, cfg):
             return _unusable("below_band")
+        if moves_irregularly(ts[i:], features[i:], cfg):
+            return _unusable("irregular")
         return Result(Status.NO_MOTION, None, found.confidence, motion, "no_motion", observed_at)
 
-    def _still_breathing(self, ts: float, features: FloatArray, before: FloatArray, limit: float) -> bool:
-        """Whether a movement above the threshold is only the next breath, or the last one.
-
-        Strong breathing that was just recognised goes on, or it ends. Either
-        way the picture stays within the positions it had while breathing. A
-        child that turns or is lifted out leaves them.
-        """
+    def _recent_breathing(self, ts: float, features: FloatArray) -> _Positions | None:
+        """Where strong breathing moved the picture, if it was recognised a moment ago."""
         seen = self._breathing
-        if seen is None or ts - seen.seen_at > BREATHING_GRACE_S or seen.centre.shape != features.shape:
-            return False
-        if float(np.linalg.norm(seen.directions @ (features - seen.centre))) > 1.25 * seen.reach:
-            return False
-        moved = features - before
-        unexplained = moved - (seen.directions @ moved) @ seen.directions
-        return float(np.abs(unexplained).mean()) <= limit
+        if seen is None or ts - seen.seen_at > BREATHING_GRACE_S or seen.positions.centre.shape != features.shape:
+            return None
+        return seen.positions
 
     def _excuse_strong_breathing(self) -> None:
-        """Take back "gross" where one regular in-band movement explains it all.
+        """Take back "gross" where breathing in the band explains it all.
 
         The closer the camera and the faster the child breathes, the sooner
-        breathing alone exceeds the fixed threshold. What the oscillation leaves
-        of the latest ``min_window_s``, a steady drift included, has to stay
-        below that threshold in every frame, so a jerk, a turn or thrashing
-        remains gross motion.
+        breathing alone exceeds the fixed threshold. No two breaths are alike,
+        so no fixed oscillation has to fit. But breathing returns to the same
+        positions again and again: each third of the latest ``min_window_s``
+        has to stay within the positions of the other two. A jerk, a turn or
+        a drift reaches positions that the rest never had, and remains gross
+        motion.
         """
         cfg = self.config
         stretch: list[_Sample] = []
@@ -417,19 +490,27 @@ class BreathingAnalyzer:
         found = estimate_periodicity(ts, features, cfg)
         if found.uncertain or found.confidence < cfg.periodic_confidence:
             return
-        explained, _ = _sinusoid(ts, features, found.rate / 60.0, harmonics=2)
-        rest = features - explained
-        lagged = np.searchsorted(ts, ts - cfg.motion_lag_s, side="right") - 1
-        moved = np.abs(rest - rest[np.maximum(lagged, 0)]).mean(axis=1)
-        if float(moved.max()) > ordinary:
-            return
-        _, strength, directions = np.linalg.svd(explained, full_matrices=False)
-        directions = directions[strength > 0.05 * strength[0]]
-        centre = features.mean(axis=0)
-        reach = float(np.linalg.norm((features - centre) @ directions.T, axis=1).max())
-        self._breathing = _Breathing(stretch[-1].ts, centre, directions, reach)
+        thirds = np.array_split(features, 3)
+        ranges = [_Positions.of(third) for third in thirds]
+        for i, positions in enumerate(ranges):
+            if not all(positions.hold(third, 1.3, ordinary) for k, third in enumerate(thirds) if k != i):
+                return
+        self._breathing = _Breathing(stretch[-1].ts, _Positions.of(features))
         for i in range(-len(stretch), 0):
             self._samples[i] = self._samples[i]._replace(gross=False)
+
+
+def _is_more_than_breathing(seen: _Positions, features: FloatArray, moved: FloatArray, limit: float) -> bool:
+    """Whether a child that was just breathing strongly has moved in another way.
+
+    Strong breathing goes on, or it ends. Either way the picture stays within
+    the positions it had while breathing. A child that turns or is lifted out
+    leaves them, however slowly.
+    """
+    if not seen.hold(features[None, :], 1.25, limit):
+        return True
+    beside = moved - (seen.directions @ moved) @ seen.directions
+    return float(np.abs(beside).mean()) > limit
 
 
 def _regular(ts: FloatArray, cfg: SignalConfig) -> bool:

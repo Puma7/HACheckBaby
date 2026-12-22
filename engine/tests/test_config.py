@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 
 import pytest
@@ -44,13 +45,13 @@ def test_environment_values_are_converted() -> None:
             "CHECKBABY_FPS": "10",
             "CHECKBABY_MQTT_HOST": "broker", "CHECKBABY_MQTT_PORT": "8883", "CHECKBABY_MQTT_USERNAME": "cb",
             "CHECKBABY_TOPIC_PREFIX": "checkbaby/engine",
-            "CHECKBABY_PERIODIC_CONFIDENCE": "0.45", "CHECKBABY_GRID": "6", "CHECKBABY_LOG_LEVEL": "debug",
+            "CHECKBABY_PERIODIC_CONFIDENCE": "0.35", "CHECKBABY_GRID": "6", "CHECKBABY_LOG_LEVEL": "debug",
         }
     )
     assert config.engine_id == "bed_2" and config.roi == Roi(0.25, 0.3, 0.5, 0.4) and config.fps == 10.0
     assert (config.mqtt.host, config.mqtt.port, config.mqtt.username) == ("broker", 8883, "cb")
     assert config.mqtt.password == "mqtt-s3cr3t" and config.mqtt.topic_prefix == "checkbaby/engine"
-    assert config.signal.periodic_confidence == 0.45 and config.signal.grid == 6
+    assert config.signal.periodic_confidence == 0.35 and config.signal.grid == 6
     assert isinstance(config.signal.grid, int) and isinstance(config.mqtt.port, int)
     assert config.log_level == "DEBUG"
 
@@ -79,6 +80,21 @@ def test_addon_options_file_is_used_when_nothing_else_is_given(
     assert (config.rtsp_url, config.mqtt.host) == ("rtsp://addon/sub", "core-mosquitto")
 
 
+@pytest.mark.parametrize("url", ["rtsp://127.0.0.1:8554/sub", "rtsp://u:p@localhost/sub", "rtsp://[::1]:8554/sub"])
+def test_addon_options_may_not_point_at_the_addon_itself(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, url: str
+) -> None:
+    options = tmp_path / "options.json"
+    options.write_text(json.dumps({"rtsp_url": url}))
+    monkeypatch.setattr(config_module, "ADDON_OPTIONS", options)
+    with pytest.raises(ConfigError, match="is the add-on itself"):
+        load_config(env={})
+    # Elsewhere the stream may well come from the same machine.
+    own_file = tmp_path / "engine.json"
+    own_file.write_text(json.dumps({"rtsp_url": url}))
+    assert load_config(str(own_file), env={}).rtsp_url == url
+
+
 @pytest.mark.parametrize(
     ("env", "message"),
     [
@@ -98,7 +114,14 @@ def test_addon_options_file_is_used_when_nothing_else_is_given(
         ({"CHECKBABY_PUBLISH_INTERVAL_S": "5.01"}, "publish_interval_s"),
         ({"CHECKBABY_ENGINE_ID": "a" * 65}, "engine_id"),
         ({"CHECKBABY_MIN_AMPLITUDE": "NaN"}, "min_amplitude"),
-        ({"CHECKBABY_MIN_AMPLITUDE": "-1"}, "min_amplitude"),
+        ({"CHECKBABY_MIN_AMPLITUDE": "0"}, "min_amplitude"),
+        ({"CHECKBABY_MIN_AMPLITUDE": "0.1"}, "min_amplitude"),
+        ({"CHECKBABY_PERIODIC_CONFIDENCE": "0.1"}, "periodic_confidence"),
+        ({"CHECKBABY_PERIODIC_CONFIDENCE": "0.5"}, "periodic_confidence"),
+        ({"CHECKBABY_FROZEN_AFTER_S": "12"}, "frozen_after_s must be below min_window_s"),
+        ({"CHECKBABY_FROZEN_AFTER_S": "60"}, "frozen_after_s must be below min_window_s"),
+        ({"CHECKBABY_ROI_WIDTH": "0.4"}, "unknown environment variables: CHECKBABY_ROI_WIDTH"),
+        ({"CHECKBABY_ENGINE_IDS": "a", "CHECKBABY_": "b"}, "CHECKBABY_, CHECKBABY_ENGINE_IDS"),
         ({"CHECKBABY_MAX_BREATHING_MOTION": "101"}, "max_breathing_motion"),
         ({"CHECKBABY_BELOW_BAND_LOW_HZ": "0"}, "below_band_low_hz"),
         ({"CHECKBABY_BELOW_BAND_LOW_HZ": "0.5"}, "below_band_low_hz"),
@@ -138,6 +161,26 @@ def test_file_problems_are_reported(tmp_path: Path) -> None:
         load_config(str(listing), env={})
 
 
+@pytest.mark.parametrize("value", ["0123", "4711", "1.50", "no", "2026-12-22"])
+@pytest.mark.parametrize("key", ["mqtt_password", "engine_id"])
+def test_text_that_yaml_reads_as_something_else_is_rejected(tmp_path: Path, key: str, value: str) -> None:
+    path = tmp_path / "engine.yaml"
+    path.write_text(f"rtsp_url: rtsp://cam/sub\n{key}: {value}\n")
+    with pytest.raises(ConfigError, match=f"{key}: expected text; put the value in quotes") as caught:
+        load_config(str(path), env={})
+    assert value not in str(caught.value)
+    path.write_text(f"rtsp_url: rtsp://cam/sub\nmqtt_password: '{value}'\n")
+    assert load_config(str(path), env={}).mqtt.password == value
+
+
+def test_an_unknown_variable_does_not_show_its_value() -> None:
+    with pytest.raises(ConfigError) as caught:
+        load_config(env={"CHECKBABY_RTSP_URL": "rtsp://cam/sub", "CHECKBABY_MQTT_PASWORD": "hunter2"})
+    assert "CHECKBABY_MQTT_PASWORD" in str(caught.value) and "hunter2" not in str(caught.value)
+    # Variables of other programs, and those the image itself sets, are fine.
+    load_config(env={"CHECKBABY_RTSP_URL": "rtsp://cam/sub", "CHECKBABY_RUN_AS_UID": "10001", "CHECKBAB": "x"})
+
+
 def test_a_secret_in_the_wrong_field_is_not_echoed() -> None:
     with pytest.raises(ConfigError) as caught:
         load_config(env={"CHECKBABY_RTSP_URL": "rtsp://cam/sub", "CHECKBABY_MQTT_PORT": "hunter2"})
@@ -150,36 +193,63 @@ def test_a_secret_in_the_wrong_field_is_not_echoed() -> None:
 @pytest.mark.parametrize(
     ("url", "masked"),
     [
-        ("rtsp://viewer:c4m-s3cr3t@192.168.1.20:554/stream2", "rtsp://viewer:***@192.168.1.20:554/stream2"),
-        ("rtsp://admin:p@ss/w:rd@cam.local/live", "rtsp://admin:***@cam.local/live"),
-        ("rtsp://t0ken-only@cam.local/live", "rtsp://***@cam.local/live"),
-        ("rtsp://cam.local:8554/nursery_sub", "rtsp://cam.local:8554/nursery_sub"),
-        ("rtsp://cam.local/live?user=admin&password=hunter2", "rtsp://cam.local/live?***"),
-        ("rtsp://u:pw@cam/live?token=abc", "rtsp://u:***@cam/live?***"),
-        ("u:pw@cam/live", "u:***@cam/live"),
+        ("rtsp://viewer:c4m-s3cr3t@192.168.1.20:554/stream2", "rtsp://192.168.1.20:554/***"),
+        ("rtsp://t0ken-only@cam.local/live", "rtsp://cam.local/***"),
+        ("rtsp://viewer:p%40ss@[fe80::1]:554/live", "rtsp://[fe80::1]:554/***"),
+        ("rtsp://cam.local:8554/nursery_sub", "rtsp://cam.local:8554/***"),
+        ("rtsp://cam.local:8554", "rtsp://cam.local:8554"),
+        # Cameras that take the credentials in the path or the query.
+        ("rtsp://10.0.0.9:554/user=admin&password=hunter2&channel=1&stream=1.sdp?real_stream", "rtsp://10.0.0.9:554/***"),
+        ("rtsp://10.0.0.9:554/user=admin_password=hunter2_channel=1_stream=1.sdp", "rtsp://10.0.0.9:554/***"),
+        ("rtsps://192.168.1.1:7441/hunter2Alias?enableSrtp", "rtsps://192.168.1.1:7441/***"),
+        ("rtsp://cam.local/live?user=admin&password=hunter2", "rtsp://cam.local/***"),
+        ("rtsp://cam.local?password=hunter2", "rtsp://cam.local/***"),
+        # Not clear where the address ends: a part of the password could pass for a host.
+        ("rtsp://admin:p@ss/w:rd@cam.local/live", "rtsp://***"),
+        ("rtsp://admin:1234?p@ss@cam.local/live", "rtsp://***"),
+        ("rtsp://cam.local/user=admin&password=hunter2@home", "rtsp://***"),
+        ("rtsp://admin:hunter2/live", "***"),
+        ("u:hunter2@cam/live", "***"),
         ("synthetic://40", "synthetic://40"),
         ("", ""),
     ],
 )
-def test_mask_url(url: str, masked: str) -> None:
+def test_mask_url_shows_only_the_address(url: str, masked: str) -> None:
     assert mask_url(url) == masked
-    for secret in ("c4m-s3cr3t", "p@ss/w:rd", "t0ken-only", "hunter2", "pw", "abc"):
-        assert secret not in mask_url(url)
 
 
-def test_redact_removes_a_urls_secrets_from_other_text() -> None:
+@pytest.mark.parametrize(
+    "url",
+    [
+        "rtsp://viewer:S3cret@cam/live?token=S3cret",
+        "rtsp://S3cret@cam/live",
+        "rtsp://viewer:S3cret%40x@cam/live",
+        "rtsp://cam/user=admin&password=S3cret&channel=1&stream=1.sdp?real_stream",
+        "rtsp://cam/user=admin_password=S3cret_channel=1_stream=1.sdp",
+        "rtsps://192.168.1.1:7441/S3cret?enableSrtp",
+        "rtsp://admin:p@ss/S3cret@cam/live",
+        "S3cret",
+    ],
+)
+def test_redact_removes_every_secret_of_a_url_from_other_text(url: str) -> None:
+    rest = url.partition("://")[2]
+    for text in (f"open '{url}' failed", f"could not find {rest}", f"no stream {rest.partition('/')[2]}", "bad S3cret"):
+        assert "S3cret" not in redact(text, url)
+    assert "S3cret@x" not in redact("401 for S3cret@x", url)
+    assert redact("Connection refused", url) == "Connection refused"
+
+
+def test_redact_keeps_the_rest_of_the_message() -> None:
     url = "rtsp://viewer:c4m-s3cr3t@cam/live?token=abc123"
-    text = f"open '{url}' failed: bad password c4m-s3cr3t, query token=abc123"
-    assert redact(text, url) == "open 'rtsp://viewer:***@cam/live?***' failed: bad password ***, query ***"
-    assert redact("401 for t0ken", "rtsp://t0ken@cam/live") == "401 for ***"
-    assert redact("nothing secret here", "rtsp://cam/live") == "nothing secret here"
+    text = f"[Errno 111] Connection refused: '{url}' (viewer, c4m-s3cr3t)"
+    assert redact(text, url) == "[Errno 111] Connection refused: 'rtsp://cam/***' (***, ***)"
 
 
 def test_config_never_shows_credentials() -> None:
     config = load_config(env={**ENV, "CHECKBABY_MQTT_USERNAME": "cb"})
     for text in (repr(config), str(config), repr(config.mqtt), config.describe(), f"{config}"):
         assert "c4m-s3cr3t" not in text and "mqtt-s3cr3t" not in text
-    assert "rtsp://viewer:***@192.168.1.20:554/stream2" in config.describe()
+    assert "source=rtsp://192.168.1.20:554/*** " in config.describe()
     assert "user=cb" in config.describe()
     # The values themselves are intact for the code that needs them.
     assert config.rtsp_url == SECRET_URL and config.mqtt.password == "mqtt-s3cr3t"
@@ -206,8 +276,27 @@ def test_addon_manifest_matches_the_loader() -> None:
     assert {"rtsp_url", "engine_id", "roi_x", "roi_y", "roi_w", "roi_h", "fps"} <= set(options)
     assert {"mqtt_host", "mqtt_port", "mqtt_username", "mqtt_password"} <= set(options)
     assert schema["mqtt_password"].startswith("password")
-    # The add-on defaults are a configuration the engine accepts as it stands.
-    assert isinstance(load_config_from(options), Config)
+    # Only the camera is missing from the defaults, and the engine says so.
+    with pytest.raises(ConfigError, match="rtsp_url is required.*nursery_sub"):
+        load_config_from(options)
+    assert isinstance(load_config_from({**options, "rtsp_url": "rtsp://cam/sub"}), Config)
+
+
+def test_addon_schema_allows_nothing_the_engine_refuses() -> None:
+    schema = yaml.safe_load((ENGINE_DIR / "config.yaml").read_text())["schema"]
+    # What a number may be at most depends on these two; the widest window allows the most.
+    base = {"rtsp_url": "rtsp://cam/sub", "min_window_s": 60, "window_s": 60, "roi_w": 0.01, "roi_h": 0.01}
+    refused = []
+    for key, kind in schema.items():
+        if key in ("window_s", "min_window_s") or (limits := re.match(r"(?:float|int)\((.+),(.+)\)", kind)) is None:
+            continue
+        for value in limits.groups():
+            try:
+                load_config_from({**base, key: value})
+            except ConfigError:
+                refused.append(f"{key}={value}")
+    # The ends of the region and the grey level may touch the limit but not make sense there.
+    assert refused == ["roi_x=1", "roi_y=1", "roi_w=0", "roi_h=0", "dark_level=255"]
 
 
 def load_config_from(options: dict[str, object]) -> Config:
@@ -219,6 +308,7 @@ def test_compose_example_uses_known_settings_and_no_inline_password() -> None:
     (service,) = compose["services"].values()
     env: dict[str, str] = service["environment"]
     assert env and all(key.removeprefix("CHECKBABY_").lower() in DEFAULTS for key in env)
+    assert service["user"] == "10001:10001"  # root without capabilities could not change the user
     assert env["CHECKBABY_MQTT_PASSWORD"].startswith("${")  # taken from .env, not written down
     usable = {**env, "CHECKBABY_MQTT_PASSWORD": "x"}
     assert load_config(env=usable).roi == Roi(0.30, 0.35, 0.40, 0.30)

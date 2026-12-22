@@ -51,7 +51,7 @@ liegt auch in `lab/reports/latest.json`. Jeder Lauf beginnt in einem leeren, tem
 | Grundzustand | Ton kommt über MQTT an, Zustand „schläft", keine Meldung bei Ruhe |
 | Nachrichtenflut | 40 MQTT-Nachrichten pro Sekunde bremsen nichts |
 | Weinen | Warnung an das Handy im Dienst, Bild abrufbar, Ton-Weiterleitung, lokaler Alarm nach einer Minute, kritisch an alle, Wiederholung, „Gesehen", Ende nach Ruhe |
-| Frigate-Ausfall | Frigate offline, Kamera ohne Ton, jeweils Meldung und Erholung |
+| Frigate-Ausfall | Frigate offline, Kamera ohne Ton, jeweils Meldung und Erholung. Ein Frigate, das ohne Abmeldung neu startet, lässt Weinen nicht eingeschaltet, und Weinen, das über einen Verbindungsabbruch hinweg anhält, ist danach wieder bekannt |
 | Broker-Neustart | MQTT-Störung wird gemeldet, nach dem Neustart läuft alles von selbst weiter |
 | KI-Bewertung | Echter `ai_task`-Aufruf mit Kamerabild, Warnung, zweiter Blick, kritisch, Entwarnung, Fehler, Privatmodus |
 | Atembewegung | Auch bei gleichbleibenden Werten kommt jede Sekunde eine neue Messung. Das Bett bleibt als belegt gemeldet. Nullwerte nach einer größeren Bewegung lösen keinen Alarm aus. Erst nach erneut erkannter Atembewegung können anhaltende Nullwerte einen kritischen Alarm auslösen. Ein fehlender Messwert wird als Sensorstörung gemeldet. |

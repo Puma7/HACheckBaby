@@ -15,6 +15,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -22,7 +23,13 @@ from .signal import SignalConfig
 
 ENV_PREFIX = "CHECKBABY_"
 ADDON_OPTIONS = Path("/data/options.json")  # written by the Home Assistant Supervisor
+RUN_AS_UID = ENV_PREFIX + "RUN_AS_UID"  # set in the image: the user to change to when started as root
 
+_ADDRESS = re.compile(
+    r"(?P<scheme>[a-z][a-z0-9+.-]*://)(?:(?P<user>[^/?#]*)@)?(?P<host>(?:[\w.-]+|\[[0-9a-f:.]+\])(?::[0-9]+)?)(?=[/?#]|$)",
+    re.IGNORECASE,
+)
+_LOOPBACK = re.compile(r"(127\.[0-9.]+|localhost|\[::1\])(:|$)", re.IGNORECASE)
 _SIGNAL_KEYS = tuple(f.name for f in dataclasses.fields(SignalConfig))
 
 DEFAULTS: dict[str, str | int | float] = {
@@ -91,29 +98,39 @@ class Config:
 
 
 def mask_url(url: str) -> str:
-    """Hide the password (and any query string) of a URL for logging.
+    """Scheme, host and port of a URL for logging; ``***`` stands for the rest.
 
-    Errs on the side of hiding too much: everything up to the last ``@`` counts
-    as credentials, so passwords containing ``@`` or ``/`` are covered too.
+    Cameras take passwords in the path and the query too, and some paths are
+    secrets as a whole, so nothing but the address is shown. When it is not
+    clear where the address ends (an ``@`` after the first ``/``), not even that.
     """
-    head, sep, rest = url.partition("://")
-    if not sep:
-        head, rest = "", url
-    rest, query, _ = rest.partition("?")
-    creds, at, location = rest.rpartition("@")
-    if at:
-        user, colon, _ = creds.partition(":")
-        rest = f"{user}:***@{location}" if colon else f"***@{location}"
-    return head + sep + rest + ("?***" if query else "")
+    found = _ADDRESS.match(url)
+    if found is None:
+        return "***" if url else ""
+    rest = url[found.end() :]
+    if "@" in rest:
+        return f"{found['scheme']}***"
+    return found["scheme"] + found["host"] + ("/***" if rest.strip("/") else rest)
 
 
 def redact(text: str, url: str) -> str:
-    """Remove the secrets of ``url`` from a text, such as an FFmpeg error that quotes it."""
+    """Remove the secrets of ``url`` from a text, such as an FFmpeg error that quotes it.
+
+    Every part of the credentials, the path and the query counts as a secret,
+    as it is written and decoded.
+    """
     text = text.replace(url, mask_url(url))
-    rest, _, query = url.partition("://")[2].partition("?")
-    creds = rest.rpartition("@")[0]
-    for secret in (creds.partition(":")[2] or creds, query):
-        if secret:
+    found = _ADDRESS.match(url)
+    secrets = [url.partition("://")[2]]
+    if found is not None:
+        secrets = [found["user"] or "", url[found.end() :]]
+    secrets += [unquote(secret) for secret in secrets]
+    secrets += [part for secret in secrets for part in re.split(r"[/?&;#=:@]", secret)]
+    secrets += [part for secret in secrets for part in secret.split("_")]
+    # Long ones first: a short one may be part of them. One or two characters
+    # say nothing on their own, and hiding them would garble every message.
+    for secret in sorted(set(secrets), key=len, reverse=True):
+        if len(secret) > 2:
             text = text.replace(secret, "***")
     return text
 
@@ -122,8 +139,12 @@ def load_config(path: str | None = None, env: Mapping[str, str] | None = None) -
     """Build the configuration from an optional file plus the environment."""
     environ = os.environ if env is None else env
     file_path = path or environ.get(ENV_PREFIX + "CONFIG")
-    if file_path is None and ADDON_OPTIONS.is_file():
+    if file_path is None and os.path.isfile(ADDON_OPTIONS):
         file_path = str(ADDON_OPTIONS)
+    known = {ENV_PREFIX + key.upper() for key in DEFAULTS} | {ENV_PREFIX + "CONFIG", RUN_AS_UID}
+    unknown = sorted(name for name in environ if name.startswith(ENV_PREFIX) and name not in known)
+    if unknown:
+        raise ConfigError(f"unknown environment variables: {', '.join(unknown)}")
     raw: dict[str, object] = dict(DEFAULTS)
     if file_path:
         raw.update(_read_file(Path(file_path)))
@@ -150,7 +171,34 @@ def load_config(path: str | None = None, env: Mapping[str, str] | None = None) -
         log_level=str(values["log_level"]).upper(),
     )
     _validate(config)
+    address = _ADDRESS.match(config.rtsp_url)
+    if file_path == str(ADDON_OPTIONS) and address and _LOOPBACK.match(address["host"]):
+        raise ConfigError("rtsp_url: inside the add-on, 127.0.0.1 is the add-on itself; use the host of the camera stream")
     return config
+
+
+def drop_root(env: Mapping[str, str] | None = None) -> None:
+    """Change from root to the user the image names, for good.
+
+    Does nothing without that setting or when the process is not root.
+    Raises :class:`ConfigError` if it would have to go on as root.
+    """
+    value = (os.environ if env is None else env).get(RUN_AS_UID)
+    if value is None or 0 not in os.getresuid():
+        return
+    if not (value.isascii() and value.isdigit() and int(value) > 0):
+        raise ConfigError(f"{RUN_AS_UID} must be the number of a user other than root")
+    uid = int(value)
+    try:
+        os.setgroups([])
+        os.setgid(uid)
+        os.setuid(uid)
+    except OSError as err:
+        raise ConfigError(
+            f"cannot change from root to user {uid} ({type(err).__name__}); start the container with --user {uid}:{uid}"
+        ) from None
+    if os.getgroups() or {*os.getresuid(), *os.getresgid()} != {uid}:
+        raise ConfigError(f"still not user {uid} after giving up root")
 
 
 def _read_file(path: Path) -> dict[str, object]:
@@ -173,11 +221,14 @@ def _read_file(path: Path) -> dict[str, object]:
 def _coerce(key: str, value: object) -> str | int | float:
     """Convert a file or environment value to the type of the key's default."""
     kind = type(DEFAULTS[key])
+    if kind is str:
+        if not isinstance(value, str):
+            # YAML turns 0123 into 83 and "no" into False: what was meant is lost.
+            raise ConfigError(f"{key}: expected text; put the value in quotes")
+        return value
     try:
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
             raise ValueError
-        if kind is str:
-            return str(value)
         number = float(value)
         if not math.isfinite(number):
             raise ValueError
@@ -197,7 +248,7 @@ def _validate(config: Config) -> None:
             raise ConfigError(message)
 
     roi, mqtt, signal = config.roi, config.mqtt, config.signal
-    require(bool(config.rtsp_url), "rtsp_url is required (set CHECKBABY_RTSP_URL)")
+    require(bool(config.rtsp_url), "rtsp_url is required: the camera sub-stream, e.g. rtsp://HOST:8554/nursery_sub")
     require(
         re.fullmatch(r"[A-Za-z0-9_-]{1,64}", config.engine_id) is not None,
         "engine_id may only contain letters, digits, '_' and '-'",
@@ -237,7 +288,11 @@ def _validate(config: Config) -> None:
         "band_high_hz - band_low_hz must cover at least three FFT bins at min_window_s",
     )
     require(0.0 < signal.peak_halfwidth_hz < signal.band_high_hz - signal.band_low_hz, "invalid peak_halfwidth_hz")
-    require(0.0 <= signal.min_amplitude <= 100.0, "min_amplitude must be 0..100")
+    # Above the upper limits normal breathing in a picture of low contrast becomes
+    # no_motion more often, below the lower ones a compressed still picture is
+    # taken for a movement. See "Configuration" in README.md for the numbers.
+    require(0.01 <= signal.min_amplitude <= 0.05, "min_amplitude must be 0.01..0.05")
+    require(0.2 <= signal.periodic_confidence <= 0.4, "periodic_confidence must be 0.2..0.4")
     require(0.0 <= signal.gross_motion_threshold <= 100.0, "gross_motion_threshold must be 0..100")
     require(0.0 <= signal.max_breathing_motion <= 100.0, "max_breathing_motion must be 0..100")
     require(
@@ -249,9 +304,12 @@ def _validate(config: Config) -> None:
     require(0.0 <= signal.min_contrast <= 100.0, "min_contrast must be 0..100")
     require(0.0 <= signal.max_noise <= 1.0, "max_noise must be 0..1")
     require(0.5 <= signal.stale_after_s <= 5.0, "stale_after_s must be 0.5..5")
-    require(0.0 < signal.periodic_confidence <= 1.0, "periodic_confidence must be in (0, 1]")
     require(signal.grid >= 2, "grid must be at least 2")
     require(
         min(signal.max_gap_s, signal.stale_after_s, signal.frozen_after_s, signal.motion_lag_s) > 0.0,
         "max_gap_s, stale_after_s, frozen_after_s and motion_lag_s must be positive",
+    )
+    require(
+        signal.frozen_after_s < signal.min_window_s,
+        "frozen_after_s must be below min_window_s, or a frozen picture could be judged as no movement",
     )

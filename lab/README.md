@@ -45,7 +45,7 @@ Takes about nine minutes because alert timings run in real time (for example, th
 | Baseline | Audio arrives over MQTT, state settles to `asleep`, calm child triggers no alerts |
 | Message flood | 40 MQTT messages/second do not stall or lag processing |
 | Crying chain | Warning to the parent on duty, snapshot accessible, audio relay, local alarm after 1 minute, critical escalation to everyone, repeats, "Seen" acknowledge, clears after quiet |
-| Frigate outage | Frigate offline, camera without audio — alert raised and recovered |
+| Frigate outage | Frigate offline, camera without audio — alert raised and recovered. A Frigate that restarts without saying so does not leave crying switched on, and crying that goes on across a lost connection is known again |
 | Broker restart | MQTT problem reported; recovers automatically after Mosquitto restarts |
 | AI assessment | Real `ai_task` call with camera image, warning, confirming second look, critical, clear, error handling, privacy mode |
 | Breathing movement | Fresh samples arrive every second even at constant rates. With the bed still marked occupied, zero after gross movement does not alert. Only after renewed breathing movement can sustained zero readings trigger a critical alert. A missing reading reports a sensor problem. |

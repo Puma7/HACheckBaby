@@ -62,6 +62,11 @@ NUMBERS: tuple[CheckBabyNumberDescription, ...] = (
         key="escalate_s", native_min_value=60, native_max_value=600, native_step=30,
         native_unit_of_measurement=UnitOfTime.SECONDS,
     ),
+    # 0 switches the reminder after "Seen" off.
+    CheckBabyNumberDescription(
+        key="remind_min", native_min_value=0, native_max_value=60, native_step=1,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+    ),
     # 0 switches the morning report off.
     CheckBabyNumberDescription(
         key="morning_report_hour", native_min_value=0, native_max_value=12, native_step=0.25,

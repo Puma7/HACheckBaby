@@ -71,8 +71,9 @@ def test_synthetic_displacement_shifts_the_picture() -> None:
 
 
 class FakeAvFrame:
-    def __init__(self, time: float | None, value: int = 120) -> None:
+    def __init__(self, time: float | None, value: int = 120, key_frame: bool = False) -> None:
         self.time = time
+        self.key_frame = key_frame
         self.value = value
         self.formats: list[str] = []
 
@@ -184,8 +185,8 @@ def test_rtsp_source_reconnects_with_backoff_and_masks_the_url(caplog: pytest.Lo
     text = caplog.text
     assert "stream error" in text and "stream open" in text
     assert "s3cr3t-pw" not in text
-    assert "401 Unauthorized (viewer / ***)" in text
-    assert "rtsp://viewer:***@camera.local:554/sub" in text
+    assert "401 Unauthorized (*** / ***)" in text
+    assert "rtsp://camera.local:554/***" in text
 
 
 def test_rtsp_source_close_stops_the_reader_thread() -> None:
@@ -316,6 +317,15 @@ def test_rtsp_reopens_after_persistent_media_clock_drift() -> None:
     assert len(frames) == 10  # Nine before lag exceeded 2 s, one after reconnect.
 
 
+def test_rtsp_source_marks_keyframes() -> None:
+    now = 1000.0
+    source = RtspSource(URL, Roi(), 8, 64, clock=lambda: now, monotonic=lambda: now)
+    for i in range(6):
+        now = 1000.0 + i / 8
+        source._handle(FakeAvFrame(i / 8, key_frame=i % 3 == 0))
+    assert [source._frames.get_nowait().keyframe for _ in range(6)] == [True, False, False] * 2
+
+
 # --- real PyAV decode of a generated file -------------------------------------
 
 
@@ -344,6 +354,7 @@ def test_rtsp_source_decodes_a_real_video_with_pyav(tmp_path: Path) -> None:
 
     bright, dark = read_roi(Roi(0.5, 0.0, 0.5, 1.0)), read_roi(Roi(0.0, 0.0, 0.5, 1.0))
     assert len(bright) == 1 and len(dark) == 1
+    assert bright[0].keyframe  # the first picture of the file
     assert bright[0].image.shape == (24, 20) and bright[0].image.dtype == np.float32
     # Full-range 200 becomes roughly 187 in video-range luma; the point is bright versus dark.
     assert 150.0 < float(bright[0].image[:, 4:].mean()) < 215.0

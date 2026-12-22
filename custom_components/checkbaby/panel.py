@@ -120,9 +120,16 @@ def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str) -> d
     registry = er.async_get(hass)
 
     def find(platform: str, key: str) -> str | None:
-        return registry.async_get_entity_id(platform, DOMAIN, f"{entry.entry_id}_{key}")
+        entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{entry.entry_id}_{key}")
+        known = registry.async_get(entity_id) if entity_id else None
+        # A press on an entity that is switched off reports success and does nothing. The state is
+        # never pressed; it decides who may see the child, and must do so even when it is off.
+        if known is None or (known.disabled_by is not None and key != "state"):
+            return None
+        return known.entity_id
 
-    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    device = next((one for one in devices if (DOMAIN, entry.entry_id) in one.identifiers), None)
     child: dict[str, Any] = {
         "entry_id": entry.entry_id,
         "name": entry.title,

@@ -36,6 +36,7 @@ from .ai_policy import Budget
 from .ai_schema import INSTRUCTIONS, STRUCTURE, Assessment, parse_assessment
 from .alerts import Notification
 from .auto_arm import AutoArm, window_id
+from .batteries import PhoneWatch, find_phones, low_sensors
 from .const import (
     ACTION_ACK,
     ACTION_SNOOZE,
@@ -103,7 +104,7 @@ from .decisions import DECISION_MODEL, build_request, read_decisions
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
 from .settings import Settings
-from .signals import VITAL_STALE_S, Flag, engine_observation
+from .signals import AUDIO_FAULT_DISPROVED_S, VITAL_STALE_S, Flag, engine_observation, frigate_heard
 from .texts import assessment_text, auto_arm_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
 from .types import AlertKind, AlertLevel, Audience, AutoArmMode, ChildState, Stage
@@ -158,6 +159,8 @@ _SAVE_DELAY_SECONDS = 15
 # While armed, refresh last_alive on disk at most this often when nothing else changed.
 _SAVE_ALIVE_SECONDS = 45.0
 _HEARTBEAT_PRESS_TIMEOUT_S = 5.0
+# Batteries empty over hours; looking them up is not worth more.
+_BATTERIES_S = 60.0
 
 
 def _heartbeat_failure(language: str, domain: str) -> str:
@@ -215,6 +218,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.notifier = Notifier(hass, self)
         self.auto_arm = AutoArm()
         self.relay = AudioRelay(hass, self._schedule_save)
+        self.phone_watch = PhoneWatch()
+        self.low_sensors: list[str] = []
+        self._batteries_at: float | None = None
         self._leftovers_cleared = False
         self.budget = Budget(int(entry.options.get(CONF_AI_BUDGET, DEFAULT_AI_BUDGET)))
         self.heart_rate: float | None = None
@@ -334,11 +340,17 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.monitor.vox.playing = self.relay.restore(stored)
         if self.settings.active_place is None:
             self.settings.active_place = next(iter(self.places), None)
+        elif self.active_place is None and len(self.places) == 1:
+            # The chosen place was deleted. The only one that is left needs no choice; among
+            # several, a guess could watch an empty bed, so a person has to choose.
+            self.settings.active_place = next(iter(self.places))
+            self.monitor.change_place(now)
 
         last_alive = stored.get("last_alive") if stored else None
         if self.settings.armed and not self.settings.privacy and isinstance(last_alive, (int, float)):
             gap = now - float(last_alive)
             if gap >= INTERRUPTION_SECONDS:
+                self._follow_phones()
                 self.monitor.report_interruption(gap, now)
 
         # A crash may have left a video behind.
@@ -413,7 +425,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         placeholders = {"child": self.child_name}
         checks = {
             "no_alert_target": not self.notifier.has_target(),
-            "no_sleep_place": self.active_place is None,
+            "no_sleep_place": not self.places,
+            "choose_sleep_place": bool(self.places) and self.active_place is None,
             "mqtt_missing": self._mqtt_expected and not self._mqtt_available(),
         }
         for key, broken in checks.items():
@@ -574,8 +587,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if self._stopping or generation != self._subscribe_generation:
                 return
             topic = str(message.topic)
-            if message.retain and topic.endswith(("/person", "/motion", "/audio/dBFS")):
+            if message.retain and topic.endswith(("/person", "/motion", "/audio/dBFS", "/audio_detections")):
                 return
+            if not message.retain and topic.endswith("/available"):
+                # Frigate has just connected or gone. It may stop without saying "offline", so
+                # a live "online" can be the only sign that an OFF was lost in between.
+                self._forget_suppressors(self._now())
             # State frames must be live. Retained availability, by contrast, is intentional.
             retained = message.retain and topic.startswith(f"{DEFAULT_ENGINE_PREFIX}/") and topic.endswith("/state")
             handler("" if retained else str(message.payload), self._now())
@@ -600,7 +617,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
             return _handle
 
-        audio_faults: dict[str, bool] = {}
+        # When Frigate last said so. It says the all-clear only once, which can be missed.
+        audio_faults: dict[str, float] = {}
 
         def level(payload: str, now: float) -> None:
             try:
@@ -610,7 +628,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if not math.isfinite(value):
                 return
             signals.set_level(value, self.settings.noise_margin_db, now)
-            if not any(audio_faults.values()):
+            if audio_faults and now - max(audio_faults.values()) >= AUDIO_FAULT_DISPROVED_S:
+                audio_faults.clear()
+            if not audio_faults:
                 watchdog.set_healthy(SOURCE_AUDIO, True, now)
 
         engine_online = False
@@ -659,13 +679,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         def frigate_availability(payload: str, now: float) -> None:
             online = payload.strip().lower() == "online"
             watchdog.set_healthy(SOURCE_FRIGATE, online, now)
-            if not online:
+            if online:
+                self.config_entry.async_create_background_task(
+                    self.hass, self._async_ask_frigate(f"{prefix}/onConnect"), f"{DOMAIN} ask Frigate"
+                )
+            else:
                 self._forget_suppressors(now)
 
+        prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip().strip("/")
         if place.frigate_camera:
-            prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip().strip("/")
             camera = f"{prefix}/{place.frigate_camera}"
-            topics[f"{prefix}/available"] = frigate_availability
             topics[f"{camera}/audio/crying"] = flag(signals.crying.set)
             # Frigate's audio label map uses "yell" for screaming/shrieking/wailing;
             # keep listening to "scream" too for custom maps and existing setups.
@@ -680,6 +703,18 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
             topics[f"{camera}/audio/yell"] = flag(scream("yell"))
             topics[f"{camera}/audio/scream"] = flag(scream("scream"))
+
+            def heard(payload: str, now: float) -> None:
+                # The answer to the question asked when Frigate is there: crying that began
+                # while nobody listened. It only ever adds: a Frigate that has just started
+                # hears nothing yet, which is no evidence of quiet.
+                labels = frigate_heard(payload, str(place.frigate_camera))
+                if "crying" in labels:
+                    signals.crying.set(True, now)
+                for label in labels & {"yell", "scream"}:
+                    scream(label)(True, now)
+
+            topics[f"{prefix}/audio_detections"] = heard
             topics[f"{camera}/audio/cough"] = flag(monitor.set_cough)
             topics[f"{camera}/audio/dBFS"] = level
 
@@ -690,10 +725,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 def _handle(payload: str, now: float) -> None:
                     state = payload.strip().lower()
                     if state in ("offline", "disabled", "off"):
-                        audio_faults[key] = True
+                        audio_faults[key] = now
                         watchdog.set_healthy(SOURCE_AUDIO, False, now)
                     elif state in ("online", "on"):
-                        audio_faults[key] = False
+                        audio_faults.pop(key, None)
 
                 return _handle
 
@@ -714,12 +749,24 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
                 for animal in ("cat", "dog"):
                     topics[f"{prefix}/{place.bed_zone}/{animal}"] = count(pet(animal))
+            # Last: its first message asks a question whose answer comes on a topic above.
+            topics[f"{prefix}/available"] = frigate_availability
         if place.engine_id:
             engine = f"{DEFAULT_ENGINE_PREFIX}/{place.engine_id}"
             topics[f"{engine}/availability"] = engine_availability
             topics[f"{engine}/state"] = engine_state
             topics[f"checkbaby/lab/engine/{place.engine_id}/availability"] = simulated
         return topics
+
+    async def _async_ask_frigate(self, topic: str) -> None:
+        """Let Frigate (0.17+) say what it hears right now; it reports only changes on its own."""
+        from homeassistant.components import mqtt  # noqa: PLC0415 - only needed with MQTT sources
+
+        try:
+            await mqtt.async_publish(self.hass, topic, "")
+        except HomeAssistantError as err:
+            # The connection is gone again. The next one brings "online", and with it this question.
+            _LOGGER.debug("Frigate could not be asked: %s", err)
 
     def _problem(self, name: str, active: bool, now: float, *, minor: bool = False) -> None:
         """Track an exceptional condition only while it exists."""
@@ -1191,6 +1238,38 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     def _handle_tick(self, moment: datetime) -> None:
         self.async_refresh_now()
 
+    def _follow_phones(self) -> None:
+        """Tell the monitor whether a phone can be reached. During a start the phones load later."""
+        self.monitor.local_only = not any(
+            self.hass.services.has_service("notify", name) for name in self.notifier.all_services()
+        )
+        self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
+
+    def _follow_batteries(self, now: float) -> None:
+        """Look for batteries that run out, and tell a phone on duty once that it should be charged."""
+        if self._batteries_at is None or not 0 <= now - self._batteries_at < _BATTERIES_S:
+            self._batteries_at = now
+            place = self.active_place
+            entities = [
+                getattr(place, field.name) for field in fields(SleepPlace) if field.name.endswith("_entity")
+            ] if place else []
+            self.low_sensors = low_sensors(
+                self.hass, [entity_id for entity_id in (*entities, *self._options(CONF_SMOKE_ENTITIES, [])) if entity_id]
+            )
+            self.phone_watch.update(find_phones(self.hass, self.notifier.all_services()))
+        if not self.settings.armed or self.settings.privacy:
+            return
+        for service, phone in self.phone_watch.untold(self.notifier.services_for(Audience.ON_DUTY), now).items():
+            self.config_entry.async_create_background_task(
+                self.hass, self._async_tell_battery(service, round(phone.percent)), f"{DOMAIN} battery note"
+            )
+
+    async def _async_tell_battery(self, service: str, percent: int) -> None:
+        """Ask for a charger, and keep the note due when the phone's service did not take it."""
+        message = text(self.language, "phone_battery", child=self.child_name, percent=percent)
+        if not await self.notifier.async_tell_phone(service, message, topic="battery"):
+            self.phone_watch.failed(service, self._now())
+
     @callback
     def async_refresh_now(self) -> None:
         """Re-evaluate the monitor and carry out what it decided."""
@@ -1205,10 +1284,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             )
             self._update_issues()
         self._poll_entities(now)
-        self.monitor.local_only = not any(
-            self.hass.services.has_service("notify", name) for name in self.notifier.all_services()
-        )
-        self.monitor.alerts.reissue_ready = self.hass.state is CoreState.running and not self.monitor.local_only
+        self._follow_phones()
+        self._follow_batteries(now)
         self.monitor.tick(now, self.profile)
         # After the evaluation: switching off needs the state and the alerts of this moment.
         switched = self._auto_arm(now)
@@ -1474,8 +1551,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             player = self._options(CONF_VOX_PLAYER)
             place = self.active_place
             if player and place is not None and place.audio_url:
-                return self.relay.async_start(player, place.audio_url)
+                return self._async_start_relay(player, place.audio_url)
         return self.relay.due()
+
+    async def _async_start_relay(self, player: str, url: str) -> None:
+        if not await self.relay.async_start(player, url):
+            # Shown as off, and tried again while there is something to hear.
+            self.monitor.vox.start_failed(self._now())
+            # An earlier start may still play there.
+            self.relay.request_stop()
+            self.async_refresh_now()
 
     # -- notification actions and shutdown ---------------------------------
 
@@ -1501,14 +1586,19 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     async def _handle_stop(self, event: Event[Any]) -> None:
         """Home Assistant is going down: save first, then tell while armed."""
         await self._store.async_save(self._data_to_save())
-        if self.settings.armed and not self.settings.privacy:
-            try:
-                async with asyncio.timeout(5):
-                    await self.notifier.async_send_text(
-                        text(self.language, "stopping", child=self.child_name), topic="stopping"
-                    )
-            except TimeoutError:
-                _LOGGER.warning("Timed out sending shutdown notification for %s", self.child_name)
+        # Nobody is left to stop the speaker once Home Assistant is gone.
+        await asyncio.gather(self._async_say_stopping(), self.relay.async_release())
+
+    async def _async_say_stopping(self) -> None:
+        if not self.settings.armed or self.settings.privacy:
+            return
+        try:
+            async with asyncio.timeout(5):
+                await self.notifier.async_send_text(
+                    text(self.language, "stopping", child=self.child_name), topic="stopping"
+                )
+        except TimeoutError:
+            _LOGGER.warning("Timed out sending shutdown notification for %s", self.child_name)
 
     # -- AI ----------------------------------------------------------------
 
@@ -1682,8 +1772,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             raise HomeAssistantError(text(self.language, "setting_rejected")) from err
         if name == "auto_arm" and value is AutoArmMode.IN_BED and not self.bed_known:
             raise HomeAssistantError(text(self.language, "auto_arm_no_bed_sensor"))
-        if name == "active_place" and (value not in self.places or self.monitor.alerts.needs_attention()):
-            raise HomeAssistantError("Choose an existing place and acknowledge outstanding alerts first")
+        # Without an active place nothing is monitored; an unanswered alert must not keep it that way.
+        if name == "active_place" and (
+            value not in self.places or (self.active_place is not None and self.monitor.alerts.needs_attention())
+        ):
+            raise HomeAssistantError(text(self.language, "place_rejected"))
         if name in ("active_place", "privacy", "armed", "ai_enabled"):
             self._forget_context()
         if name == "armed":
@@ -1696,6 +1789,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if name == "active_place":
             self.heart_rate = None
             self.monitor.change_place(self._now())
+            # The speaker plays the room of the old place.
+            self.monitor.vox.playing = False
+            self.relay.request_stop()
             await self._async_subscribe_sources()
             self._update_issues()
         self.async_refresh_now()
@@ -1781,6 +1877,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 serious=self.monitor.serious_problems(),
                 waiting=self.monitor.watchdog.waiting(now),
                 has_phone=self.notifier.has_target(),
+                low_phones=[(phone.name, round(phone.percent)) for phone in self.phone_watch.low.values()],
+                low_sensors=self.low_sensors,
                 watches_breathing=bool(
                     place and (place.breath_rate_entity or place.vital_status_entity or place.engine_id)
                 ),

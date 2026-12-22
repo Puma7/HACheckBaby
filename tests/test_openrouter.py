@@ -61,6 +61,7 @@ async def test_a_key_is_all_it_takes(
     [
         ({"status": 401}, "OpenRouter does not accept the key."),
         ({"status": 402}, "the credit at OpenRouter is used up."),
+        ({"status": 403}, "OpenRouter refused the request."),
         ({"status": 503}, "google/gemini-decision-2: HTTP 503"),
         ({"json": answer(face_visible={"type": "refusal"})}, "google/gemini-decision-2: unusable answer"),
         ({"exc": TimeoutError()}, "google/gemini-decision-2: timeout"),
@@ -109,6 +110,8 @@ async def test_no_picture_leaves_without_consent_or_in_privacy_mode(
     [
         (KEY, {"status": 200}, False),
         (KEY, {"status": 401}, True),
+        # The key is right, but its own limit is used up.
+        (KEY, {"status": 403}, False),
         # No answer is no verdict: the setup has to work without internet.
         (KEY, {"status": 500}, False),
         (KEY, {"exc": TimeoutError()}, False),

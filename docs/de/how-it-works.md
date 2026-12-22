@@ -73,7 +73,7 @@ Schreien wird nicht sofort kritisch. Es zählt wie Weinen mit kürzerer Bestäti
 
 ## Die drei Alarmstufen
 
-Der Sensor **Alarmstufe** zeigt die höchste Stufe unter den aktiven Alarmen, **Alarmgrund** zeigt, welcher Alarm das ist.
+Der Sensor **Alarmstufe** zeigt die höchste Stufe unter den aktiven Alarmen, **Alarmgrund** zeigt den Alarm, der dich am dringendsten braucht: Ein unbeantworteter geht vor einem, den schon jemand gesehen hat, danach zählt die höhere Stufe.
 
 ### Hinweis
 
@@ -81,7 +81,7 @@ Es wird nichts gesendet. Der Alarm erscheint in den beiden Sensoren und im Ereig
 
 ### Warnung
 
-1. **Sofort:** eine Benachrichtigung an das Handy, das Dienst hat (an alle Handys, wenn „Hat Dienst" auf „Alle" steht, und im Babysitter-Modus immer an alle). Sie enthält das Kamerabild (außer du hast „Kamerabild in Benachrichtigungen anhängen" unter **Konfigurieren → Wer benachrichtigt wird** ausgeschaltet) und drei Knöpfe: **Gesehen**, **5 min Ruhe** und **Live**, der dein Dashboard öffnet. Unter iOS wird sie als zeitkritisch („time-sensitive") gesendet.
+1. **Sofort:** eine Benachrichtigung an das Handy, das Dienst hat (an alle Handys, wenn „Hat Dienst" auf „Alle" steht, und im Babysitter-Modus immer an alle). Sie enthält das Kamerabild (außer du hast „Kamerabild in Push-Nachrichten anzeigen" unter **Konfigurieren → Wer benachrichtigt wird** ausgeschaltet) und drei Knöpfe: **Gesehen**, **5 min Ruhe** und **Live**, der dein Dashboard öffnet. Unter iOS wird sie als zeitkritisch („time-sensitive") gesendet.
 2. **Lokaler Alarm.** Weinen, Verlassen des Betts, ein unbeaufsichtigt leeres Bett, ein Haustier im Bett oder ein Risiko für die Atemwege können nach 60 Sekunden ohne Reaktion lokale Geräte aktivieren. Bei rein lokalem Betrieb oder erkanntem Internetausfall werden sie sofort angefordert.
 3. **Nach 180 Sekunden ohne Reaktion** (die Zahl „Eskalation an alle nach“, 60 bis 600 Sekunden): Die Benachrichtigung wird noch einmal gesendet, jetzt an alle Handys.
 
@@ -89,9 +89,11 @@ Kehrt eine bereits gemeldete Warnung innerhalb von 120 Sekunden nach ihrem Ende 
 
 ### Kritisch
 
-1. **Sofort:** eine Benachrichtigung an alle Handys, egal wer Dienst hat, mit den Knöpfen **Gesehen** und **Live**. Ein kritischer Alarm lässt sich nicht zurückhalten, deshalb gibt es dafür keinen Knopf. Unter iOS wird sie als kritischer Hinweis in voller Lautstärke gesendet, unter Android über den Kanal `alarm_stream`, damit sie trotz Stummschaltung und „Nicht stören" ertönt. Für Android-Handys, auf denen „Nicht stören" `alarm_stream` trotzdem stumm lässt, kannst du sie zusätzlich unter **Konfigurieren → Wer benachrichtigt wird → Android-Handys: kritische Alarme zusätzlich vorlesen (TTS)** anhaken (`alarm_stream_max`). Beides braucht eine Berechtigung auf dem Handy, siehe [Fehlersuche](troubleshooting.md#ein-kritischer-alarm-ertönt-nicht).
-2. **Alle 30 Sekunden:** Die Benachrichtigung wird wiederholt, bis jemand quittiert oder die Ursache endet.
-3. **Lokaler Alarm.** Die reguläre Wartezeit von 60 Sekunden läuft ab der ersten unbeantworteten Benachrichtigung, auch einer vorausgehenden Warnung. Fehlt ein Handy als Ziel, wird ein Internetausfall erkannt oder schlagen alle kritischen Push-Aufrufe fehl, kann CheckBaby den lokalen Alarm sofort anfordern. Prüfe die tatsächliche Ausgabe separat.
+1. **Sofort:** eine Benachrichtigung an alle Handys, egal wer Dienst hat, mit den Knöpfen **Gesehen** und **Live**. Ein kritischer Alarm lässt sich nicht zurückhalten, deshalb gibt es dafür keinen Knopf. Unter iOS wird sie als kritischer Hinweis in voller Lautstärke gesendet, unter Android über den Kanal `alarm_stream`, damit sie trotz Stummschaltung und „Nicht stören" ertönt. Für Android-Handys, auf denen „Nicht stören" `alarm_stream` trotzdem stumm lässt, kannst du sie zusätzlich unter **Konfigurieren → Wer benachrichtigt wird → Android-Sprachalarm bei kritischen Alarmen (optional)** anhaken (`alarm_stream_max`). Beides braucht eine Berechtigung auf dem Handy, siehe [Fehlersuche](troubleshooting.md#ein-kritischer-alarm-ertönt-nicht).
+2. **Alle 30 Sekunden** wird die Benachrichtigung wiederholt, bis jemand quittiert oder die Ursache endet. Nach zehn Minuten kommt sie einmal pro Minute und nach einer Stunde alle fünf Minuten, weil der Push-Dienst nur 500 Nachrichten pro Handy und Tag annimmt. Der lokale Alarm läuft ohne Pause weiter.
+3. **Lokaler Alarm.** Er schaltet normalerweise 60 Sekunden nach der ersten Benachrichtigung ein, auf die niemand reagiert hat. Eine vorausgehende Warnung zählt mit. Ohne diese Wartezeit schaltet er in drei Fällen ein: Es gibt kein Handy, das Home Assistant benachrichtigen kann, kein Benachrichtigungsdienst eines Handys nimmt die Nachricht innerhalb weniger Sekunden an, oder dein Internet-Sensor meldet, dass die Verbindung ausgefallen ist. Prüfe selbst, ob du das Gerät hörst oder siehst.
+
+   **CheckBaby merkt oft nicht, dass eine Push-Nachricht gescheitert ist.** Sind die Server von Apple oder Google nicht erreichbar oder lehnen sie eine Nachricht ab, schreibt Home Assistant das meist nur in sein Protokoll. CheckBaby hält die Nachricht dann für gesendet, und der lokale Alarm wartet die vollen 60 Sekunden. Wir empfehlen dir deshalb dringend zwei Dinge: einen **lokalen Alarm** in deinem Schlafzimmer und einen **Internet-Sensor**, damit dieser Alarm bei einem Internetausfall nicht wartet. Wie du beides einrichtest, steht unter [Installation](installation.md#wenn-das-internet-ausfällt).
 
 Kritische Alarme werden nie durch Schlummern oder die 120-Sekunden-Regel zurückgehalten.
 
@@ -109,7 +111,7 @@ Mit den Standardwerten, gezählt ab dem Moment, in dem Frigate Weinen meldet:
 | 15 s | Warnung an das Handy, das Dienst hat. |
 | 75 s | Lokaler Alarm an. |
 | 195 s | Der Alarm wird kritisch: Benachrichtigung an alle Handys. Der lokale Alarm bleibt an. |
-| danach alle 30 s | Die kritische Benachrichtigung wird wiederholt. |
+| danach alle 30 s | Die kritische Benachrichtigung wird wiederholt, nach zehn Minuten seltener. |
 
 Die Wiederholung an alle Handys nach 180 Sekunden fällt hier mit dem Schritt zu kritisch zusammen; du siehst also eine Benachrichtigung, nicht zwei.
 
@@ -130,7 +132,7 @@ Jede Warnung und jeder kritische Alarm erscheint zusätzlich in den Benachrichti
 - Der Eintrag entsteht, wenn der Alarm zum ersten Mal gesendet wird, und wird erneuert, wenn der Alarm eine Stufe steigt.
 - Er verschwindet, wenn der Alarm endet, wenn jemand auf „Gesehen" tippt oder wenn die Warnung mit „5 min Ruhe" zurückgehalten wird.
 - Dasselbe gilt für jedes Handy, das den Alarm bekommen hat, auch für das eines Babysitters nach dem Ende des Babysitter-Modus.
-- Ein **Testalarm** schreibt einen zweiten Eintrag, den Zustellbericht. Er nennt, welche Benachrichtigungsdienste die Nachricht angenommen haben, welche nicht erreichbar waren, welche Geräte als lokaler Alarm eingetragen sind und welche davon nicht erreichbar sind, und er sagt, was du am Handy prüfen kannst, wenn dort nichts erschienen ist. Der Bericht bleibt stehen, auch nachdem der Test beantwortet ist. „Angenommen" heißt: Home Assistant hat die Nachricht ohne Fehler übergeben. Ob sie auf dem Handy erschienen ist, kannst nur du sehen.
+- Ein **Testalarm** schreibt einen zweiten Eintrag, den Zustellbericht. Er nennt, welche Benachrichtigungsdienste die Nachricht angenommen haben, welche nicht erreichbar waren, welche Geräte als lokaler Alarm eingetragen sind und welche davon nicht erreichbar sind, und er sagt, was du am Handy prüfen kannst, wenn dort nichts erschienen ist. Der Bericht bleibt stehen, auch nachdem der Test beantwortet ist. „Angenommen" heißt: Home Assistant hat die Nachricht übernommen und CheckBaby keinen Fehler gemeldet. Ging sie auf dem Weg zu Apple oder Google verloren, steht das nur im Protokoll von Home Assistant. Ob sie auf dem Handy erschienen ist, kannst nur du sehen.
 - Die Ergebnisse der Tasten „Schnell-Check", „Nachtbericht senden" und „KI-Check jetzt" erscheinen ebenfalls dort, siehe [Entitäten und Aktionen](entities-and-actions.md#tasten).
 
 Diese Einträge machen kein Geräusch. Sie sind ein Ort zum Nachsehen, kein Alarm.
@@ -165,13 +167,15 @@ Nichts davon wurde mit einem bestimmten Produkt ausprobiert. Ob ein Display sein
 
 Die Quittierung beendet Wiederholungen des betroffenen Alarms. Die Überwachung läuft weiter. Testalarm und Unterbrechungsmeldung enden mit der Quittierung. Steigt ein anderer quittierter Alarm auf eine höhere Stufe, kann er sich erneut melden. Nur **„Gesehen“ in der Testbenachrichtigung** bestätigt beim Funktionstest die Rückmeldung des Handys.
 
+**Wenn es nach „Gesehen“ weitergeht:** Halten Weinen, fehlende Atembewegung, ein Haustier im Bett oder Rauch 10 Minuten nach dem Tippen auf **Gesehen** noch an, meldet sich der Alarm erneut und beginnt von vorn, mit lokalem Alarm und dem Schritt zu kritisch. Ein Tippen im Halbschlaf beendet die Nachtwache also nicht. Die Zeit änderst du mit der Zahl **Nach „Gesehen“ erneut erinnern** (0 schaltet das ab). Solange CheckBaby weiß, dass jemand beim Kind ist, passiert das nicht. Alarme, die mit dem Tippen wirklich erledigt sind, zum Beispiel wenn das Kind das Bett verlassen hat, wiederholen sich nicht.
+
 **Überwachung gestört:** „Gesehen“ gilt für die Störungen, die in diesem Moment aufgeführt sind. Kommt eine weitere ernste Störung dazu, wirst du erneut benachrichtigt, zuerst als Warnung und nach 5 Minuten kritisch. Eine Störung, die nur innerhalb von zwei Minuten kommt und geht, bleibt ruhig, ebenso eine, die aus einer bekannten folgt (Frigate ausgefallen, deshalb kein Ton).
 
 Eine pausierte Warnung bleibt unbeantwortet. Besteht sie weiter, kann sie sich nach der Pause erneut melden. Bei Weinen beginnt die Frist bis zur kritischen Eskalation nach der Pause von vorn. **Kritische Alarme lassen sich nicht schlummern.**
 
 ## Wer Dienst hat
 
-Die Auswahl **Hat Dienst** enthält „Alle" und jedes eingerichtete Handy. Sie bestimmt, wer eine Warnung zuerst bekommt. Kritische Alarme, die Wiederholung nach 180 Sekunden und das Entfernen von Benachrichtigungen gehen immer an alle Handys. Die Ergebnisse von Schnell-Check, Nachtbericht und „KI-Check jetzt" gehen ebenfalls an die Person im Dienst.
+Die Auswahl **Hat Dienst** enthält „Alle" und jedes eingerichtete Handy. Sie bestimmt, wer eine Warnung zuerst bekommt. Kritische Alarme, die Wiederholung nach 180 Sekunden und das Entfernen von Benachrichtigungen gehen immer an alle Handys. Kennt Home Assistant das Handy im Dienst nicht mehr, zum Beispiel weil es in der App umbenannt wurde, geht eine Warnung sofort an alle Handys. Die Ergebnisse von Schnell-Check, Nachtbericht und „KI-Check jetzt" gehen ebenfalls an die Person im Dienst.
 
 ## Modi und Empfindlichkeit
 
@@ -202,6 +206,7 @@ Ein Babyphone, das still ausfällt, ist schlimmer als keins. Jede Quelle, die de
 | `engine` | ID der Vital-Engine gesetzt | Die Vital-Engine ist offline oder seit mehr als 15 Sekunden stumm. |
 | `vital_sensor` | Atemraten-Sensor oder Radarstatus gesetzt | Der Sensor hat keinen brauchbaren Wert, oder seit mehr als 15 Sekunden keinen neuen. |
 | `breathing_unjudged` | Vitalquelle gesetzt und Schalter „Atembewegungs-Alarm" an | Seit 10 Minuten gilt das Kind als schlafend und die Vitalquellen melden sich, aber keine hätte ein Ausbleiben der Atembewegung bemerken können: Sie sehen nur große Bewegungen oder haben seither keine Atmung gesehen. |
+| `breathing_patchy` | wie oben | In den letzten 30 Minuten Schlaf hätte eine Vitalquelle ein Ausbleiben der Atembewegung nur in weniger als einem Viertel der Zeit bemerken können. Das wird angezeigt, schickt aber keine Nachricht. Es verschwindet, sobald der Anteil über 40 Prozent liegt oder jemand beim Kind war. |
 | `presence_sensor`, `distance_sensor` | Präsenzsensor oder Radar-Abstand gesetzt | Die Entität fehlt oder hat keinen brauchbaren Wert. Das Bett gilt als unbekannt. |
 | `motion_sensor` | Bewegungssensor ohne Frigate | Die Entität fehlt oder hat keinen brauchbaren Wert. |
 | `door_sensor` | Türkontakt gesetzt | Die Entität fehlt oder hat keinen brauchbaren Wert. |

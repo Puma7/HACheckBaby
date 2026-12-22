@@ -11,9 +11,9 @@ from functools import partial
 
 import numpy as np
 import pytest
-from helpers import analyze, breathing, check_invariants, statuses
+from helpers import analyze, breathing, check_invariants, irregular_breathing, statuses, through_encoder
 
-from checkbaby_engine.capture import SyntheticSource
+from checkbaby_engine.capture import Image, SyntheticSource
 from checkbaby_engine.signal import (
     BreathingAnalyzer,
     SignalConfig,
@@ -108,6 +108,54 @@ def test_breathing_that_stops_becomes_no_motion_within_the_window(bpm: float, no
     assert statuses(results, start=READY) == {"periodic", "no_motion"}
 
 
+@pytest.mark.parametrize(
+    ("bpm", "amplitude", "variation"), [(55.0, 0.2, 0.3), (55.0, 0.3, 0.4), (40.0, 0.4, 0.4), (65.0, 0.2, 0.2)]
+)
+@pytest.mark.parametrize("seed", range(4))
+def test_irregular_breathing_is_not_no_motion_and_its_stop_is(
+    bpm: float, amplitude: float, variation: float, seed: int
+) -> None:
+    chest, starts = irregular_breathing(bpm, amplitude, variation, seed)
+    stop = next(t for t in starts if t >= 100.0)  # after a complete breath
+    results = analyze(SyntheticSource(lambda t: chest(min(t, stop)), duration_s=stop + 40.0, seed=seed))
+    still = [r.status is Status.NO_MOTION for t, r in results if READY <= t <= stop]
+    # Home Assistant alerts after 20 s without a breath.
+    assert sum(still) <= 5
+    assert statuses(results, start=stop + CFG.window_s) == {"no_motion"}
+
+
+def test_a_compressed_still_picture_is_not_irregular_breathing() -> None:
+    # The errors of the encoder are not white: a still scene has several times
+    # more power inside the band than above it.
+    scene = SyntheticSource(duration_s=50.0, width=320, height=240, seed=1)
+    reasons = _play(through_encoder(scene, kbit=80, keyframe_s=1.5), keyframes_known=False)
+    assert "irregular" not in reasons
+    assert reasons.count("no_motion") >= 0.9 * len(reasons)
+
+
+def _play(clip: list[tuple[float, Image, bool]], keyframes_known: bool = True) -> list[str]:
+    """Reasons, once per second, for a clip of 8 frames per second."""
+    analyzer = BreathingAnalyzer()
+    reasons = []
+    for i, (t, image, keyframe) in enumerate(clip):
+        analyzer.add_frame(1_000.0 + t, image, keyframe=keyframe and keyframes_known)
+        if t >= READY and i % 8 == 0:
+            reasons.append(analyzer.evaluate(1_000.0 + t).reason)
+    return reasons
+
+
+def test_a_still_picture_that_pulses_with_the_keyframes_is_not_breathing() -> None:
+    clip = through_encoder(SyntheticSource(duration_s=50.0, width=320, height=240, seed=1), kbit=60, keyframe_s=1.5)
+    assert _play(clip, keyframes_known=False).count("periodic") >= 8
+    reasons = _play(clip)
+    assert "periodic" not in reasons and "keyframes" in reasons
+
+
+def test_breathing_at_the_keyframe_rate_is_still_found() -> None:
+    scene = SyntheticSource(breathing(40.0, 1.0), duration_s=30.0, width=320, height=240, seed=1)
+    assert set(_play(through_encoder(scene, kbit=60, keyframe_s=1.5))) == {"periodic"}
+
+
 # --- gross motion -------------------------------------------------------------
 
 
@@ -166,6 +214,35 @@ def test_breathing_of_any_strength_is_found_and_its_stop_too(bpm: float, amplitu
     # Gross motion in between would discard the evidence that the child breathed.
     assert statuses(results, start=stop) == {"periodic", "no_motion"}
     assert statuses(results, start=stop + CFG.window_s + 3.0) == {"no_motion"}
+
+
+@pytest.mark.parametrize("seed", range(3))
+@pytest.mark.parametrize("variation", [0.05, 0.1])
+@pytest.mark.parametrize(("bpm", "amplitude"), [(40.0, 2.4), (48.0, 2.4), (65.0, 1.5)])
+def test_strong_breathing_need_not_be_regular(bpm: float, amplitude: float, variation: float, seed: int) -> None:
+    chest, starts = irregular_breathing(bpm, amplitude, variation, seed)
+    stop = next(t for t in starts if t >= 60.0)
+    results = analyze(SyntheticSource(lambda t: chest(min(t, stop)), duration_s=stop + 30.0, seed=seed))
+    before = [r.status for t, r in results if READY <= t <= stop]
+    assert before.count(Status.PERIODIC) >= 0.8 * len(before)
+    # As for regular breathing: gross motion would discard the evidence.
+    assert statuses(results, start=stop - 5.0) == {"periodic", "no_motion"}
+    assert statuses(results, start=stop + CFG.window_s + 3.0) == {"no_motion"}
+
+
+@pytest.mark.parametrize("duration", [0.5, 6.0, 10.0])
+@pytest.mark.parametrize("seed", range(3))
+def test_a_child_that_leaves_its_position_moves_however_slowly(seed: int, duration: float) -> None:
+    # 8 px in 10 s stay far below the threshold for a movement in half a second.
+    chest, _ = irregular_breathing(40.0, 2.0, 0.1, seed)
+
+    def position(t: float) -> float:
+        return chest(min(t, 40.0)) + 8.0 * min(1.0, max(0.0, (t - 40.0) / duration))
+
+    results = analyze(SyntheticSource(position, duration_s=80.0, seed=seed))
+    assert "periodic" in statuses(results, end=40.0)
+    assert "gross_motion" in statuses(results, start=40.5, end=40.0 + duration + 1.0)
+    assert "periodic" not in statuses(results, start=40.0 + duration + 2.0)
 
 
 @pytest.mark.parametrize("amplitude", [0.3, 1.0])

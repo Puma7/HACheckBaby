@@ -28,7 +28,7 @@ Halte zwei Namen bereit, denn die Einrichtung fragt danach:
 - den **Namen der Kamera in Frigate**, zum Beispiel `kinderzimmer`,
 - die **Kamera-Entität in Home Assistant**, zum Beispiel `camera.kinderzimmer`.
 
-Kein Frigate? CheckBaby läuft auch mit einem Binärsensor, der an ist, solange das Kind weint. Siehe [Frigate](frigate.md#ohne-frigate).
+Kein Frigate? CheckBaby läuft auch mit einem Binärsensor, der an ist, solange das Kind weint. Siehe [Frigate](frigate.md#ohne-frigate-entitäten-oder-reiner-radar-betrieb).
 
 ## Schritt 1: über HACS installieren
 
@@ -92,13 +92,20 @@ Es erscheinen nur die Felder für deine Ausstattung, so weit wie möglich schon 
 | Feld | Was du einträgst |
 |---|---|
 | Handys | Jedes Handy mit der Home-Assistant-App steht mit seinem Gerätenamen in der Liste, mit einem Kästchen zum Ankreuzen. Kreuze die Handys der Eltern an; du musst nichts eintippen. Andere Benachrichtigungsdienste, zum Beispiel eine Benachrichtigungsgruppe, stehen als `notify.<name>` in der Liste. |
-| Lokaler Alarm (Sirene, Licht, Schalter) | Optional, aber empfohlen: ein Gerät, das Home Assistant selbst schaltet. Es wird eingeschaltet, wenn ein Alarm eine Minute unbeantwortet bleibt, oder sofort, solange das Internet ausgefallen ist. Gehört ins Elternschlafzimmer, nie ins Kinderzimmer. Das Gerät muss in Home Assistant erreichbar sein: Eine Lampe, die am Wandschalter aus ist, bleibt dunkel. |
+| Lokaler Alarm (Sirene, Licht, Schalter) | Optional, aber empfohlen: ein Gerät, das Home Assistant selbst schaltet. Es wird eingeschaltet, wenn ein Alarm eine Minute unbeantwortet bleibt, oder sofort, solange dein Internet-Sensor einen Ausfall meldet. Gehört ins Elternschlafzimmer, nie ins Kinderzimmer. Das Gerät muss in Home Assistant erreichbar sein: Eine Lampe, die am Wandschalter aus ist, bleibt dunkel. |
 
 Du musst mindestens ein Handy ankreuzen oder einen lokalen Alarm wählen. Ohne eines von beiden könnte kein Alarm jemanden erreichen.
 
 **Fehlt ein Handy in der Liste?** Öffne auf diesem Handy die Home-Assistant-App und melde dich an deinem Home Assistant an. Die Liste wird gelesen, wenn die Seite aufgeht; öffne die Seite danach also noch einmal.
 
 **Das Handy ist der Hauptalarm.** Ein kritischer Alarm wird so gesendet, dass er trotz „Nicht stören" ertönt. Eine Push-Nachricht läuft normalerweise über die Server von Apple oder Google und braucht deshalb das Internet. Der lokale Alarm ist der Weg, der ganz ohne Internet funktioniert. Mehr zu beidem und zum Empfang von Benachrichtigungen über das Heimnetz steht unter [Wo ein Alarm ankommt](how-it-works.md#wo-ein-alarm-ankommt).
+
+#### Wenn das Internet ausfällt
+
+Ohne Internet erreicht eine Benachrichtigung dein Handy meist nicht, und CheckBaby merkt das oft nicht von selbst. Wir empfehlen dir deshalb dringend zwei Dinge:
+
+1. **Einen lokalen Alarm.** Wähle eine Sirene, ein Licht oder einen Schalter in deinem Schlafzimmer, den Home Assistant ohne Internet schalten kann. Das geht auf dieser Seite oder später unter **Konfigurieren → Wer benachrichtigt wird**.
+2. **Einen Internet-Sensor.** Das ist ein Binärsensor in Home Assistant, der an ist, solange das Internet funktioniert. Viele Router bringen einen mit. Auch die Integration **Ping** von Home Assistant liefert einen, wenn du ihr eine Adresse im Internet gibst, zum Beispiel `1.1.1.1`. Wähle ihn nach der Einrichtung unter **Konfigurieren → Weitere Geräte und Einstellungen → Sensor für die Internetverbindung**. Der lokale Alarm schaltet dann bei einem Ausfall sofort ein statt erst nach einer Minute.
 
 ### Seite 5: Ist der Testalarm angekommen?
 
@@ -177,7 +184,7 @@ Die Schwellen und Schalter (zum Beispiel, wie lange Weinen bis zur Warnung dauer
 
 ### Die KI-Bewertung nachträglich einrichten
 
-Füge die Integration des Modells hinzu, wie unter Seite 6 beschrieben, öffne dann **Konfigurieren → KI-Bewertung**, wähle das Modell und setze das Häkchen für die Einwilligung. Drücke danach auf der Geräteseite „KI-Check jetzt": Das Ergebnis erscheint in den Benachrichtigungen von Home Assistant. Einzelheiten stehen unter [KI-Bewertung](ai-assessment.md#einrichten).
+Füge die Integration des Modells hinzu, wie unter [Einrichten mit einer KI-Aufgabe](ai-assessment.md#einrichten-mit-einer-ki-aufgabe) beschrieben, öffne dann **Konfigurieren → KI-Bewertung**, wähle das Modell und setze das Häkchen für die Einwilligung. Drücke danach auf der Geräteseite „KI-Check jetzt": Das Ergebnis erscheint in den Benachrichtigungen von Home Assistant. Nutzt du stattdessen einen Schlüssel von OpenRouter, brauchst du keine Integration, siehe [Einrichten mit einem Schlüssel](ai-assessment.md#einrichten-mit-einem-schlüssel).
 
 ### Weitere Schlafplätze
 

@@ -13,7 +13,7 @@ from .texts import text
 
 _KEY_TIMEOUT = ClientTimeout(total=8)
 # Refusals somebody who only entered a key can do something about; see texts.py (openrouter_…).
-_EXPLAINED = frozenset({401, 402, 429})
+_EXPLAINED = frozenset({401, 402, 403, 429})
 
 
 class DecisionError(Exception):
@@ -32,7 +32,8 @@ async def async_key_refused(hass: HomeAssistant, key: str) -> bool:
         async with async_get_clientsession(hass).get(
             KEY_URL, headers=_header(key), timeout=_KEY_TIMEOUT, allow_redirects=False
         ) as response:
-            return response.status in (401, 403)
+            # 403 is a valid key without permission, such as one whose own limit is used up.
+            return response.status == 401
     except (ClientError, TimeoutError):
         return False
 

@@ -5,7 +5,7 @@
 Start with two places:
 
 - The sensor **Monitoring problems** on the device. Its attribute `problems` lists what the watchdog has found.
-- **Settings → System → Repairs** for the three repair issues.
+- **Settings → System → Repairs** for the five repair issues.
 
 For anything unexpected, use **Download diagnostics** on the CheckBaby entry. The file contains the event log with the cause of every decision.
 
@@ -29,6 +29,7 @@ The names are the ones in the attribute `problems`. In a notification they appea
 | `radar_disagreement` | inconsistent occupancy | The radar status and configured bed detector disagree or lack confirmation for at least four seconds. | Check the presence detector and range settings. CheckBaby excludes contradictory readings. |
 | `vital_sensor` | radar sensor unavailable | Rate or status unusable or over 15 seconds old. With a configured heartbeat the counter must advance within eight seconds. | Check the device and Wi-Fi. Select the matching heartbeat and verify that it advances regularly. |
 | `breathing_unjudged` | breathing movement cannot be judged | The breathing-movement alert is on and the vital sources are healthy, but for 10 minutes of sleep none of them saw breathing. | Check the region of the camera or the position of the radar: something else may be moving in it, or the breathing is too weak to be seen. Until it is solved, do not count on this alert. |
+| `breathing_patchy` | breathing movement can be judged only now and then | The breathing-movement alert is on, but in the last 30 minutes of sleep it could have worked for less than a quarter of the time. It is shown without a message to the phone. | Restless sleep can cause this. If it stays, check the same things as for `breathing_unjudged`. Until it is solved, do not count on this alert. |
 | `presence_sensor` / `motion_sensor` / `distance_sensor` / `door_sensor` | the sensor is unavailable | The entity is missing, `unavailable` or `unknown`. | Check the device, its battery and its integration, and the entity chosen for the sleep place. |
 | `temperature_sensor` / `humidity_sensor` | room temperature or humidity unavailable | The entity is missing or has no numeric value. | As above. Until then the room is not checked against your ranges. |
 | `smoke_sensor` / `internet_sensor` | smoke detector or internet sensor unavailable | At least one chosen entity is missing, `unavailable` or `unknown`. | Check the device and the options page "Other devices and settings". |
@@ -51,7 +52,9 @@ In the first two minutes after a start, a source that has simply not reported ye
 |---|---|---|
 | CheckBaby cannot alert anyone for (name) | Neither a phone nor a local alarm is configured. | Open **Configure → Who is told** on the entry and tick a phone or choose a local alarm. |
 | No sleep place is set up for (name) | The entry has no sleep place, for example because you deleted the only one. | Add one on the entry with "Add sleep place". |
+| Choose where (name) sleeps | The active sleep place was deleted and more than one is left. Nothing is monitored until you choose. | Choose the place with "Active sleep place" on the device page. An unanswered alert does not block this choice. |
 | CheckBaby needs MQTT for (name) | The active sleep place uses a Frigate camera or the vital engine, but the MQTT integration is not set up. | Set up MQTT. CheckBaby notices within seconds, subscribes to its topics and removes the issue. If the issue stays, reload the CheckBaby entry. |
+| Time for a CheckBaby function test for (name) | The last passed function test, or the setup if none has passed yet, is longer ago than set in "Function test reminder" (default 30 days). | Press "Start function test" on the device page and follow the steps. The issue disappears once a test has passed. To switch the reminder off, set it to 0. See [Test with real crying](installation.md#step-4-test-with-real-crying). |
 
 ## No notification arrives on the phone
 
@@ -66,7 +69,7 @@ Start with the test alert, because it reports where it went.
    |---|---|
    | "No phone is chosen, so no push was sent." | Open **Configure → Who is told** on the CheckBaby entry and tick the phone under "Phones". |
    | "Could NOT be sent to: notify.…" | Home Assistant does not have this notify service any more, or the service reported an error. This happens for example after a phone was renamed or the app was installed again. Open **Configure → Who is told**: a target that no longer exists is still listed, with a "?" behind its name. Untick it and tick the phone under its current name. |
-   | "Sent to: notify.…" | Home Assistant handed the message over. If nothing shows on the phone, the reason is on the phone or on the way to it; continue at 4. |
+   | "Sent to: notify.…" | Home Assistant took the message and reported no error. If nothing shows on the phone, the reason is on the phone or on the way to it; continue at 4. |
    | "Local alarm NOT reachable: …" | See `local_alarm` in the table above. |
 
 3. **The phone is not in the list under "Phones"?** Open the Home Assistant app on that phone and sign in to your Home Assistant. The phone then appears in the list under its device name. The documentation of the companion app says that a restart of Home Assistant can be needed before a new phone shows up.
@@ -74,7 +77,8 @@ Start with the test alert, because it reports where it went.
    - Check in the phone's settings that the Home Assistant app is allowed to send notifications.
    - On iOS, also allow critical alerts, see [A critical alert does not sound](#a-critical-alert-does-not-sound).
    - On Android, check Do Not Disturb and the battery optimisation: allow the app to override Do Not Disturb and exclude it from battery optimisation, so that the phone does not put it to sleep.
-   - Check the connection. A push normally needs the internet, at home and on the phone.
+   - Check the connection. A push normally needs the internet, at home and on the phone. If Home Assistant could not pass the message on to Apple or Google, only its log says so; look there for `mobile_app`.
+   - Check whether the phone has reached its daily limit, see [The limit of 500 messages per day](#the-limit-of-500-messages-per-day).
 5. **Look at the log.** Switch on debug logging: **Settings → Devices & services → CheckBaby**, then **Enable debug logging** in the menu of the entry. Or put this into `configuration.yaml` and restart:
 
    ```yaml
@@ -97,7 +101,7 @@ The path to the phone is fine then, and the reason is in the rules.
 6. **Did someone count as being with the child?** While the door contact is open, or the camera sees a person and you turned that option on, the state is "Attended" and child-related alerts pause. If the state is "Attended" without anyone in the room, Frigate probably detects the child as a person: turn the option off.
 7. **Did this warning just end?** It may be deferred until the 120-second cooldown ends.
 
-If the notification arrives without a picture: check that **Attach camera picture to notifications** is enabled under **Configure → Who is told**, the sleep place has a camera entity, and the phone can reach your Home Assistant (away from home through the external address).
+If the notification arrives without a picture: check that **Show camera snapshot in push notifications** is enabled under **Configure → Who is told**, the sleep place has a camera entity, and the phone can reach your Home Assistant (away from home through the external address).
 
 **On a phone**, Seen acknowledges only the incident shown. Quiet for 5 min pauses only that warning. Buttons on an older notification cannot dismiss a new incident. **In Home Assistant**, the buttons and services apply across the selected child's alerts. Review every open alert before using them.
 
@@ -116,12 +120,24 @@ A critical alert is meant to sound although the phone is silent or on Do Not Dis
 
 - CheckBaby sends critical alerts on the channel `alarm_stream`, which plays over the alarm volume. Check that the **alarm volume** is not at zero.
 - Allow the Home Assistant app to **override Do Not Disturb** (the phone's settings for Do Not Disturb access), and exclude the app from **battery optimisation**.
-- If Do Not Disturb on your phone (e.g. Pixel or Samsung One UI) still keeps `alarm_stream` silent, tick that Android phone under **Configure → Who is told → Android phones: also read critical alerts aloud (TTS)**. CheckBaby then sends an additional Home Assistant Companion App `TTS` command over `alarm_stream_max` (maximum alarm volume). Tick **only Android phones** here — an iPhone does not understand `TTS` and would display a literal "TTS" push.
+- If Do Not Disturb on your phone (e.g. Pixel or Samsung One UI) still keeps `alarm_stream` silent, tick that Android phone under **Configure → Who is told → Android alarm speech on critical alerts (optional)**. CheckBaby then sends an additional Home Assistant Companion App `TTS` command over `alarm_stream_max` (maximum alarm volume). Tick **only Android phones** here — an iPhone does not understand `TTS` and would display a literal "TTS" push.
 - Warnings use a separate channel named "CheckBaby". Its sound and importance can be changed in the app's notification settings; make sure it is not muted.
 
 Then repeat the test: phone silent, Do Not Disturb on, press "Test alert".
 
 If it still stays silent, rely on the local alarm and your fallback monitor, and report what you found.
+
+## Many copies of a critical alert on an iPhone
+
+CheckBaby repeats a critical alert every 30 seconds until someone answers. An Android phone replaces the old message with the new one. An iPhone does not do this for critical alerts, so the messages pile up. When the alert ends, only the newest one is removed. This is a limit of the iPhone app, described in its documentation, and not a fault.
+
+Swipe the old messages away yourself. An old message does not mean that the alert is still open. To see what is open now, look at the CheckBaby page.
+
+## The limit of 500 messages per day
+
+The push service of the Home Assistant app accepts at most 500 messages per phone per day. The count starts again at midnight UTC. According to the app's documentation, critical alerts on an iPhone do not count. For loud alerts on Android it does not say so clearly, so assume that they count.
+
+Normal use stays far below this limit. A critical alert that nobody answers is repeated less and less often: about 350 messages in 24 hours. If the phone also reads critical alerts aloud, each one counts twice, and an Android phone could reach the limit after about 16 hours. After that the phone gets no more messages until the count starts again, and CheckBaby does not notice it. The [local alarm](installation.md#if-the-internet-fails) does not depend on this limit.
 
 ## Crying is not detected
 

@@ -18,7 +18,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 |---|---|---|
 | State | `sensor.baby_state` | The child's state: `empty` (Not in bed), `asleep`, `restless`, `awake`, `crying`, `attended`, `unknown`. Attribute `since`: when the state began. |
 | Alert level | `sensor.baby_alert_level` | Highest level among the active alerts: `none`, `info` (Hint), `warning`, `critical`. Attribute `alerts`: every active alert with `kind`, `level`, `acknowledged`, `shadow` and `since`. Alerts that are only recorded (`shadow: true`) appear here and nowhere else. |
-| Alert reason | `sensor.baby_alert_reason` | Which alert sets the level, or `none`. The attributes carry the details of that alert, for example `seconds`, `problems`, `sources`, `reason`, `hazards` or `temperature`. |
+| Alert reason | `sensor.baby_alert_reason` | The alert that needs an answer most, or `none`: an unanswered one before one that has been seen, then the higher level. The attributes carry the details of that alert, for example `seconds`, `problems`, `sources`, `reason`, `hazards` or `temperature`. |
 | Sound level | `sensor.baby_sound_level` | Latest sound level in dBFS. |
 | Learned noise floor | `sensor.baby_learned_noise_floor` | Diagnostic. The learned level of the room in dBFS. |
 | Last movement | `sensor.baby_last_movement` | Time of the last movement reported. |
@@ -83,6 +83,7 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Highest humidity | `number.baby_highest_humidity` | 45 to 80 % | 60 % | Upper end of the range. With the lower end set above the upper end there is no hint. |
 | Morning report hour | `number.baby_morning_report_hour` | 0 to 12 h | 7 | When the [morning report](#the-morning-report) is sent, in steps of a quarter hour (7.5 = 07:30). 0 switches it off. |
 | Escalate to everyone after | `number.baby_escalate_to_everyone_after` | 60 to 600 s | 180 s | A warning nobody answers is sent to all phones after this long. |
+| Remind again after "Seen" | `number.baby_remind_again_after_seen` | 0 to 60 min | 10 min | Crying, missing breathing movement, a pet in the bed or smoke that goes on this long after "Seen" notifies again. 0 switches this off. |
 | Function test reminder | `number.baby_function_test_reminder` | 0 to 90 days | 30 days | After this many days without a passed function test a repair note appears. 0 switches the reminder off. |
 
 ## Selects
@@ -111,6 +112,14 @@ A forgotten switch is a night without monitoring. The select **Switch Monitoring
 - **When the child is in bed** needs a sensor that tells so: a bed sensor, the radar distance or the vital status of the radar. It switches on after two minutes in bed, at once if the child cries there, and off after 15 minutes of an empty bed. If the sensor cannot be read for ten minutes, Monitoring switches on to be safe.
 
 Both only switch off what they switched on themselves, and never while an alert is unanswered or the state is unknown. If you use the switch yourself, your choice stands until the next scheduled evening or until the child is put to bed again. A quiet note on the phone on duty tells about every change. Check it on the first evening. If privacy mode is on at that moment, the note says that **nothing** is being monitored: the automatic never ends privacy mode.
+
+## Batteries that run out
+
+A phone that has switched itself off takes no alert, and Home Assistant does not say so. CheckBaby therefore reads the battery level that the companion app reports:
+
+- At 20 percent or less, and not on a charger, the page for parents says "Charge the phone" with the name and what is left. While Monitoring is on, the phone on duty also gets one message. If that message cannot be sent, CheckBaby tries again after five minutes. The next one comes only after it was charged or above 30 percent.
+- The app reports the level now and then, not every minute. If its battery sensors are switched off in the app, CheckBaby knows nothing about the battery and says nothing.
+- The page also names sensors of the active sleep place and smoke detectors whose device reports 10 percent or less, or a low battery. This sends no message.
 
 ## Buttons
 
@@ -142,7 +151,7 @@ How to use this entity, the binary sensor "Unanswered alert" or the local alarm 
 
 ## Actions
 
-Every action accepts the optional field `config_entry_id` (shown as "Child"). You only need it when more than one child is set up; with exactly one child it can be left out. If it is missing with several children, the action fails with "Choose the child".
+Every action accepts the optional field `config_entry_id` (shown as "Child"). You only need it when more than one child is set up; with exactly one child it can be left out. If it is missing with several children, the action fails with "Choose the child". People with restricted rights in Home Assistant need the right to read the child's sensor "State" for `night_report` and `quick_check`, and the right to control it for everything else.
 
 | Action | Fields | What it does | Returns |
 |---|---|---|---|

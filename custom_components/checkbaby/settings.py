@@ -17,7 +17,7 @@ LIMITS: dict[str, tuple[float, float]] = {
     "noise_margin_db": (3, 40), "no_breathing_s": (20, 60),
     "ai_interval_min": (2, 60), "temp_min": (10, 22), "temp_max": (18, 30),
     "humidity_min": (20, 50), "humidity_max": (45, 80),
-    "escalate_s": (60, 600), "morning_report_hour": (0, 12), "function_test_days": (0, 90),
+    "escalate_s": (60, 600), "remind_min": (0, 60), "morning_report_hour": (0, 12), "function_test_days": (0, 90),
     "auto_arm_from": (0, 1439), "auto_arm_to": (0, 1439),
 }
 
@@ -79,6 +79,8 @@ class Settings:
     function_test_days: float = 30.0
     # A warning nobody answers goes to every phone after this long.
     escalate_s: float = 180.0
+    # Crying, missing breathing movement, a pet or smoke that goes on this many minutes after "Seen" notifies again; 0 = never.
+    remind_min: float = 10.0
     # Gentle notes, off by default: awake but calm, and the usual wake window begins.
     awake_note: bool = False
     tired_note: bool = False

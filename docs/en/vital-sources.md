@@ -39,7 +39,7 @@ The field **Heart rate sensor (radar)** is displayed as "Heart rate (estimate)" 
 
 The vital engine is a separate program in the folder `engine/` of the repository. It reads the camera's low-resolution stream, looks at a region over the child's upper body and publishes whether it sees a periodic movement in the range of breathing. It runs outside Home Assistant on purpose: decoding video inside Home Assistant would put your whole home automation at risk if it fails.
 
-Its signal processing has been tested with artificial signals only. It has never seen a real camera, a real room or a real child, and its thresholds are tuned on artificial data. Packaging it as a Home Assistant add-on is untested. How to run it, what exactly was tested and its own list of limits are in [`engine/README.md`](../../engine/README.md).
+Its signal processing has been tested with artificial signals only. It has never seen a real camera, a real room or a real child, and its thresholds are tuned on artificial data. Packaging it as a Home Assistant app (formerly called add-on) is untested. How to run it, what exactly was tested and its own list of limits are in [`engine/README.md`](../../engine/README.md).
 
 **Upgrading from engine 0.1.0** requires updating the integration and engine together. Plan for a temporary loss of the video hint and keep independent supervision in place. The integration rejects older messages without the mandatory `synthetic` field. Rebuild the engine image from version 0.2.0 and restart it. After the initial analysis window (12 seconds by default), verify that new observations arrive and that Home Assistant reports no engine fault. If you also use a test pattern, stop it before checking live operation.
 
@@ -236,7 +236,7 @@ Keep the first two blueprints in record-only mode. Their thresholds are experime
 
 ### Aqara FP2
 
-The FP2 reports presence and zones locally through HomeKit. Its breathing rate, heart rate and sleep stage exist only in Aqara's cloud; a community add-on (SleepRadar) reads them from there.
+The FP2 reports presence and zones locally through HomeKit. Its breathing rate, heart rate and sleep stage exist only in Aqara's cloud; a community app (formerly called add-on), SleepRadar, reads them from there.
 
 - Locally it is useful as the **presence sensor for the bed** ("is lying in bed").
 - Its vital data through the cloud is experimental at best: it depends on the internet, is evaluated for adults, and its delay is unknown. Do not use it as the only reason for an alert.

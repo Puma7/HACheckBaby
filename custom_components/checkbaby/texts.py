@@ -23,6 +23,7 @@ _EN: dict[str, str] = {
     "setting_rejected": (
         "Setting unchanged. Check the value type and allowed range. The lower limit must not exceed the upper limit."
     ),
+    "place_rejected": "Answer the active alert first, then choose one of the sleep places.",
     "title_critical": "ALARM · {child}",
     "title_warning": "CheckBaby · {child}",
     "crying_warning": "{child} is crying ({seconds} s).",
@@ -70,6 +71,7 @@ _EN: dict[str, str] = {
     "problem_humidity_sensor": "humidity unavailable",
     "problem_internet_sensor": "internet sensor unavailable",
     "problem_breathing_unjudged": "breathing movement cannot be judged",
+    "problem_breathing_patchy": "breathing movement can be judged only now and then",
     "problem_smoke_sensor": "smoke detector unavailable",
     "problem_notify": "a notification target is missing",
     "problem_sleep_place": "no sleep place is active",
@@ -99,6 +101,7 @@ _EN: dict[str, str] = {
     # What a decision model found, one sentence each.
     "openrouter_401": "OpenRouter does not accept the key. Enter it again in the options, “AI assessment”.",
     "openrouter_402": "the credit at OpenRouter is used up.",
+    "openrouter_403": "OpenRouter refused the request. Look there whether the key has reached its spending limit or a rule of your account blocks the model.",
     "openrouter_429": "OpenRouter had too many requests; the next check tries again.",
     "decision_view": "The camera does not show the bed clearly enough.",
     "decision_airway_likely": "Something seems to cover the nose or mouth.",
@@ -135,6 +138,7 @@ _EN: dict[str, str] = {
     "report_coughs": " Coughing heard {coughs} time(s).",
     "awake_note": "{child} is awake but calm.",
     "tired_note": "{child} has been awake for {minutes} min. The usual wake window at this age begins now; watch for yawning, rubbing eyes or looking away.",
+    "phone_battery": "This phone has {percent} % battery left. Charge it, so that alerts for {child} reach you.",
     "auto_arm_schedule": "Monitoring of {child} is on (schedule).",
     "auto_arm_in_bed": "Monitoring of {child} is on: in bed.",
     "auto_arm_crying": "Monitoring of {child} is on: crying.",
@@ -179,6 +183,7 @@ _DE: dict[str, str] = {
     "setting_rejected": (
         "Einstellung unverändert. Prüfe Datentyp und Wertebereich. Die Untergrenze darf die Obergrenze nicht überschreiten."
     ),
+    "place_rejected": "Beantworte zuerst den aktiven Alarm und wähle dann einen der Schlafplätze.",
     "title_critical": "ALARM · {child}",
     "title_warning": "CheckBaby · {child}",
     "crying_warning": "{child} weint ({seconds} s).",
@@ -226,6 +231,7 @@ _DE: dict[str, str] = {
     "problem_humidity_sensor": "Luftfeuchte nicht verfügbar",
     "problem_internet_sensor": "Internet-Sensor nicht verfügbar",
     "problem_breathing_unjudged": "Atembewegung nicht beurteilbar",
+    "problem_breathing_patchy": "Atembewegung nur ab und zu beurteilbar",
     "problem_smoke_sensor": "Rauchmelder nicht verfügbar",
     "problem_notify": "ein Benachrichtigungsziel fehlt",
     "problem_sleep_place": "kein Schlafplatz aktiv",
@@ -259,6 +265,7 @@ _DE: dict[str, str] = {
     # What a decision model found, one sentence each.
     "openrouter_401": "OpenRouter nimmt den Schlüssel nicht an. Trag ihn in den Optionen unter „KI-Bewertung“ neu ein.",
     "openrouter_402": "Das Guthaben bei OpenRouter ist aufgebraucht.",
+    "openrouter_403": "OpenRouter hat die Anfrage abgelehnt. Schau dort nach, ob der Schlüssel sein Ausgabenlimit erreicht hat oder eine Regel deines Kontos das Modell sperrt.",
     "openrouter_429": "OpenRouter hatte zu viele Anfragen; die nächste Prüfung versucht es wieder.",
     "decision_view": "Die Kamera zeigt das Bett nicht deutlich genug.",
     "decision_airway_likely": "Etwas scheint Nase oder Mund zu bedecken.",
@@ -295,6 +302,7 @@ _DE: dict[str, str] = {
     "report_coughs": " {coughs}-mal Husten gehört.",
     "awake_note": "{child} ist wach, aber ruhig.",
     "tired_note": "{child} ist seit {minutes} min wach. Das übliche Wachfenster in diesem Alter beginnt jetzt; achte auf Gähnen, Augenreiben oder Wegschauen.",
+    "phone_battery": "Dieses Handy hat noch {percent} % Akku. Lade es, damit Alarme für {child} dich erreichen.",
     "auto_arm_schedule": "Die Überwachung von {child} ist an (Zeitplan).",
     "auto_arm_in_bed": "Die Überwachung von {child} ist an: Das Kind liegt im Bett.",
     "auto_arm_crying": "Die Überwachung von {child} ist an: Weinen erkannt.",

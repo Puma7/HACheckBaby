@@ -52,7 +52,7 @@ class Engine:
             if frame is not None:
                 if frame.discontinuity:
                     self._analyzer.reset()
-                self._analyzer.add_frame(frame.ts, frame.image)
+                self._analyzer.add_frame(frame.ts, frame.image, keyframe=frame.keyframe)
             if self._source_failed:
                 _LOGGER.info("frame source recovered")
                 self._source_failed = False

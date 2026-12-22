@@ -1,6 +1,6 @@
 # Home Assistant add-on manifest. Packaging as an add-on is untested, see README.md.
 name: CheckBaby Vital Engine
-version: "0.2.1"
+version: "0.2.2"
 slug: checkbaby_engine
 description: >-
   Breathing-movement hint from a camera sub-stream, published over MQTT.
@@ -12,7 +12,9 @@ init: false
 startup: application
 boot: auto
 options:
-  rtsp_url: rtsp://127.0.0.1:8554/nursery_sub
+  # Has to be filled in, e.g. rtsp://ccab4aaf-frigate:8554/nursery_sub for the
+  # go2rtc inside the Frigate add-on. 127.0.0.1 would be this add-on itself.
+  rtsp_url: ""
   engine_id: nursery
   roi_x: 0.0
   roi_y: 0.0
@@ -44,13 +46,14 @@ schema:
   publish_interval_s: float(0.5,5)?
   window_s: float(15,60)?
   min_window_s: float(10,60)?
-  periodic_confidence: float(0,1)?
+  periodic_confidence: float(0.2,0.4)?
   gross_motion_threshold: float(0,100)?
   max_breathing_motion: float(0,100)?
-  min_amplitude: float(0,100)?
+  min_amplitude: float(0.01,0.05)?
   dark_level: float(0,255)?
   min_contrast: float(0,100)?
   max_noise: float(0,1)?
   max_gap_s: float(0.2,10)?
   stale_after_s: float(0.5,5)?
-  frozen_after_s: float(1,60)?
+  # Also has to be below min_window_s (12 unless set); the engine checks that.
+  frozen_after_s: float(1,59)?

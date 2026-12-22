@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, valid_entity_id
 
 from .alerts import Notification
 from .clips import AlertClips
@@ -81,6 +81,30 @@ class _Outputs:
     heartbeats: dict[str, dict[str, float]] = field(default_factory=dict[str, dict[str, float]])
 
 
+def _delivery_tag(entry_id: str) -> str:
+    """The report on where a test alert went."""
+    return f"{notification_tag(entry_id, AlertKind.TEST)}_delivery"
+
+
+async def async_forget_alerts(hass: HomeAssistant, entry_id: str, reached: Any) -> None:
+    """The child was deleted: take its alerts off the phones and out of Home Assistant."""
+    calls = []
+    persistent_notification.async_dismiss(hass, _delivery_tag(entry_id))
+    for kind in AlertKind:
+        persistent_notification.async_dismiss(hass, notification_tag(entry_id, kind))
+        services = reached.get(kind.value) if isinstance(reached, dict) else None
+        calls += [
+            hass.services.async_call("notify", name, build_clear(entry_id, kind), blocking=True)
+            for name in (services if isinstance(services, list) else ())
+            if isinstance(name, str) and hass.services.has_service("notify", name)
+        ]
+    try:
+        async with asyncio.timeout(_DELIVERY_SECONDS):
+            await asyncio.gather(*calls, return_exceptions=True)
+    except TimeoutError:
+        _LOGGER.warning("A phone could not be told that the alerts of a deleted child are over")
+
+
 def detach_outputs(hass: HomeAssistant, key: str) -> None:
     """Release a removed entry even after Home Assistant dropped its runtime data."""
     bus: _Outputs = hass.data.setdefault(f"{DOMAIN}_outputs", _Outputs())
@@ -126,11 +150,16 @@ class Notifier:
         return services
 
     def services_for(self, audience: Audience) -> list[str]:
-        """The notify services an audience maps to."""
+        """The notify services an audience maps to.
+
+        A phone on duty that Home Assistant does not have (any more) can take no
+        warning: then everyone is told at once instead of after the escalation.
+        """
         services = self.all_services()
         on_duty = self._coordinator.settings.on_duty
         if audience is Audience.ON_DUTY and on_duty != ON_DUTY_ALL and on_duty in services:
-            return [on_duty]
+            if self._hass.services.has_service("notify", on_duty):
+                return [on_duty]
         return services
 
     def missing_services(self) -> list[str]:
@@ -179,7 +208,7 @@ class Notifier:
                         local_down=self.local_alarm_unavailable(),
                     )
                     persistent_notification.async_create(
-                        self._hass, report, title=title, notification_id=f"{tag}_delivery"
+                        self._hass, report, title=title, notification_id=_delivery_tag(entry_id)
                     )
             if note.stage is Stage.FIRST and note.level is AlertLevel.WARNING and sent:
                 await self._async_add_clip(note)
@@ -203,15 +232,15 @@ class Notifier:
             return
         clip = await self.clips.async_record(place.camera_entity)
         active = coordinator.monitor.alerts.active.get(note.kind)
-        if active is None:
+        if active is None or coordinator.settings.privacy:
             # It ended while the camera was recording; its clear came too early for this file.
-            await self._async_discard_clip()
+            # In privacy mode nothing of the room is kept, whatever is still active.
+            await self.clips.async_discard()
         elif (
             clip is not None
             and active.action_id == note.action_id
             and active.level is AlertLevel.WARNING
             and not active.acked
-            and not coordinator.settings.privacy
             and coordinator.active_place == place
         ):
             await self._async_push(note, clip=clip)
@@ -365,6 +394,13 @@ class Notifier:
         payload = {"title": title, "message": message, "data": {"tag": tag}}
         await self._async_notify(self.services_for(audience), payload)
 
+    async def async_tell_phone(self, service: str, message: str, *, topic: str) -> bool:
+        """A note that concerns only this one phone. Returns whether its service took it."""
+        title = alert_title(self._hass.config.language, self._coordinator.child_name, AlertLevel.INFO)
+        tag = f"checkbaby_{self._coordinator.config_entry.entry_id}_{topic}"
+        sent, _ = await self._async_notify([service], {"title": title, "message": message, "data": {"tag": tag}})
+        return bool(sent)
+
     async def _async_notify(
         self, services: list[str], payload: dict[str, Any], *,
         spoken: list[tuple[str, dict[str, Any]]] | None = None,
@@ -423,11 +459,19 @@ class Notifier:
     def _confirmed(self, entity: str, on: bool) -> bool:
         return _confirmed(self._hass, entity, on)
 
+    def _alarms(self) -> list[str]:
+        """The local alarms to look after: the configured ones, and what somebody took out of the options while it was on."""
+        configured = as_list(self._options.get(CONF_LOCAL_ALARM))
+        return configured + [
+            entity for entity, channel in self._bus.channels.items()
+            if channel.managed and not channel.owners and entity not in configured
+        ]
+
     def pending_outputs(self) -> list[str]:
         """Persist individual demands and pending stops, including partial success."""
         key = self._coordinator.config_entry.entry_id
         return [
-            entity for entity in as_list(self._options.get(CONF_LOCAL_ALARM))
+            entity for entity in self._alarms()
             if (channel := self._bus.channels.get(entity)) is not None
             and channel.managed and (not channel.owners or key in channel.owners)
         ]
@@ -449,8 +493,8 @@ class Notifier:
             }
         configured = as_list(self._options.get(CONF_LOCAL_ALARM))
         managed = saved.get("pending_outputs", configured if saved.get("local_alarm_on") is True else [])
-        for entity in configured:
-            if isinstance(managed, list) and entity in managed:
+        for entity in managed if isinstance(managed, list) else ():
+            if isinstance(entity, str) and valid_entity_id(entity):
                 self._bus.channels.setdefault(entity, _Channel()).managed = True
 
     def local_change(self, wanted: bool) -> Coroutine[Any, Any, None] | None:
@@ -458,10 +502,14 @@ class Notifier:
         self._wanted = wanted
         key = self._coordinator.config_entry.entry_id
         due: list[str] = []
-        for entity in as_list(self._options.get(CONF_LOCAL_ALARM)):
+        configured = as_list(self._options.get(CONF_LOCAL_ALARM))
+        for entity in self._alarms():
+            if entity not in configured and self._hass.states.get(entity) is None:
+                # Not loaded yet, or removed from Home Assistant for good: nothing to switch.
+                continue
             channel = self._bus.channels.setdefault(entity, _Channel())
             before = bool(channel.owners)
-            if wanted:
+            if wanted and entity in configured:
                 channel.owners.add(key)
             else:
                 channel.owners.discard(key)
@@ -469,9 +517,11 @@ class Notifier:
             if before != on:
                 channel.retry_at = 0.0
                 channel.delay = 1.0
-            channel.managed |= on
             if not channel.managed:
-                continue
+                if not on or (self._confirmed(entity, True) and not entity.startswith("siren.")):
+                    # A lamp somebody had on already stays theirs: it must not go dark with "Seen".
+                    continue
+                channel.managed = True
             if self._confirmed(entity, on) and not channel.lock.locked():
                 channel.failed = False
                 channel.managed = on
@@ -479,9 +529,7 @@ class Notifier:
             elif time.monotonic() >= channel.retry_at:
                 due.append(entity)
         if self._switching or not due:
-            self.local_on = wanted and bool(self._options.get(CONF_LOCAL_ALARM)) and all(
-                self._confirmed(name, True) for name in as_list(self._options.get(CONF_LOCAL_ALARM))
-            )
+            self.local_on = wanted and bool(configured) and all(self._confirmed(name, True) for name in configured)
             return None
         self._switching = True
         return self._async_local(due)
@@ -508,7 +556,7 @@ class Notifier:
         # shared outage buzzer until this child runs again or is deleted.
         for channel in self._bus.channels.values():
             channel.owners.discard(key)
-        await async_switch_off_unwanted(self._hass, as_list(self._options.get(CONF_LOCAL_ALARM)))
+        await async_switch_off_unwanted(self._hass)
         self.local_on = False
 
     async def _switch(self, entity: str) -> None:
@@ -520,17 +568,17 @@ def _confirmed(hass: HomeAssistant, entity: str, on: bool) -> bool:
     return state is not None and state.state == ("on" if on else "off")
 
 
-async def async_switch_off_unwanted(hass: HomeAssistant, entities: list[str]) -> None:
+async def async_switch_off_unwanted(hass: HomeAssistant) -> None:
     """Switch off each alarm CheckBaby switched on and no loaded child wants any more.
+
+    Whether it is still in the options does not matter: a siren may have been
+    taken out of them because it was sounding.
 
     Bounded, so that unloading or deleting an entry never hangs on a device.
     A device that was on before CheckBaby touched it is left alone.
     """
     bus: _Outputs = hass.data.setdefault(f"{DOMAIN}_outputs", _Outputs())
-    due = [
-        entity for entity in entities
-        if (channel := bus.channels.get(entity)) is not None and channel.managed and not channel.owners
-    ]
+    due = [entity for entity, channel in bus.channels.items() if channel.managed and not channel.owners]
     for entity in due:
         bus.channels[entity].retry_at = 0.0
     try:

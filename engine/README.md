@@ -23,9 +23,10 @@ mode" in the integration (log only, evaluate for at least two weeks, then decide
   spectra averaged over the blocks, strongest component between 0.3 and 1.5 Hz (18 to 90
   breaths per minute). The confidence is the share of in-band power in that component that stands
   out above the noise floor.
-- Separately it measures gross motion: the mean change of the blocks over half a second. Strong,
-  regular breathing can exceed that threshold on its own. It does not count as gross motion as long
-  as one steady rhythm in the band explains it.
+- Separately it measures gross motion: the mean change of the blocks over half a second. Strong
+  breathing can exceed that threshold on its own. It does not count as gross motion as long as it has
+  a rhythm in the band and each third of the last 12 s stays within the positions of the other two.
+  Once strong breathing was recognised, leaving those positions is gross motion, however slowly.
 - It reports one of four statuses, and it is strict about one thing: missing or bad data is
   `unusable`, never `no_motion`.
 
@@ -66,9 +67,9 @@ establish live monitoring with this contract. The live prefix is fixed at `check
 | Status | Meaning |
 |---|---|
 | `periodic` | Breathing-like periodic motion with sufficient confidence. |
-| `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. Regular breathing seen from close up is `periodic` instead. |
-| `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion nor a slower regular movement in them. |
-| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, or a regular movement slower than the band (`below_band`). The log names the reason on every change. |
+| `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. Breathing with a rhythm seen from close up is `periodic` instead. |
+| `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion nor a slower regular or an irregular movement in them. |
+| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, a regular movement slower than the band (`below_band`), a movement in the band without a steady rhythm (`irregular`), or a rhythm that the encoder may have made (`keyframes`). The log names the reason on every change. |
 
 Consequences worth knowing on the consuming side:
 
@@ -98,7 +99,9 @@ Consequences worth knowing on the consuming side:
 
 Every setting can be given as an environment variable (`CHECKBABY_` plus the key in upper case), in
 a YAML or JSON file with the same flat keys (`--config FILE` or `CHECKBABY_CONFIG`), or as Home
-Assistant add-on option. Environment wins over the file. Unknown keys in the file are an error.
+Assistant add-on option. Environment wins over the file. Unknown keys in the file and unknown
+`CHECKBABY_` variables are an error. Put text in a YAML file in quotes if it could pass for a number:
+`mqtt_password: 0123` would arrive as 83 and is rejected.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -121,8 +124,8 @@ least three cycles at the lower edge. Windows are limited to 60 s and `stale_aft
 |---|---|---|
 | `window_s` / `min_window_s` | `25` / `12` | Longest stretch analysed / shortest stretch that may be judged. |
 | `band_low_hz` / `band_high_hz` | `0.3` / `1.5` | Breathing band. For a trial on an adult (12 to 18 breaths per minute) use `band_low_hz=0.15` with `min_window_s=20`. |
-| `periodic_confidence` | `0.3` | Confidence needed for `periodic`. |
-| `min_amplitude` | `0.02` | Smallest periodic component, percent of mean brightness. |
+| `periodic_confidence` | `0.3` | Confidence needed for `periodic`. 0.2 to 0.4. |
+| `min_amplitude` | `0.02` | Smallest periodic component, percent of mean brightness. 0.01 to 0.05. |
 | `gross_motion_threshold` | `3.0` | Block change over `motion_lag_s` (0.5 s), percent of mean brightness. |
 | `max_breathing_motion` | `25` | Block change above which even regular movement stays `gross_motion`, percent of mean brightness. |
 | `below_band_low_hz` | `0.08` | Slowest movement that is told apart from drift and gives `unusable` (`below_band`). |
@@ -130,12 +133,20 @@ least three cycles at the lower edge. Windows are limited to 60 s and `stale_aft
 | `saturated_level` / `max_saturated_fraction` | `250` / `0.25` | More than this share of pixels at or above the level: saturated. |
 | `min_contrast` | `3.0` | Spread of the block brightness, percent of mean. Below it nothing could show a movement. |
 | `max_noise` | `0.08` | Pixel noise divided by mean brightness. |
-| `min_fps`, `max_gap_s`, `stale_after_s`, `frozen_after_s` | `4`, `1`, `2`, `5` | Timing rules: effective frame rate, longest gap that is bridged, age of the newest frame, identical frames. |
+| `min_fps`, `max_gap_s`, `stale_after_s`, `frozen_after_s` | `4`, `1`, `2`, `5` | Timing rules: effective frame rate, longest gap that is bridged, age of the newest frame, identical frames (below `min_window_s`). |
 | `peak_halfwidth_hz`, `grid` | `0.1`, `8` | Tolerated wobble of the rate; blocks per axis. |
 
-Credentials are never logged. The RTSP URL appears in logs with its password masked
-(`rtsp://user:***@host/path`), query strings are masked entirely, and error texts from FFmpeg have
-the URL and its password replaced before they are logged.
+The limits of two of these were measured on synthetic scenes. In a picture of low contrast (spread 7 %
+of the mean) 16 % of the reports on a breathing child were `no_motion` with the defaults. With
+`min_amplitude` it stays at 16 % up to 0.05 and is 36 % at 0.1 and 81 % at 0.2; with
+`periodic_confidence` it is 32 % at 0.4 and 40 % at 0.5. In the other direction, a still picture in
+clips of 150 to 400 kbit/s was `periodic` in 0.4 % of the reports at a `periodic_confidence` of 0.2 and
+in 5 % at 0.1, and recognised as `no_motion` in 84 % at a `min_amplitude` of 0.02, 70 % at 0.01 and 32 %
+at 0.
+
+Credentials are never logged. Many cameras take the password in the path or the query of the URL, so
+logs show only its scheme, host and port (`rtsp://host:554/***`). Every part of the user name, password,
+path and query is replaced in error texts from FFmpeg before they are logged.
 
 ## Running with Docker
 
@@ -151,8 +162,12 @@ docker run --rm \
 ```
 
 Or copy `compose.example.yaml`, adjust it and put `CHECKBABY_MQTT_PASSWORD=...` into a `.env` file
-next to it. The image runs as a non-root user and works with a read-only root file system. No
-image is published yet; build it yourself.
+next to it. The image works with a read-only root file system. The container starts as root, reads its
+configuration, changes to uid 10001 before it opens any connection, and stops if it cannot. With
+`--user 10001:10001` it never is root; the configuration file then has to be readable for that user.
+**With `cap_drop: ALL` that setting is needed**, because root without capabilities cannot change to
+another user: add `user: "10001:10001"` to an older copy of the compose file. No image is published
+yet; build it yourself.
 
 Set `CHECKBABY_RTSP_URL=synthetic://40` for a test pattern. It uses its own MQTT client ID and
 `checkbaby/lab/engine/<engine_id>/state` and `/availability`. The integration shows a simulation
@@ -169,9 +184,14 @@ installed or run under the Supervisor.** The manifest follows the documented for
 Known open points:
 
 - An add-on repository needs a `repository.yaml` at the repository root; that file does not exist yet.
-- The engine reads the add-on options from `/data/options.json`. The image runs as uid 10001; if the
-  Supervisor writes that file readable for root only, the engine cannot read it and the Dockerfile
-  needs a different user for the add-on build.
+- The Supervisor writes the add-on options to `/data/options.json`, readable for root only. The engine
+  reads them as root and then changes to uid 10001. This was tested with a file of that mode and a
+  process started as root, not with a real Supervisor.
+- `rtsp_url` has no default and has to be filled in; the add-on stops with a message until it is.
+  `127.0.0.1` is refused, because inside the add-on that is the add-on itself. Use the host name of the
+  add-on that serves the stream, for example `rtsp://ccab4aaf-frigate:8554/nursery_sub` for the go2rtc
+  inside the Frigate add-on (host name from memory, check it on the page of that add-on), or the
+  address of the camera.
 - The broker is configured by hand (`mqtt_host` defaults to `core-mosquitto`); the Supervisor's
   MQTT service discovery is not used.
 - Only `amd64` and `aarch64` are listed, because PyAV publishes binary wheels for those.
@@ -197,8 +217,20 @@ Known open points:
   adults trying the engine on themselves with the default band.
 - **Aliasing:** a vibration faster than half the camera frame rate can still alias into the band
   at acquisition. Keeping the native cadence avoids introducing another downsampling step.
-- **H.264 keyframe pulsing:** some cameras change the picture slightly at every keyframe, every one
-  to four seconds. That is periodic and in the band. Not examined yet.
+- **Keyframe pulsing:** at a low bitrate the picture jumps a little at every keyframe, usually every one
+  to four seconds. That is periodic and in the band. A rhythm at a multiple of half the keyframe rate
+  that is no stronger than those jumps can make is `unusable` (`keyframes`), so very weak breathing at
+  such a rate is `unusable` too. In 157 still clips (H.264 and MPEG-4, 46 to 403 kbit/s) this left 32
+  false `periodic` reports of 533. The rest come from the bitrate control of the encoder, only at
+  100 kbit/s and below.
+- **Low bitrate hides stops:** the slow changes of a compressed still picture can look like a movement
+  below the band (`below_band`), and a stop then does not count. In synthetic clips (640 x 360, 10 fps,
+  region of 40 x 30 % of the picture) Home Assistant's rule counted 3 of 23 stops at 100 kbit/s, 7 of
+  24 at 200 kbit/s and all 12 at 400 kbit/s.
+- **Camera settings that follow from this:** for a sub-stream of 640 x 360 at 10 fps set at least
+  200 kbit/s, better 400 kbit/s, and a keyframe interval of about 0.5 s, which is 120 per minute and
+  outside the breathing band. If the camera cannot do that, raise the bitrate rather than lengthen the
+  interval. These numbers come from two software encoders, not from real cameras.
 - **Frozen picture versus perfectly still scene:** identical frames for 5 s are `unusable`
   (`frozen`), on the assumption that a live sensor always has some noise. A camera whose noise
   reduction and encoder deliver bit-identical frames of a still scene would therefore be `unusable`
@@ -206,6 +238,24 @@ Known open points:
 - **Rates outside 18 to 90 per minute** are not meant to be reported as `periodic`. A regular
   movement of 6 to 18 per minute is `unusable` (`below_band`) and never `no_motion`. Below 6 per
   minute it cannot be told apart from drift and can be `no_motion`.
+- **Irregular breathing:** when the length of the breaths varies by 20 % or more, there is often no single
+  rate to report. If at least half of the in-band power of the last 12 s is one common pattern across
+  the blocks, the status is `unusable` (`irregular`) instead of `no_motion`. This has a price: Home
+  Assistant only counts a stop after it has seen `periodic` with nothing `unusable` in between, so some
+  stops right after irregular breathing are missed. In 480 synthetic scenes (25 to 75 per minute, 0.1 to
+  1.2 px, breath length varying by 0 to 40 %) breathing children caused 4 false alerts by Home
+  Assistant's 20 s rule; without this check it was 22. The check on its own lost 9 of the 387 stops
+  that were found within 70 s before: 1 of 308 when the breaths varied by up to 20 %, but **8 of 79,
+  one in ten, when they varied by 30 to 40 %.** Of those children only 82 of 130 stops are found at
+  all. Weak irregular breathing in a noisy picture can still be `no_motion`.
+- **Strong breathing** (more than about 1 px) that varies a lot can still be `gross_motion`, for example
+  after one deep breath, and a stop after it then does not count. In 300 synthetic scenes (1 to 3 px,
+  25 to 75 per minute) 280 stops were found within 70 s: 235 of 240 when the breath length varied by up
+  to 15 %, 45 of 60 at 20 %.
+- **A slow turn right after strong breathing** is usually recognised because the child leaves its
+  earlier position. In 7 of 200 synthetic scenes (turns and shifts lasting 0.4 to 8 s) it was not, and
+  the still picture afterwards looked like a stop. After weak breathing a turn slower than about 1 px
+  per second is not recognised at all.
 - **Lighting changes** of the whole region (exposure steps, a lamp, day/night switch) are
   normalised out; a shadow or light moving across part of the region is not.
 - **Latency:** see "Consequences" above. With the integration's own waiting time on top, a hint can
@@ -239,9 +289,14 @@ Tested, automatically (`pytest`, synthetic data only):
   reported as breathing.
 - Breathing that stops becomes `no_motion` within the window length plus 3 s, also when it was
   strong enough to exceed the gross motion threshold (0.3 to 1.5 px at 25, 40 and 60 per minute).
+- Irregular breathing (breath length varying by 20 to 40 %) is hardly ever `no_motion`, its stop is, and
+  a still scene after low-bitrate MPEG-4 compression is not taken for irregular breathing.
+- A still scene that pulses with the keyframes of a low-bitrate MPEG-4 stream is not `periodic`;
+  breathing at exactly the keyframe rate still is.
 - Movement at 6 to 20 per minute is never `no_motion`. Settling after a movement is.
 - Gross motion, a single twitch and a slow turn are reported as `gross_motion`, and breathing is
-  found again afterwards.
+  found again afterwards. Strong breathing whose breaths vary by 5 to 10 % is `periodic`, its stop is
+  `no_motion`, and a child that leaves its position after it is `gross_motion`, also within 10 s.
 - Too little data, dark, saturated, contrast-free and very noisy pictures, a stalled stream, low or
   irregular frame rates, timestamps that repeat or jump back and a frozen picture all give
   `unusable`. A randomised test lets a breathing child run through dark, saturated, noisy, frozen
@@ -252,14 +307,16 @@ Tested, automatically (`pytest`, synthetic data only):
 - RTSP reader against a fake container: native cadence, backlog recovery, grayscale conversion, region crop,
   reconnect with backoff, masked URLs in logs. One test decodes a generated MPEG-4 file with the
   real PyAV.
+- Giving up root: a process started as root reads a file with mode 0600, continues as uid 10001 and
+  cannot go back; it stops if any step fails.
 - Configuration from environment and file, validation, and that credentials appear in no log line
   or `repr`.
 
 Tested once by hand, not part of the test suite (versions: Python 3.13, numpy 2.5.5, PyAV 19.0.2,
 paho-mqtt 2.2.0, PyYAML 6.0.4, Mosquitto 2.1.4, MediaMTX 1.21.4):
 
-- The image built from this Dockerfile (with the base image pulled through a registry mirror) ran
-  as uid 10001 with a read-only root file system against a Mosquitto broker with password
+- An earlier version of the image, which started as uid 10001 (with the base image pulled through a
+  registry mirror), ran with a read-only root file system against a Mosquitto broker with password
   authentication, using the synthetic source: state messages arrived, `offline` was published on
   `docker stop` (exit code 0), the last will fired on `docker kill`, availability was retained.
 - The RTSP reader read a synthetic H.264 stream (320 x 240, 10 fps) over RTSP/TCP from a local
@@ -275,7 +332,7 @@ Not tested:
   The thresholds will need tuning; that is what the shadow mode is for.
 - go2rtc as the RTSP server, RTSP over UDP, RTSP authentication, streams with B-frames or with
   missing presentation timestamps (handled in code, exercised only with a fake).
-- The Home Assistant add-on packaging (see above).
+- The Home Assistant add-on packaging (see above), and the image since it starts as root.
 - Long runs: memory use and clock drift over days, behaviour across broker restarts.
 - CPU load on small hardware. On the development machine the analysis itself takes about 0.3 ms per
   frame and 1 ms per evaluation; decoding the stream was not measured.

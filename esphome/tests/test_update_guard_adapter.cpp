@@ -119,6 +119,25 @@ void test_status_after_rollback_and_without_rollback_support() {
   CHECK(old_bootloader.safe_mode.marks == 1 && test_rollbacks == 0);
 }
 
+// A second radar hub in the same image has no guard of its own. Its silence must
+// not undo the update that the guarded hub has already confirmed.
+void test_hub_without_guard_leaves_the_image_alone() {
+  Rig rig(ESP_OTA_IMG_PENDING_VERIFY);
+  CheckBabyMR60BHA2Component other;
+  esphome::text_sensor::TextSensor other_status;
+  other.set_update_status_text_sensor(&other_status);
+  other.setup();
+  CHECK(other_status.state == "Ready");
+  rig.api.subscribed = true;
+  while (esphome::millis() < 700000) {
+    rig.until(esphome::millis() + 100, true);
+    other.loop();
+  }
+  CHECK(rig.status.state == "Update confirmed" && rig.safe_mode.marks == 1);
+  CHECK(other_status.state == "Ready" && other_status.publications == 1);
+  CHECK(other.timeouts.empty() && test_rollbacks == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -127,6 +146,7 @@ int main() {
   test_update_without_home_assistant_rolls_back();
   test_ordinary_boot_needs_neither();
   test_status_after_rollback_and_without_rollback_support();
+  test_hub_without_guard_leaves_the_image_alone();
   std::puts("Update guard adapter tests passed");
   return 0;
 }
