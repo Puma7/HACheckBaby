@@ -19,7 +19,7 @@ For the December review, see the [issue register with tests and pending bench ch
 | **Package 4 – 3D models** | Bench only | Separate mesh and nominal envelope checks. Assembly and load validation pending. |
 | **Phase C** | Open | [Bench protocol](../../hardware/README.md) |
 | **Phase D** | Open | Keep alerts in shadow mode. No duration or coverage threshold validates live use. |
-| **Phase E – v1.0 & Community Standard** | Open | ESP Web Tools browser flasher, custom Lovelace card, 2×2 AI contact sheet, HACS default catalog, regulatory review, upstream Seeed PRs only after hardware validation |
+| **Phase E – v1.0 & Community Standard** | In progress | Built: installer page for the radar firmware (not yet tried on a kit) and the CheckBaby page and card. Open: 2×2 AI contact sheet, HACS default catalog, regulatory review, upstream Seeed PRs only after hardware validation |
 
 ---
 
@@ -74,5 +74,5 @@ All **5 P0**, **7 P1**, and **P2** core/integration findings — plus **11 addit
 
 - **Phase C.** Use an independently driven test target, synchronized timestamps and a separate reference. Include stillness, vibration, a second target, dropouts, reconnection and late reports. Never involve a child or breathing exercises in acceptance testing. [Bench protocol](../../hardware/README.md).
 - **Phase D.** Keep alerts in shadow mode. No duration or coverage threshold validates live use.
-- **Phase E (v1.0):** ESP Web Tools browser flasher, custom Lovelace card, 2×2 AI contact sheet, HACS default catalog.
+- **Phase E (v1.0):** 2×2 AI contact sheet, HACS default catalog. The browser installer and the card are built.
 - **Upstream policy:** Do **not** open issues or PRs against `Seeed-Projects/Seeed-mmWave-library` or `limengdu/MR60BHA2_ESPHome_external_components` until every finding is reproduced on real MR60BHA2 hardware and backed by captured UART logs (`mr60bha2-cli replay`).

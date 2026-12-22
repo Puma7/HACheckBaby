@@ -18,7 +18,7 @@ Die [Übersicht der Issues mit Tests und offenen Prüfstandsmessungen](issue-rev
 | **Paket 3 – Benachrichtigungen, Frigate 0.17, KI-Benchmark, Beispiele & CI/Labor** | **Umgesetzt** | `push_image`-Toggle, Android-TTS-Fallback (`alarm_stream_max`), Cross-Modal-`no_breathing_ai`-Kontext, Frigate `status/audio` + `audio/state`, `scripts/benchmark_ai.py`, Dashboards/Beispiele, Labor-Fix (`ubuntu-24.04` + Mosquitto-Stderr), lokal gegen reales HA 2026.12.1 + Mosquitto verifiziert |
 | **Phase C** | Offen | [Prüfplan](../../hardware/README.de.md) |
 | **Phase D** | Offen | Alarme im Schattenmodus belassen. Keine Laufzeit oder Abdeckungsquote validiert den Live-Einsatz. |
-| **Phase E – v1.0 & Community-Standard** | Offen | ESP-Web-Tools Browser-Flasher, Lovelace-Babyphone-Karte, 2×2-KI-Kontaktbogen, HACS-Standardliste, rechtliche MDR-Prüfung, Upstream-Seeed-Beiträge erst nach Hardware-Validierung |
+| **Phase E – v1.0 & Community-Standard** | Begonnen | Gebaut: Installationsseite für die Radar-Firmware (noch nicht an einem Kit ausprobiert) sowie CheckBaby-Seite und Karte. Offen: 2×2-KI-Kontaktbogen, HACS-Standardliste, rechtliche MDR-Prüfung, Upstream-Seeed-Beiträge erst nach Hardware-Validierung |
 
 ---
 
@@ -191,8 +191,8 @@ Begrenzung auf eine Person. 2D-Filter und Abstandsfenster identifizieren die Sig
 Alarme im Schattenmodus belassen. Keine Laufzeit oder Abdeckungsquote validiert den Live-Einsatz.
 
 ### Phase E – v1.0 & Offener Standard für Eltern weltweit
-- **ESP Web Tools One-Click-Flasher** (GitHub Pages): MR60BHA2 per USB-C anschließen, im Browser in 2 Minuten flashen.
-- **Eigene Lovelace-Babyphone-Karte:** Live-Video + Zustand + Vital-Status/SNR + Ein-Tap-Quittierung/Privatmodus.
+- **ESP Web Tools One-Click-Flasher** (GitHub Pages, gebaut, noch nicht an einem Kit ausprobiert): MR60BHA2 per USB-C anschließen, im Browser in 2 Minuten flashen.
+- **Eigene Lovelace-Babyphone-Karte** (gebaut): Live-Video + Zustand + Vital-Status/SNR + Ein-Tap-Quittierung/Privatmodus.
 - **Safe-Sleep-KI 2.0:** Optionaler 2×2-Kontaktbogen (4 Frames im 2-s-Abstand in einem API-Call) + Community-Puppen-Benchmark.
 - **Verifizierte Hardware-Liste & HACS-Standardliste.**
 
