@@ -4,7 +4,7 @@
 
 Frigate does the listening and watching: it detects crying in the camera's audio, measures the sound level and detects motion. CheckBaby does no audio or video processing itself. It subscribes to what Frigate publishes over MQTT and decides what that means for the child.
 
-The MQTT topics below are the ones in the code. They follow the Frigate documentation and have not been checked against a running Frigate yet. If your Frigate version publishes something different, CheckBaby reports a monitoring problem instead of staying silent, and the topic and payload you see are the most useful thing to put into a bug report.
+The MQTT topics below are the ones in the code. They follow the Frigate documentation and were compared with the source code of Frigate 0.16.4, 0.17.2 and 0.18.4 in December 2026, but not checked against a running Frigate yet. If your Frigate version publishes something different, CheckBaby reports a monitoring problem instead of staying silent, and the topic and payload you see are the most useful thing to put into a bug report.
 
 ## What CheckBaby reads
 
@@ -17,10 +17,15 @@ The MQTT topics below are the ones in the code. They follow the Frigate document
 | `<prefix>/<camera>/audio/yell` *(and `…/scream`)* | `ON` / `OFF` | Screaming is being heard. Frigate's default audio label map calls screaming `yell`; `scream` is still subscribed for custom maps. Counts like crying, with a shorter confirmation time. |
 | `<prefix>/<camera>/audio/cough` | `ON` / `OFF` | Coughing. Each change to `ON` counts as one coughing bout for the sensor "Coughing tonight" and the night report. Never raises an alert. |
 | `<prefix>/<camera>/audio/dBFS` | a number | Sound level. Feeds the level sensor, the learned noise floor and "loud". Exact `0.0` dBFS (Frigate's value for digital silence / a muted microphone) does not count as loud, and triggers `microphone` after ten minutes. Also the watchdog's proof that sound is arriving. |
-| `<prefix>/<camera>/status/audio`, `<prefix>/<camera>/audio/state` | `online` / `offline` / `disabled`, `ON` / `OFF` | Optional (Frigate 0.17+): marks `audio_level` unhealthy right away when the audio pipeline drops offline or is switched off. Clearing the fault still requires live `dBFS` values. |
+| `<prefix>/<camera>/status/audio`, `<prefix>/<camera>/audio/state` | `online` / `offline` / `disabled`, `ON` / `OFF` | Optional (Frigate 0.17+): marks `audio_level` unhealthy right away when the audio pipeline drops offline or is switched off. Clearing the fault still requires live `dBFS` values. Frigate says `online` only once; if that was missed, ten seconds of live `dBFS` values clear the fault too. |
+| `<prefix>/audio_detections` | JSON: what is being heard, per camera | Optional (Frigate 0.17+): the answer to `<prefix>/onConnect`. It can only add crying or screaming, never end it. |
 | `<prefix>/<camera>/motion` | `ON` / `OFF` | Movement in the picture. |
 | `<prefix>/<camera>/person` | a count | Only if "A person seen by the camera counts as a caregiver" is on: a count above zero means someone is with the child. |
 | `<prefix>/<zone>/cat`, `<prefix>/<zone>/dog` | a count | Only if a bed zone is set: a count above zero raises the warning "Pet in bed". |
+
+**CheckBaby sends one message:** an empty one to `<prefix>/onConnect`, whenever Frigate reports `online` or Home Assistant connects. Frigate 0.17 and newer answers with what it hears at that moment, so crying that began while Home Assistant or the connection was down is known. Frigate 0.16 does not answer this; there, such crying is noticed only when Frigate reports it anew. The rising sound level still counts as "loud".
+
+**When Frigate restarts or loses the connection,** CheckBaby forgets that somebody was crying, moving or in the bed until Frigate says so again. An alert that nobody has answered stays.
 
 Payloads that cannot be read (not a number where a number is expected) are ignored.
 

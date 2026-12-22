@@ -103,7 +103,7 @@ from .decisions import DECISION_MODEL, build_request, read_decisions
 from .function_test import DURATION_S as FUNCTION_TEST_S
 from .report import morning_report_text, night_report, night_report_text, quick_check_text
 from .settings import Settings
-from .signals import VITAL_STALE_S, Flag, engine_observation
+from .signals import AUDIO_FAULT_DISPROVED_S, VITAL_STALE_S, Flag, engine_observation, frigate_heard
 from .texts import assessment_text, auto_arm_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
 from .types import AlertKind, AlertLevel, Audience, AutoArmMode, ChildState, Stage
@@ -574,8 +574,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if self._stopping or generation != self._subscribe_generation:
                 return
             topic = str(message.topic)
-            if message.retain and topic.endswith(("/person", "/motion", "/audio/dBFS")):
+            if message.retain and topic.endswith(("/person", "/motion", "/audio/dBFS", "/audio_detections")):
                 return
+            if not message.retain and topic.endswith("/available"):
+                # Frigate has just connected or gone. It may stop without saying "offline", so
+                # a live "online" can be the only sign that an OFF was lost in between.
+                self._forget_suppressors(self._now())
             # State frames must be live. Retained availability, by contrast, is intentional.
             retained = message.retain and topic.startswith(f"{DEFAULT_ENGINE_PREFIX}/") and topic.endswith("/state")
             handler("" if retained else str(message.payload), self._now())
@@ -600,7 +604,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
             return _handle
 
-        audio_faults: dict[str, bool] = {}
+        # When Frigate last said so. It says the all-clear only once, which can be missed.
+        audio_faults: dict[str, float] = {}
 
         def level(payload: str, now: float) -> None:
             try:
@@ -610,7 +615,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if not math.isfinite(value):
                 return
             signals.set_level(value, self.settings.noise_margin_db, now)
-            if not any(audio_faults.values()):
+            if audio_faults and now - max(audio_faults.values()) >= AUDIO_FAULT_DISPROVED_S:
+                audio_faults.clear()
+            if not audio_faults:
                 watchdog.set_healthy(SOURCE_AUDIO, True, now)
 
         engine_online = False
@@ -659,13 +666,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         def frigate_availability(payload: str, now: float) -> None:
             online = payload.strip().lower() == "online"
             watchdog.set_healthy(SOURCE_FRIGATE, online, now)
-            if not online:
+            if online:
+                self.config_entry.async_create_background_task(
+                    self.hass, self._async_ask_frigate(f"{prefix}/onConnect"), f"{DOMAIN} ask Frigate"
+                )
+            else:
                 self._forget_suppressors(now)
 
+        prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip().strip("/")
         if place.frigate_camera:
-            prefix = str(self._options(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip().strip("/")
             camera = f"{prefix}/{place.frigate_camera}"
-            topics[f"{prefix}/available"] = frigate_availability
             topics[f"{camera}/audio/crying"] = flag(signals.crying.set)
             # Frigate's audio label map uses "yell" for screaming/shrieking/wailing;
             # keep listening to "scream" too for custom maps and existing setups.
@@ -680,6 +690,18 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
             topics[f"{camera}/audio/yell"] = flag(scream("yell"))
             topics[f"{camera}/audio/scream"] = flag(scream("scream"))
+
+            def heard(payload: str, now: float) -> None:
+                # The answer to the question asked when Frigate is there: crying that began
+                # while nobody listened. It only ever adds: a Frigate that has just started
+                # hears nothing yet, which is no evidence of quiet.
+                labels = frigate_heard(payload, str(place.frigate_camera))
+                if "crying" in labels:
+                    signals.crying.set(True, now)
+                for label in labels & {"yell", "scream"}:
+                    scream(label)(True, now)
+
+            topics[f"{prefix}/audio_detections"] = heard
             topics[f"{camera}/audio/cough"] = flag(monitor.set_cough)
             topics[f"{camera}/audio/dBFS"] = level
 
@@ -690,10 +712,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 def _handle(payload: str, now: float) -> None:
                     state = payload.strip().lower()
                     if state in ("offline", "disabled", "off"):
-                        audio_faults[key] = True
+                        audio_faults[key] = now
                         watchdog.set_healthy(SOURCE_AUDIO, False, now)
                     elif state in ("online", "on"):
-                        audio_faults[key] = False
+                        audio_faults.pop(key, None)
 
                 return _handle
 
@@ -714,12 +736,24 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
                 for animal in ("cat", "dog"):
                     topics[f"{prefix}/{place.bed_zone}/{animal}"] = count(pet(animal))
+            # Last: its first message asks a question whose answer comes on a topic above.
+            topics[f"{prefix}/available"] = frigate_availability
         if place.engine_id:
             engine = f"{DEFAULT_ENGINE_PREFIX}/{place.engine_id}"
             topics[f"{engine}/availability"] = engine_availability
             topics[f"{engine}/state"] = engine_state
             topics[f"checkbaby/lab/engine/{place.engine_id}/availability"] = simulated
         return topics
+
+    async def _async_ask_frigate(self, topic: str) -> None:
+        """Let Frigate (0.17+) say what it hears right now; it reports only changes on its own."""
+        from homeassistant.components import mqtt  # noqa: PLC0415 - only needed with MQTT sources
+
+        try:
+            await mqtt.async_publish(self.hass, topic, "")
+        except HomeAssistantError as err:
+            # The connection is gone again. The next one brings "online", and with it this question.
+            _LOGGER.debug("Frigate could not be asked: %s", err)
 
     def _problem(self, name: str, active: bool, now: float, *, minor: bool = False) -> None:
         """Track an exceptional condition only while it exists."""

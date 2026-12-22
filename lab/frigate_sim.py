@@ -16,6 +16,7 @@ then type commands such as `cry on`, `cry off`, `scream on`, `motion on`,
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import random
 import threading
@@ -39,18 +40,33 @@ class FrigateSim:
         self._host = host
         self._port = port
         self._sound = True
+        self._heard: set[str] = set()
         self._online = True
         self._stop = threading.Event()
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"frigate-sim-{camera}")
         self._client.will_set(f"{prefix}/available", "offline", retain=True)
         self._client.on_connect = self._on_connect
+        self._client.message_callback_add(f"{prefix}/onConnect", self._answer)
         self._client.reconnect_delay_set(min_delay=1, max_delay=3)
         self._thread = threading.Thread(target=self._levels, daemon=True)
 
     def _on_connect(self, client: mqtt.Client, *args: object) -> None:
         # Also after a broker restart: say again that Frigate is there.
+        client.subscribe(f"{self.prefix}/onConnect")
         if self._online:
             client.publish(f"{self.prefix}/available", "online", retain=True)
+
+    def _answer(self, *args: object) -> None:
+        """Frigate 0.17+ says what it hears right now when somebody asks."""
+        heard = {label: {"id": "lab", "score": 0.9, "last_detection": time.time()} for label in self._heard}
+        self._client.publish(f"{self.prefix}/audio_detections", json.dumps({self.camera: heard}))
+
+    def _hear(self, label: str, on: bool) -> None:
+        if on:
+            self._heard.add(label)
+        else:
+            self._heard.discard(label)
+        self._client.publish(self._topic(f"audio/{label}"), "ON" if on else "OFF")
 
     def start(self) -> None:
         """Connect and begin publishing sound levels."""
@@ -83,12 +99,12 @@ class FrigateSim:
     def cry(self, on: bool) -> None:
         """Frigate hears (or stops hearing) crying; the level follows."""
         self.level = -18.0 if on else -50.0
-        self._client.publish(self._topic("audio/crying"), "ON" if on else "OFF")
+        self._hear("crying", on)
 
     def scream(self, on: bool) -> None:
         """Frigate hears (or stops hearing) a scream (Frigate's default audio label is yell)."""
         self.level = -10.0 if on else -50.0
-        self._client.publish(self._topic("audio/yell"), "ON" if on else "OFF")
+        self._hear("yell", on)
 
     def motion(self, on: bool) -> None:
         """Frigate sees (or stops seeing) motion."""
@@ -110,6 +126,18 @@ class FrigateSim:
         """Frigate goes down or comes back."""
         self._online = on
         self._client.publish(f"{self.prefix}/available", "online" if on else "offline", retain=True)
+
+    def reconnect(self, *, restarted: bool) -> None:
+        """Leave the broker without a word, as Frigate up to 0.17 does, and come back.
+
+        A Frigate that was restarted has forgotten what it heard.
+        """
+        self._client.disconnect()
+        self._client.loop_stop()
+        if restarted:
+            self._heard.clear()
+        self._client.reconnect()
+        self._client.loop_start()
 
 
 def _interactive() -> None:
