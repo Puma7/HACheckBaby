@@ -281,14 +281,14 @@ def comes_from_keyframes(
     moves the picture between the keyframes as well, and is stronger.
     """
     at = np.flatnonzero(keyframes)
-    if at.size < 2 or at.size == t.size:
+    pulse = keyframes[1:]  # the changes that lead to a keyframe
+    if at.size < 2 or pulse.all():
         return False
     keyframe_rate = 60.0 * (at.size - 1) / float(t[at[-1]] - t[at[0]])
     multiple = 0.5 * max(1, round(2.0 * found.rate / keyframe_rate))
     if abs(found.rate - multiple * keyframe_rate) > 60.0 / float(t[-1] - t[0]):
         return False
     change = (np.diff(features, axis=0) ** 2).mean(axis=1)
-    pulse = keyframes[1:]
     jump = float(np.sqrt(max(0.0, change[pulse].mean() - change[~pulse].mean())))  # RMS beyond an ordinary frame
     return found.amplitude < KEYFRAME_SHARE * jump
 
@@ -369,7 +369,7 @@ class BreathingAnalyzer:
         last = self._last_ts
         if last is not None and not 0.0 < ts - last <= cfg.max_gap_s:
             # Gap, duplicate or clock jump: never bridge it.
-            self._samples.clear()
+            self._forget_samples()
             self._previous = self._same_since = None
         features, noise_motion, self._fault = _measure(image, cfg)
         self._last_ts = ts  # used for gaps and frozen runs only
@@ -384,10 +384,10 @@ class BreathingAnalyzer:
             if self._same_since is not None and ts - self._same_since >= cfg.frozen_after_s:
                 features, self._fault = None, "frozen"
         if features is None:
-            self._samples.clear()
+            self._forget_samples()
             return
         if self._samples and self._samples[-1].features.shape != features.shape:
-            self._samples.clear()
+            self._forget_samples()
         motion, reference = 0.0, None
         if self._samples:
             reference = self._samples[0]
@@ -403,6 +403,11 @@ class BreathingAnalyzer:
         self._samples.append(_Sample(ts, features, motion, gross, limit, keyframe))
         while self._samples[0].ts < ts - cfg.window_s:
             self._samples.popleft()
+
+    def _forget_samples(self) -> None:
+        """Start anew. Where breathing moved the picture before says nothing about what follows."""
+        self._samples.clear()
+        self._breathing = None
 
     def evaluate(self, now: float) -> Result:
         """Judge the frames seen so far, as of ``now`` (same clock as the frames)."""

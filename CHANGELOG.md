@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Fixed
+
+- **"Pet in bed" stays until somebody answers**, also when Frigate or Home Assistant restarts or the connection is lost (#160). Until now the restart took an unanswered alert off the phones and switched the local alarm off, although the cat could still be there.
+- **Privacy mode deletes the short video of a warning at once**, also while a test or smoke alert goes on, and also if privacy mode was on only for a moment during the recording (#158).
+- **The page for parents hides the camera picture while it is offline** (#159). Until now it went on showing the camera it knew last, although another bed could be active or privacy mode could be on by then.
+- **Low phone batteries** (#163): a phone whose app reports nothing for a moment is not told a second time, in babysitter mode the babysitters' phones are told as well, and after a change of the sleep place the page names the right sensors at once.
+- If a sleep place is deleted while its sound plays on the speaker, the speaker is stopped and follows the place that is left (part of #161).
+- **Local alarm** is no longer reported as "on" for a moment when none is configured any more (#162).
+- Diagnostics name the level of the shown alert instead of a number (#164). A second radar without `update_guard` no longer lists one in its log (#165).
+- The documentation says that critical alerts are repeated less often after ten minutes, and which right `notify` and `with_ai` need (#167).
+
+### Video engine 0.2.3
+
+- **After a dark, frozen or missing picture**, strong breathing seen before it is forgotten (#157). A still scene could be reported as `gross_motion` for up to three seconds.
+- No more warnings about an "empty slice" in the log for streams that consist only of keyframes (#166).
+
 ## 0.2.0
 
 **In short:** this version is about nights in which something goes wrong. Alerts reach you after a tap half asleep, after a restart and with an almost empty phone; nothing stays switched on that nobody needs; and CheckBaby says more often what it cannot know. After updating, restart Home Assistant and press **Test alert** once. New in everyday use: crying that goes on warns again 10 minutes after **Seen**. If you run the video engine as a container of your own, read "Before upgrading" in its section. If you update from 0.0.6, read the sections for 0.1.0 and 0.0.7 as well. Keep the breathing-movement alert off: nothing here has been tried on a child, and most of it was tested only with simulated devices.

@@ -25,7 +25,7 @@ Die MQTT-Themen unten sind die aus dem Code. Sie folgen der Frigate-Dokumentatio
 
 **CheckBaby sendet eine einzige Nachricht:** eine leere an `<präfix>/onConnect`, immer wenn Frigate `online` meldet oder Home Assistant sich verbindet. Frigate ab 0.17 antwortet mit dem, was es in diesem Moment hört. So ist auch Weinen bekannt, das begann, während Home Assistant oder die Verbindung weg war. Frigate 0.16 antwortet darauf nicht; dort fällt solches Weinen erst auf, wenn Frigate es neu meldet. Der gestiegene Geräuschpegel zählt trotzdem als „laut“.
 
-**Wenn Frigate neu startet oder die Verbindung verliert,** vergisst CheckBaby, dass jemand weint, sich bewegt oder im Bett ist, bis Frigate es wieder meldet. Ein Alarm, auf den niemand reagiert hat, bleibt bestehen.
+**Wenn Frigate neu startet oder die Verbindung verliert,** vergisst CheckBaby, dass jemand weint, sich bewegt oder im Bett ist, bis Frigate es wieder meldet. Ein Alarm, auf den niemand reagiert hat, bleibt bestehen. „Haustier im Bett“ endet dann, wenn jemand auf „Gesehen“ tippt oder Frigate das Bett eine Minute lang als leer gemeldet hat: Direkt nach dem Start meldet Frigate ein leeres Bett, bevor es hingesehen hat.
 
 Nutzlasten, die sich nicht lesen lassen (keine Zahl, wo eine Zahl erwartet wird), werden ignoriert.
 

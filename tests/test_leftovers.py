@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE, EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Context, CoreState, HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError, Unauthorized, UnknownUser
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 import pytest
@@ -101,6 +102,30 @@ async def test_a_siren_no_longer_configured_is_switched_off_once_it_can_be(
     await _settle(hass)
     assert _state(hass, SIREN) == "off"
     assert entry.runtime_data.coordinator.notifier.pending_outputs() == []
+
+
+async def test_without_a_local_alarm_none_is_reported_as_on(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Calls, local_alarm: Calls
+) -> None:
+    """The siren, no longer in the options, cannot be switched off at first, and the alert goes on (#162)."""
+    entry = await _armed(hass)
+    hass.states.async_set(CRY, "on")
+    await advance(hass, freezer, 120)
+    await _settle(hass)
+    assert entry.runtime_data.coordinator.notifier.local_on
+
+    async def refuse(call: ServiceCall) -> None:
+        raise HomeAssistantError("not now")
+
+    hass.services.async_register("homeassistant", "turn_off", refuse)
+    hass.config_entries.async_update_entry(entry, options={CONF_NOTIFY_SERVICES: [PARENT_A]})
+    await _settle(hass)
+    coordinator = entry.runtime_data.coordinator
+    for _ in range(20):
+        await advance(hass, freezer, 2)
+        await _settle(hass)
+        assert coordinator.monitor.alerts.local_wanted()
+        assert not coordinator.notifier.local_on
 
 
 async def test_a_lamp_that_was_on_before_the_alert_stays_on(
@@ -233,6 +258,50 @@ async def test_the_relay_ends_when_home_assistant_stops(
     assert len(stop) == 1
 
 
+async def test_a_relay_that_ended_with_home_assistant_is_not_taken_for_playing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Calls, hass_storage: dict[str, Any]
+) -> None:
+    """While it stops, Home Assistant writes what is stored only at the very end (#161)."""
+    async_mock_service(hass, "media_player", "play_media")
+    async_mock_service(hass, "media_player", "media_stop")
+    entry = await _relaying(hass, freezer)
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.relay.player == PLAYER
+    for state, event in (
+        (CoreState.stopping, EVENT_HOMEASSISTANT_STOP), (CoreState.final_write, EVENT_HOMEASSISTANT_FINAL_WRITE),
+    ):
+        hass.set_state(state)
+        hass.bus.async_fire(event)
+        await _settle(hass)
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["relay_player"] is None
+    hass.set_state(CoreState.running)
+
+
+async def test_the_speaker_of_a_deleted_sleep_place_is_stopped(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Calls
+) -> None:
+    """It could not be stopped before, and the place that is left is loud as well."""
+    play = async_mock_service(hass, "media_player", "play_media")
+    stops: list[ServiceCall] = []
+
+    async def stop(call: ServiceCall) -> None:
+        stops.append(call)
+        if len(stops) == 1:
+            raise HomeAssistantError("not now")
+
+    hass.services.async_register("media_player", "media_stop", stop)
+    entry = await _relaying(hass, freezer, places=[
+        ("Crib", {**PLACE, CONF_AUDIO_URL: "http://x/crib"}),
+        ("Pram", {CONF_CRY_ENTITY: OTHER_CRY, CONF_AUDIO_URL: "http://x/pram"}),
+    ])
+    hass.states.async_set(OTHER_CRY, "on")
+    hass.config_entries.async_remove_subentry(entry, next(iter(entry.subentries)))
+    await _settle(hass)
+    await advance(hass, freezer, 40)
+    await _settle(hass)
+    assert [call.data["media_content_id"] for call in play] == ["http://x/crib", "http://x/pram"]
+
+
 async def test_nobody_is_told_of_a_stop_while_nothing_is_monitored(hass: HomeAssistant, pushes: Calls) -> None:
     await setup(hass, make_entry(place=PLACE))
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
@@ -277,6 +346,45 @@ async def test_a_video_recorded_into_privacy_mode_is_deleted(
     assert camera.calls
     assert AlertKind.TEST in coordinator.monitor.alerts.active
     assert not _files(tmp_path)
+
+
+async def test_privacy_mode_deletes_the_video_of_an_alert_that_goes_on(
+    hass: HomeAssistant, camera: Camera, pushes: Calls, tmp_path: Any  # noqa: F811
+) -> None:
+    entry = await _armed(hass, options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_PUSH_CLIP: True})
+    coordinator = entry.runtime_data.coordinator
+    coordinator.test_alert(AlertLevel.WARNING)
+    await _settle(hass)
+    assert _files(tmp_path)
+    await turn_on(hass, entry, "privacy_mode")
+    assert AlertKind.TEST in coordinator.monitor.alerts.active
+    assert not _files(tmp_path)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_a_video_from_a_short_time_of_privacy_is_deleted(
+    hass: HomeAssistant, camera: Camera, pushes: Calls, tmp_path: Any, fails: bool  # noqa: F811
+) -> None:
+    """Privacy mode is on and off again before the camera has finished."""
+    entry = await _armed(hass, options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_PUSH_CLIP: True})
+    coordinator = entry.runtime_data.coordinator
+
+    async def record(call: ServiceCall) -> None:
+        for privacy in (True, False):
+            await coordinator.async_set_setting("privacy", privacy)
+        # The camera goes on writing, whatever was deleted meanwhile.
+        file = Path(call.data["filename"])
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"video")
+        if fails:
+            raise HomeAssistantError("the stream broke off")
+
+    hass.services.async_register("camera", "record", record)
+    coordinator.test_alert(AlertLevel.WARNING)
+    await _settle(hass)
+    assert AlertKind.TEST in coordinator.monitor.alerts.active
+    assert not _files(tmp_path)
+    assert not any("video" in call.data["data"] for call in pushes[PARENT_A])
 
 
 # -- who may do what ---------------------------------------------------------

@@ -129,7 +129,7 @@ Bleibt es weiter stumm, verlass dich auf den lokalen Alarm und dein Rückfall-Ba
 
 ## Viele Kopien eines kritischen Alarms auf dem iPhone
 
-CheckBaby wiederholt einen kritischen Alarm alle 30 Sekunden, bis jemand reagiert. Ein Android-Handy ersetzt die alte Nachricht durch die neue. Ein iPhone tut das bei kritischen Alarmen nicht, deshalb sammeln sich die Nachrichten an. Endet der Alarm, verschwindet nur die neueste. Das ist eine Grenze der iPhone-App, die in ihrer Dokumentation steht, und kein Fehler.
+CheckBaby wiederholt einen kritischen Alarm, bis jemand reagiert: anfangs alle 30 Sekunden, nach zehn Minuten einmal pro Minute und nach einer Stunde alle fünf Minuten. Ein Android-Handy ersetzt die alte Nachricht durch die neue. Ein iPhone tut das bei kritischen Alarmen nicht, deshalb sammeln sich die Nachrichten an. Endet der Alarm, verschwindet nur die neueste. Das ist eine Grenze der iPhone-App, die in ihrer Dokumentation steht, und kein Fehler.
 
 Wische die alten Nachrichten selbst weg. Eine alte Nachricht bedeutet nicht, dass der Alarm noch offen ist. Was gerade offen ist, siehst du auf der CheckBaby-Seite.
 

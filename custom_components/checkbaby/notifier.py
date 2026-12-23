@@ -529,19 +529,22 @@ class Notifier:
             elif time.monotonic() >= channel.retry_at:
                 due.append(entity)
         if self._switching or not due:
-            self.local_on = wanted and bool(configured) and all(self._confirmed(name, True) for name in configured)
+            self.local_on = self._all_local_on()
             return None
         self._switching = True
         return self._async_local(due)
+
+    def _all_local_on(self) -> bool:
+        """True while the local alarm is wanted and every configured one is on; without any it never is."""
+        configured = as_list(self._options.get(CONF_LOCAL_ALARM))
+        return self._wanted and bool(configured) and all(self._confirmed(name, True) for name in configured)
 
     async def _async_local(self, due: list[str]) -> None:
         try:
             await asyncio.gather(*(self._switch(entity) for entity in due))
         finally:
             self._switching = False
-            self.local_on = self._wanted and all(
-                self._confirmed(name, True) for name in as_list(self._options.get(CONF_LOCAL_ALARM))
-            )
+            self.local_on = self._all_local_on()
             self._coordinator._schedule_save()
 
     async def async_release(self) -> None:

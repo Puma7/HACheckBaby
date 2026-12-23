@@ -41,7 +41,7 @@ Aktualisiere Integration und Engine zusammen und synchronisiere beide Systemuhre
 | `periodic` | Atemähnliche periodische Bewegung mit ausreichender Konfidenz. |
 | `gross_motion` | Größere Bewegung jetzt oder innerhalb der letzten 12 s (`min_window_s`). Atmung ist dabei nicht messbar – völlig normal. Atmung mit einem Rhythmus aus der Nähe ist dagegen `periodic`. |
 | `no_motion` | Mindestens 12 s gültige, regelmäßige Live-Frames ohne periodische Bewegung, ohne Grobbewegung, ohne langsamere regelmäßige und ohne unregelmäßige Bewegung. |
-| `unusable` | Keine Aussage möglich: zu wenig Daten, Stream hängt/veraltet, Bild zu dunkel, überbelichtet, zu verrauscht, kontrastlos oder eingefroren, unregelmäßige Zeitstempel, eine regelmäßige Bewegung unterhalb des Bandes (`below_band`) eine Bewegung im Band ohne gleichmäßigen Rhythmus (`irregular`) oder ein Rhythmus, der vom Encoder stammen kann (`keyframes`). |
+| `unusable` | Keine Aussage möglich: zu wenig Daten, Stream hängt/veraltet, Bild zu dunkel, überbelichtet, zu verrauscht, kontrastlos oder eingefroren, unregelmäßige Zeitstempel, eine regelmäßige Bewegung unterhalb des Bandes (`below_band`), eine Bewegung im Band ohne gleichmäßigen Rhythmus (`irregular`) oder ein Rhythmus, der vom Encoder stammen kann (`keyframes`). |
 
 ## Konfiguration & Start mit Docker
 

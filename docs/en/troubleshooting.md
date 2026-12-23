@@ -129,7 +129,7 @@ If it still stays silent, rely on the local alarm and your fallback monitor, and
 
 ## Many copies of a critical alert on an iPhone
 
-CheckBaby repeats a critical alert every 30 seconds until someone answers. An Android phone replaces the old message with the new one. An iPhone does not do this for critical alerts, so the messages pile up. When the alert ends, only the newest one is removed. This is a limit of the iPhone app, described in its documentation, and not a fault.
+CheckBaby repeats a critical alert until someone answers: every 30 seconds at first, once a minute after ten minutes, and every five minutes after an hour. An Android phone replaces the old message with the new one. An iPhone does not do this for critical alerts, so the messages pile up. When the alert ends, only the newest one is removed. This is a limit of the iPhone app, described in its documentation, and not a fault.
 
 Swipe the old messages away yourself. An old message does not mean that the alert is still open. To see what is open now, look at the CheckBaby page.
 

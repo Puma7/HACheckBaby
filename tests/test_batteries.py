@@ -9,7 +9,14 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.checkbaby.batteries import find_phones, low_sensors
-from custom_components.checkbaby.const import CONF_DOOR_ENTITY, CONF_SMOKE_ENTITIES
+from custom_components.checkbaby.const import (
+    CONF_BABYSITTER_SERVICE,
+    CONF_CRY_ENTITY,
+    CONF_DOOR_ENTITY,
+    CONF_NOTIFY_SERVICES,
+    CONF_SMOKE_ENTITIES,
+)
+from custom_components.checkbaby.types import Mode
 
 from .conftest import PARENT_A, PARENT_B, advance, make_entry, setup, turn_on
 from .test_monitoring import Pushes
@@ -113,6 +120,41 @@ async def test_a_level_around_the_limit_is_one_topic(
     assert len(_notes(pushes, PARENT_A)) == 1
 
 
+async def test_a_phone_that_reports_nothing_for_a_while_is_not_told_again(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """Its app reloads, or Home Assistant waits for its next report."""
+    _phone(hass, "Parent A", "18")
+    entry = make_entry()
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    for level in ("18", "unavailable", "25", "unknown", "17"):
+        _phone(hass, "Parent A", level)
+        await advance(hass, freezer, 62)
+        assert bool(entry.runtime_data.coordinator.phone_watch.low) is level.isdigit()
+    assert len(_notes(pushes, PARENT_A)) == 1
+    for level in ("80", "17"):
+        _phone(hass, "Parent A", level)
+        await advance(hass, freezer, 62)
+    assert len(_notes(pushes, PARENT_A)) == 2
+
+
+async def test_the_babysitter_is_told_as_well(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    _phone(hass, "Parent B", "15")
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_BABYSITTER_SERVICE: [PARENT_B]})
+    await setup(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+    coordinator.settings.on_duty = PARENT_A
+    await turn_on(hass, entry, "monitoring")
+    await advance(hass, freezer, 62)
+    assert _notes(pushes, PARENT_B) == []
+    await coordinator.async_set_setting("mode", Mode.BABYSITTER)
+    await advance(hass, freezer, 62)
+    assert len(_notes(pushes, PARENT_B)) == 1
+
+
 async def test_a_note_that_did_not_arrive_is_sent_again(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
 ) -> None:
@@ -173,3 +215,13 @@ async def test_the_page_names_sensors_of_the_place_and_smoke_detectors(
     await advance(hass, freezer, 4)
     todo = entry.runtime_data.coordinator.overview("de")["todo"]
     assert [item["text"] for item in todo if item["key"] == "batteries"] == ["Fast leer: Door, Smoke."]
+
+
+async def test_another_sleep_place_shows_its_own_sensors_at_once(hass: HomeAssistant, pushes: Pushes) -> None:
+    door = _device_sensor(hass, "door", ("sensor", "battery", "4"))
+    entry = make_entry(places=[("Crib", {CONF_DOOR_ENTITY: door}), ("Pram", {CONF_CRY_ENTITY: "binary_sensor.cry"})])
+    await setup(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.low_sensors == ["Door"]
+    await coordinator.async_set_setting("active_place", list(coordinator.places)[1])
+    assert coordinator.low_sensors == []

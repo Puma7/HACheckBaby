@@ -104,14 +104,20 @@ class PhoneWatch:
         self._failed: dict[str, float] = {}
 
     def update(self, phones: Mapping[str, Phone]) -> None:
-        """Take the latest levels. A phone that no longer reports keeps nothing."""
+        """Take the latest levels.
+
+        A phone that does not report right now is not shown as low. But only a
+        level shows that it was charged: until then it is not told again.
+        """
+        known = self.low.keys() | self._told | self._failed.keys()
         self.low = {
             service: phone
             for service, phone in phones.items()
-            if not phone.charging and phone.percent <= (PHONE_FINE if service in self.low else PHONE_LOW)
+            if not phone.charging and phone.percent <= (PHONE_FINE if service in known else PHONE_LOW)
         }
-        self._told &= self.low.keys()
-        self._failed = {name: at for name, at in self._failed.items() if name in self.low}
+        charged = phones.keys() - self.low.keys()
+        self._told -= charged
+        self._failed = {name: at for name, at in self._failed.items() if name not in charged}
 
     def untold(self, services: Iterable[str], now: float) -> dict[str, Phone]:
         """Those among these phones that run low and are to be told now.

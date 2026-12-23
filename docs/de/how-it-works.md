@@ -271,6 +271,7 @@ Solange er an ist:
 - Es entstehen keine Alarme, und von selbst wird nichts gesendet, mit einer Ausnahme: Rauch und CO. Eine Taste, die du selbst drückst („Testalarm", „Schnell-Check", „Nachtbericht senden"), zeigt ihr Ergebnis weiterhin.
 - Es wird kein Bild an eine KI gesendet: weder automatisch noch mit der Taste „KI-Check jetzt" oder den Aktionen `checkbaby.assess_now` und `checkbaby.quick_check`. Die Taste meldet dann nur, dass der Privatmodus an ist.
 - Die Ton-Weiterleitung hält an. „Ruhezeit" ist aus.
+- Das kurze Video einer Warnung wird gelöscht, auch eines, das gerade noch aufgenommen wird.
 
 Was der Privatmodus **nicht** tut:
 

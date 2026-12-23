@@ -3,6 +3,7 @@
 //   -I esphome/tests/stubs_guard -I esphome/tests/stubs
 #include "checkbaby_mr60bha2.h"
 #include "esphome/core/hal.h"
+#include "esphome/core/log.h"
 #include "esphome/core/application.h"
 #include "esphome/components/api/api_server.h"
 #include <esp_ota_ops.h>
@@ -128,6 +129,12 @@ void test_hub_without_guard_leaves_the_image_alone() {
   other.set_update_status_text_sensor(&other_status);
   other.setup();
   CHECK(other_status.state == "Ready");
+  // Nor does it claim to watch over the image.
+  test_config_log.clear();
+  other.dump_config();
+  CHECK(!test_config_log.empty() && test_config_log.find("Update guard") == std::string::npos);
+  rig.hub.dump_config();
+  CHECK(test_config_log.find("Update guard: Checking new firmware") != std::string::npos);
   rig.api.subscribed = true;
   while (esphome::millis() < 700000) {
     rig.until(esphome::millis() + 100, true);
