@@ -117,7 +117,7 @@ Both only switch off what they switched on themselves, and never while an alert 
 
 A phone that has switched itself off takes no alert, and Home Assistant does not say so. CheckBaby therefore reads the battery level that the companion app reports:
 
-- At 20 percent or less, and not on a charger, the page for parents says "Charge the phone" with the name and what is left. While Monitoring is on, the phone on duty also gets one message. If that message cannot be sent, CheckBaby tries again after five minutes. The next one comes only after it was charged or above 30 percent.
+- At 20 percent or less, and not on a charger, the page for parents says "Charge the phone" with the name and what is left. While Monitoring is on, the phone on duty also gets one message, and in babysitter mode the babysitters' phones do too. If that message cannot be sent, CheckBaby tries again after five minutes. The next one comes only after it was charged or above 30 percent.
 - The app reports the level now and then, not every minute. If its battery sensors are switched off in the app, CheckBaby knows nothing about the battery and says nothing.
 - The page also names sensors of the active sleep place and smoke detectors whose device reports 10 percent or less, or a low battery. This sends no message.
 
@@ -151,7 +151,7 @@ How to use this entity, the binary sensor "Unanswered alert" or the local alarm 
 
 ## Actions
 
-Every action accepts the optional field `config_entry_id` (shown as "Child"). You only need it when more than one child is set up; with exactly one child it can be left out. If it is missing with several children, the action fails with "Choose the child". People with restricted rights in Home Assistant need the right to read the child's sensor "State" for `night_report` and `quick_check`, and the right to control it for everything else.
+Every action accepts the optional field `config_entry_id` (shown as "Child"). You only need it when more than one child is set up; with exactly one child it can be left out. If it is missing with several children, the action fails with "Choose the child". People with restricted rights in Home Assistant need the right to read the child's sensor "State" for `night_report` and `quick_check`, and the right to control it for everything else. With `notify: true` or `with_ai: true`, these two need the right to control it as well.
 
 | Action | Fields | What it does | Returns |
 |---|---|---|---|

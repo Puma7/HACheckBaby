@@ -14,6 +14,7 @@ from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
 from pytest_homeassistant_custom_component.typing import MqttMockHAClient
 
 from custom_components.checkbaby.const import CONF_BED_ZONE, CONF_FRIGATE_CAMERA
+from custom_components.checkbaby.types import AlertKind
 
 from .conftest import CAMERA, advance, make_entry
 from .test_monitoring import BASE, Pushes, _sound, _start
@@ -59,6 +60,62 @@ async def test_clean_frigate_restart_does_not_keep_crying_forever(
 
     async_fire_mqtt_message(hass, f"{BASE}/audio/crying", "ON")
     assert signals.crying.active
+
+
+async def test_frigate_restart_does_not_answer_a_pet_alert(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """After its start Frigate reports 0 for every animal first, and the cat a moment later (#160)."""
+    co = await _running(hass, freezer, **{CONF_BED_ZONE: "crib"})
+    active = co.monitor.alerts.active
+    async_fire_mqtt_message(hass, "frigate/crib/cat", "1")
+    await _sound(hass, freezer, 4)
+    incident = active[AlertKind.PET_IN_BED]
+    async_fire_mqtt_message(hass, "frigate/available", "online")
+    for animal in ("cat", "dog"):
+        async_fire_mqtt_message(hass, f"frigate/crib/{animal}", "0")
+    await _sound(hass, freezer, 20)
+    async_fire_mqtt_message(hass, "frigate/crib/cat", "1")
+    await _sound(hass, freezer, 80)
+    assert active[AlertKind.PET_IN_BED] is incident and co.monitor.alerts.local_wanted()
+    async_fire_mqtt_message(hass, "frigate/crib/cat", "0")
+    await _sound(hass, freezer, 4)
+    assert AlertKind.PET_IN_BED not in active
+
+
+async def test_the_other_animal_does_not_speak_for_the_cat(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """Only the connection was lost: Frigate then reports nothing but changes."""
+    co = await _running(hass, freezer, **{CONF_BED_ZONE: "crib"})
+    active = co.monitor.alerts.active
+    for animal in ("cat", "dog"):
+        async_fire_mqtt_message(hass, f"frigate/crib/{animal}", "1")
+    await _sound(hass, freezer, 4)
+    async_fire_mqtt_message(hass, "frigate/available", "online")
+    async_fire_mqtt_message(hass, "frigate/crib/dog", "0")
+    await _sound(hass, freezer, 90)
+    assert AlertKind.PET_IN_BED in active
+    async_fire_mqtt_message(hass, "frigate/crib/cat", "0")
+    await _sound(hass, freezer, 64)
+    assert AlertKind.PET_IN_BED not in active
+
+
+async def test_unanswered_pet_alert_outlives_a_restart_of_home_assistant(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """Frigate does not repeat that the cat is there: nothing has changed for it."""
+    co = await _running(hass, freezer, **{CONF_BED_ZONE: "crib"})
+    async_fire_mqtt_message(hass, "frigate/crib/cat", "1")
+    await _sound(hass, freezer, 4)
+    entry = co.config_entry
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await _sound(hass, freezer, 60)
+    monitor = entry.runtime_data.coordinator.monitor
+    assert AlertKind.PET_IN_BED in monitor.alerts.active
+    async_fire_mqtt_message(hass, "frigate/crib/cat", "0")
+    await _sound(hass, freezer, 64)
+    assert AlertKind.PET_IN_BED not in monitor.alerts.active
 
 
 @pytest.mark.parametrize("retain", [True, False])

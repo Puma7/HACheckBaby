@@ -118,6 +118,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: CheckBa
     snapshot = asdict(coordinator.data)
     snapshot["state"] = coordinator.data.state.value
     snapshot["level"] = coordinator.data.level.name.lower()
+    snapshot["alert_level"] = coordinator.data.alert_level.name.lower()
     snapshot["alert_kind"] = coordinator.data.alert_kind.value if coordinator.data.alert_kind else None
     names = _Pseudonyms()
     settings = coordinator.settings.to_dict()

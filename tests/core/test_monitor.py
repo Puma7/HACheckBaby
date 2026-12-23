@@ -759,6 +759,49 @@ def test_pet_in_bed_warns() -> None:
     assert len(night.pushes(AlertKind.PET_IN_BED)) == 1
 
 
+@pytest.mark.parametrize("cat_is_back", [False, True])
+def test_unanswered_pet_alert_outlives_its_source(cat_is_back: bool) -> None:
+    night = Night()
+    pet, active = night.monitor.signals.pet_in_bed, night.monitor.alerts.active
+    pet.set(True, night.now)
+    night.advance(5)
+    night.monitor.lose_pet(night.now)
+    night.advance(300)
+    assert night.monitor.alerts.local_wanted()
+    # A Frigate that has just started says "nobody" before it has looked.
+    pet.set(False, night.now)
+    night.advance(50)
+    assert AlertKind.PET_IN_BED in active
+    if cat_is_back:
+        pet.set(True, night.now)
+        night.advance(100)
+        assert AlertKind.PET_IN_BED in active
+        # Seen again, so its end counts at once, as always.
+        pet.set(False, night.now)
+        night.advance(1)
+    else:
+        night.advance(11)
+    assert AlertKind.PET_IN_BED not in active
+    assert night.stages(AlertKind.PET_IN_BED) == [Stage.FIRST, Stage.LOCAL, Stage.ESCALATE, Stage.CLEARED]
+
+
+def test_a_pet_alert_without_a_source_ends_with_the_answer_or_with_monitoring() -> None:
+    for end in ("seen", "off", "place"):
+        night = Night()
+        night.monitor.signals.pet_in_bed.set(True, night.now)
+        night.advance(5)
+        night.monitor.lose_pet(night.now)
+        night.advance(5)
+        if end == "seen":
+            night.monitor.acknowledge(night.now)
+        elif end == "off":
+            night.monitor.settings.armed = False
+        else:
+            night.monitor.change_place(night.now)
+        night.advance(1)
+        assert AlertKind.PET_IN_BED not in night.monitor.alerts.active, end
+
+
 def test_room_too_warm_is_a_hint_after_ten_minutes_and_a_warning_when_far_off() -> None:
     night = Night()
     night.monitor.signals.temperature = 23.5

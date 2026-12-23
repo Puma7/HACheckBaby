@@ -94,12 +94,14 @@ void CheckBabyMR60BHA2Component::dump_config() {
                 cfg.bed_distance_min_cm, cfg.bed_distance_max_cm, cfg.enter_delay_s, cfg.leave_delay_s);
   ESP_LOGCONFIG(TAG, "  Publish interval: %u ms", static_cast<unsigned>(this->publish_interval_ms_));
 #ifdef USE_CHECKBABY_UPDATE_GUARD
-  ESP_LOGCONFIG(TAG, "  Update guard: %s (confirm after %u s with %u radar frames and %u s of Home Assistant, "
-                "roll back after %u s)",
-                this->guard_.status(), static_cast<unsigned>(this->guard_config_.min_uptime_ms / 1000),
-                static_cast<unsigned>(this->guard_config_.min_radar_frames),
-                static_cast<unsigned>(this->guard_config_.api_hold_ms / 1000),
-                static_cast<unsigned>(this->guard_config_.deadline_ms / 1000));
+  if (this->safe_mode_ != nullptr) {
+    ESP_LOGCONFIG(TAG, "  Update guard: %s (confirm after %u s with %u radar frames and %u s of Home Assistant, "
+                  "roll back after %u s)",
+                  this->guard_.status(), static_cast<unsigned>(this->guard_config_.min_uptime_ms / 1000),
+                  static_cast<unsigned>(this->guard_config_.min_radar_frames),
+                  static_cast<unsigned>(this->guard_config_.api_hold_ms / 1000),
+                  static_cast<unsigned>(this->guard_config_.deadline_ms / 1000));
+  }
 #endif
 #ifdef USE_BINARY_SENSOR
   LOG_BINARY_SENSOR("  ", "In Bed", this->in_bed_binary_sensor_);

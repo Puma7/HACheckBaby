@@ -16,9 +16,11 @@ from helpers import analyze, breathing, check_invariants, irregular_breathing, s
 from checkbaby_engine.capture import Image, SyntheticSource
 from checkbaby_engine.signal import (
     BreathingAnalyzer,
+    Periodicity,
     SignalConfig,
     Status,
     _Sample,
+    comes_from_keyframes,
     estimate_periodicity,
 )
 
@@ -151,6 +153,14 @@ def test_a_still_picture_that_pulses_with_the_keyframes_is_not_breathing() -> No
     assert "periodic" not in reasons and "keyframes" in reasons
 
 
+@pytest.mark.filterwarnings("error")
+def test_a_stream_of_keyframes_after_another_first_picture_has_no_pulse() -> None:
+    t = np.linspace(0.0, 20.0, 41)
+    features = np.sin(t)[:, None] * np.ones((1, 4))
+    keyframes = np.arange(41) > 0
+    assert not comes_from_keyframes(t, features, keyframes, Periodicity(rate=120.0, confidence=0.8, amplitude=0.2))
+
+
 def test_breathing_at_the_keyframe_rate_is_still_found() -> None:
     scene = SyntheticSource(breathing(40.0, 1.0), duration_s=30.0, width=320, height=240, seed=1)
     assert set(_play(through_encoder(scene, kbit=60, keyframe_s=1.5))) == {"periodic"}
@@ -270,6 +280,20 @@ def test_a_movement_no_stronger_than_the_breathing_is_still_gross_motion(bpm: fl
     assert strongest > CFG.gross_motion_threshold
     assert statuses(results, start=READY, end=moved_at) == {"periodic"}
     assert statuses(results, start=moved_at + 1.0, end=moved_at + 10.0) == {"gross_motion"}
+
+
+@pytest.mark.parametrize("fault", ["dark", "gap", "clock set back"])
+def test_strong_breathing_from_before_a_fault_proves_no_movement_after_it(fault: str) -> None:
+    # The scene after the fault is still, but not where the chest was while breathing.
+    analyzer = BreathingAnalyzer()
+    before = analyze(SyntheticSource(breathing(40.0, 2.0), duration_s=18.0), analyzer=analyzer)
+    assert before[-1][1].status is Status.PERIODIC
+    end = SyntheticSource.start_ts + 18.0
+    if fault == "dark":
+        analyzer.add_frame(end + 0.125, np.zeros((48, 64)))
+    resumed = end + {"dark": 0.25, "gap": 1.5, "clock set back": -5.0}[fault]
+    after = SyntheticSource(lambda t: 6.0, duration_s=CFG.min_window_s - 1.0, start_ts=resumed)
+    assert {r.reason for _, r in analyze(after, analyzer=analyzer)} == {"insufficient_data"}
 
 
 def test_a_steady_shift_under_strong_breathing_is_not_excused() -> None:

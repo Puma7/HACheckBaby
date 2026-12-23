@@ -190,7 +190,11 @@ async def test_only_who_may_see_the_child_gets_the_clip(
     assert (await browser.get(address)).status == 404
     hass_admin_user.mock_policy({"entities": True})
     assert (await browser.get(address)).status == 200
-    await entry.runtime_data.coordinator.notifier.clips.async_discard()
+    coordinator = entry.runtime_data.coordinator
+    coordinator.settings.privacy = True
+    assert (await browser.get(address)).status == 404
+    coordinator.settings.privacy = False
+    await coordinator.notifier.clips.async_discard()
     assert (await browser.get(address)).status == 404
 
 

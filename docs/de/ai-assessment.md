@@ -146,7 +146,7 @@ Allein, mit einem einzigen Bild, erreicht die KI also höchstens eine Warnung. K
 
 Eine verdeckte, fehlende oder unsichere Sicht kann bestehende KI-Warnungen oder kritische KI-Alarme weder beenden noch herabstufen. Eine spätere brauchbare und sichere Bewertung kann das, wenn sie die Gefahr nicht mehr oder in geringerem Maß meldet. Bei ausgeschalteter Überwachung, eingeschaltetem Privatmodus oder Betreuung werden die KI-Alarme zurückgesetzt.
 
-Einmal ausgelöst, verhält sich ein KI-Alarm wie jeder andere Alarm seiner Stufe: Ein kritischer geht an alle Handys, wiederholt sich alle 30 Sekunden und schaltet nach einer Minute den lokalen Alarm ein, bis jemand auf „Gesehen" tippt (siehe [So funktioniert es](how-it-works.md#die-drei-alarmstufen)). Die nächste Routinebewertung kann bis zum eingestellten Abstand entfernt sein; quittiere also selbst, nachdem du nachgesehen hast.
+Einmal ausgelöst, verhält sich ein KI-Alarm wie jeder andere Alarm seiner Stufe: Ein kritischer geht an alle Handys, wiederholt sich alle 30 Sekunden (nach zehn Minuten seltener) und schaltet nach einer Minute den lokalen Alarm ein, bis jemand auf „Gesehen" tippt (siehe [So funktioniert es](how-it-works.md#die-drei-alarmstufen)). Die nächste Routinebewertung kann bis zum eingestellten Abstand entfernt sein; quittiere also selbst, nachdem du nachgesehen hast.
 
 ## KI-Modelle vergleichen
 

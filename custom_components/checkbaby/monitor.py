@@ -49,6 +49,9 @@ BREATHING_UNJUDGED = "breathing_unjudged"
 BREATHING_PATCHY = "breathing_patchy"
 UNJUDGED_S = 600.0
 
+# After its source was away, a bed counts as free of pets once it was reported empty this long.
+PET_GONE_S = 60.0
+
 # Awake after sleep and calm this long: the child woke without crying.
 AWAKE_CALM_S = 60.0
 
@@ -156,6 +159,8 @@ class Monitor:
         # It went away with a restart, so which detector had heard it is not known.
         self._crying_restored = False
         self._quiet_since: float | None = None
+        # The source of the pet signal went away, and has not yet shown that the bed is free.
+        self._pet_unconfirmed = False
         self._last_observation = now
         self.local_only = False
 
@@ -223,6 +228,11 @@ class Monitor:
             self.set_motion(False, now)
         self.signals.motion.forget(now)
 
+    def lose_pet(self, now: float) -> None:
+        """The source is gone: whether a pet is in the bed is not known until it reports again."""
+        self.signals.pet_in_bed.forget(now)
+        self._pet_unconfirmed = True
+
     def change_place(self, now: float) -> None:
         """A different sleep place is active: forget what the old one reported."""
         self._enter(ChildState.UNKNOWN, now)
@@ -237,6 +247,8 @@ class Monitor:
         self.signals = Signals()
         self.durations = Durations()
         self.coverage = Coverage()
+        # The audio relay plays the old room, so it does not count as playing here.
+        self.vox.playing = False
         self.forget_presence()
         self._cough_on_at = None
         self._restored_rules.clear()
@@ -320,6 +332,7 @@ class Monitor:
             )
         )
         wanted = {item.kind for item in desired}
+        pet_held = self._pet_held(now)
         if self._restored_rules:
             if self._restored_at is None:
                 self._restored_at = now
@@ -358,6 +371,8 @@ class Monitor:
                         for source in sources
                     ):
                         continue
+            if kind is AlertKind.PET_IN_BED and active and pet_held:
+                continue
             if kind in self._restored_rules and (active or kind is AlertKind.SMOKE) and self.state is not ChildState.ATTENDED:
                 continue
             if kind in self.alerts.active:
@@ -513,6 +528,19 @@ class Monitor:
         self._crying_unconfirmed = False
         signals.forget_lost_distress()
         return False
+
+    def _pet_held(self, now: float) -> bool:
+        """True while an unanswered pet alert has to stay although its source went away.
+
+        A lost connection is not a pet that left. And a Frigate that has just
+        started reports an empty bed before it has looked: only a bed that stays
+        empty for a while counts.
+        """
+        pet = self.signals.pet_in_bed
+        if not pet.lost and (pet.active or pet.inactive_for(now) >= PET_GONE_S):
+            self._pet_unconfirmed = False
+        incident = self.alerts.active.get(AlertKind.PET_IN_BED)
+        return self._pet_unconfirmed and incident is not None and not incident.acked
 
     def serious_problems(self) -> list[str]:
         """Problems that mean the monitor cannot be relied on right now."""

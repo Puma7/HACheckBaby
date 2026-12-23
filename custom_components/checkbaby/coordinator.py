@@ -107,7 +107,7 @@ from .settings import Settings
 from .signals import AUDIO_FAULT_DISPROVED_S, VITAL_STALE_S, Flag, engine_observation, frigate_heard
 from .texts import assessment_text, auto_arm_text, function_test_text, state_name, text
 from .wake_window import wake_window_s
-from .types import AlertKind, AlertLevel, Audience, AutoArmMode, ChildState, Stage
+from .types import AlertKind, AlertLevel, Audience, AutoArmMode, ChildState, Mode, Stage
 from .relay import AudioRelay
 from .vox import VoxAction
 
@@ -247,7 +247,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._screams: dict[str, bool] = {}
         # The detectors behind the smoke alarm; None until they were read for the first time.
         self._smoke_from: set[str] | None = None
-        self._pets: dict[str, bool] = {}
+        # None: was there when the connection was lost.
+        self._pets: dict[str, bool | None] = {}
         self._save_scheduled = False
         self._last_saved = 0.0
         self._saved_key: tuple[Any, ...] | None = None
@@ -344,7 +345,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # The chosen place was deleted. The only one that is left needs no choice; among
             # several, a guess could watch an empty bed, so a person has to choose.
             self.settings.active_place = next(iter(self.places))
-            self.monitor.change_place(now)
+            self._leave_place(now)
 
         last_alive = stored.get("last_alive") if stored else None
         if self.settings.armed and not self.settings.privacy and isinstance(last_alive, (int, float)):
@@ -743,7 +744,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
                 def pet(animal: str) -> Callable[[bool, float], None]:
                     def _set(present: bool, now: float) -> None:
                         pets[animal] = present
-                        signals.pet_in_bed.set(any(pets.values()), now)
+                        if any(pets.values()) or None not in pets.values():
+                            signals.pet_in_bed.set(any(pets.values()), now)
+                        else:
+                            # The other one was there when the connection was lost.
+                            monitor.lose_pet(now)
 
                     return _set
 
@@ -788,12 +793,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         signals.person = Flag()
         self.monitor.set_motion(False, now)
         self._screams.clear()
-        self._pets.clear()
         # An unanswered crying alert outlives this until quiet is confirmed.
         signals.crying.lose(now)
         signals.scream.lose(now)
-        if signals.pet_in_bed.active:
-            signals.pet_in_bed.set(False, now)
+        # So does an unanswered pet alert, until every pet that was there is reported as gone.
+        self._pets.update({name: None for name, there in self._pets.items() if there})
+        self.monitor.lose_pet(now)
         self.monitor.set_cough(False, now)
 
     def _motion_edge(self, active: bool, now: float) -> None:
@@ -1259,7 +1264,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.phone_watch.update(find_phones(self.hass, self.notifier.all_services()))
         if not self.settings.armed or self.settings.privacy:
             return
-        for service, phone in self.phone_watch.untold(self.notifier.services_for(Audience.ON_DUTY), now).items():
+        # Babysitters cannot be chosen as "on duty", but in their mode they get every alert.
+        audience = Audience.ALL if self.settings.mode is Mode.BABYSITTER else Audience.ON_DUTY
+        for service, phone in self.phone_watch.untold(self.notifier.services_for(audience), now).items():
             self.config_entry.async_create_background_task(
                 self.hass, self._async_tell_battery(service, round(phone.percent)), f"{DOMAIN} battery note"
             )
@@ -1788,16 +1795,22 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self._notify_settings_review()
         if name == "active_place":
             self.heart_rate = None
-            self.monitor.change_place(self._now())
-            # The speaker plays the room of the old place.
-            self.monitor.vox.playing = False
-            self.relay.request_stop()
+            self._batteries_at = None
+            self._leave_place(self._now())
             await self._async_subscribe_sources()
             self._update_issues()
         self.async_refresh_now()
+        if name == "privacy" and value:
+            # Whatever alert is still active: nothing that shows the room is kept.
+            await self.notifier.clips.async_discard()
         # Settings are not part of the snapshot: whoever shows them has to hear of the change anyway.
         self.async_update_listeners()
         self._schedule_save()
+
+    def _leave_place(self, now: float) -> None:
+        """Another sleep place is active: forget the old one, and stop the speaker that plays its room."""
+        self.monitor.change_place(now)
+        self.relay.request_stop()
 
     def acknowledge(self, *, from_push: bool = False) -> int:
         """Acknowledge all active alerts; `from_push` for "Seen" on a phone."""

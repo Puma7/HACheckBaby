@@ -40,6 +40,8 @@ class AlertClips:
         self._hass = hass
         self._entry_id = entry_id
         self._recording = False
+        # Counts the deletions, so that a recording notices one that came while it ran.
+        self._discards = 0
         self.file: Path | None = None
 
     def _kept(self) -> Path:
@@ -54,7 +56,10 @@ class AlertClips:
         return Path(dirs["local"] if "local" in dirs else next(iter(dirs.values()))) / DOMAIN / self._entry_id
 
     async def async_record(self, camera_entity: str) -> str | None:
-        """Record now; return the address of the clip, or None if there is none."""
+        """Record now; return the address of the clip, or None if there is none.
+
+        A clip that was to be deleted while it was being recorded is not kept.
+        """
         folder = self._written()
         if folder is None or self._recording:
             return None
@@ -72,27 +77,33 @@ class AlertClips:
         self._recording = True
         try:
             await self.async_discard()
-            await self._hass.async_add_executor_job(lambda: folder.mkdir(parents=True))
-            async with asyncio.timeout(_RECORD_TIMEOUT_S):
-                await self._hass.services.async_call(
-                    "camera",
-                    "record",
-                    {"entity_id": camera_entity, "filename": str(written), "duration": CLIP_SECONDS, "lookback": 0},
-                    blocking=True,
-                )
-            if not await self._hass.async_add_executor_job(keep):
-                return None
-        except Exception as err:  # noqa: BLE001 - the alert itself has long been sent
-            _LOGGER.warning("No clip from %s: %s", camera_entity, err or type(err).__name__)
-            return None
+            discards, there = self._discards, False
+            try:
+                await self._hass.async_add_executor_job(lambda: folder.mkdir(parents=True))
+                async with asyncio.timeout(_RECORD_TIMEOUT_S):
+                    await self._hass.services.async_call(
+                        "camera",
+                        "record",
+                        {"entity_id": camera_entity, "filename": str(written), "duration": CLIP_SECONDS, "lookback": 0},
+                        blocking=True,
+                    )
+                there = await self._hass.async_add_executor_job(keep)
+            except Exception as err:  # noqa: BLE001 - the alert itself has long been sent
+                _LOGGER.warning("No clip from %s: %s", camera_entity, err or type(err).__name__)
+            if discards != self._discards:
+                await self.async_discard()
+                there = False
         finally:
             self._recording = False
+        if not there:
+            return None
         self.file = kept
         return f"/api/{DOMAIN}/clip/{self._entry_id}/{kept.name}"
 
     async def async_discard(self) -> None:
         """Delete what was recorded, also what an earlier run left behind."""
         self.file = None
+        self._discards += 1
         folders = [folder for folder in (self._kept(), self._written()) if folder is not None]
 
         def delete() -> None:
@@ -111,7 +122,8 @@ class ClipView(HomeAssistantView):
     async def get(self, request: web.Request, entry_id: str, name: str) -> web.StreamResponse:
         """Return the clip of the alert that is active."""
         entry = readable_entry(request.app[KEY_HASS], request[KEY_HASS_USER], entry_id)
-        file = entry.runtime_data.coordinator.notifier.clips.file if entry is not None else None
+        coordinator = entry.runtime_data.coordinator if entry is not None else None
+        file = coordinator.notifier.clips.file if coordinator is not None and not coordinator.settings.privacy else None
         if file is None or file.name != name:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         return web.FileResponse(file, headers={"Cache-Control": "no-store", "Content-Type": "video/mp4"})

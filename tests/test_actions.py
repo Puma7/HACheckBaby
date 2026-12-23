@@ -543,6 +543,7 @@ async def test_diagnostics_leave_out_the_childs_details(
     assert "Testkind" not in str(data)
     assert data["snapshot"]["state"] == "crying"
     assert data["snapshot"]["alert_kind"] == "crying"
+    assert data["snapshot"]["level"] == data["snapshot"]["alert_level"] == "warning"
     assert data["settings"]["armed"] is True
     assert any(event["type"] == "alert" for event in data["events"])
     assert data["places"][0]["frigate_camera"] == "redacted_4"

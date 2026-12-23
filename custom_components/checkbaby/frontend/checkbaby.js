@@ -508,8 +508,8 @@ class Child {
     this.name.hidden = !many;
     this.say(this.headline, offline ? labels.offline : view.headline);
     this.say(this.detail, offline ? labels.offline_detail : view.detail);
-    this.picture.node.hidden = !view.camera || !this.card.withCamera;
-    this.picture.show(this.card.withCamera ? view.camera : null);
+    // Without news nobody knows whether this is still the right bed, or whether privacy mode is on by now.
+    this.picture.show(this.card.withCamera && !offline ? view.camera : null);
     this.actions.show(answer ? this.answers(view) : []);
     this.rest.show(offline ? [] : this.parts(view));
     this.say(this.noteText, view.note);
@@ -740,7 +740,7 @@ class CheckBabyView extends HTMLElement {
   check() {
     if (this.connection && Date.now() - Math.max(this.asked, this.heard ?? 0) > STALE_MS) this.subscribe();
     if (this.offline !== this.wasOffline) this.draw();
-    for (const child of this.children_.values()) if (child.view?.camera && this.withCamera) child.picture.age();
+    for (const child of this.children_.values()) if (child.picture.entity) child.picture.age();
   }
 
   shown() {

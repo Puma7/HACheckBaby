@@ -146,7 +146,7 @@ So on its own, with a single image, the AI reaches a warning at most. Critical n
 
 An obstructed, missing or uncertain view cannot clear or lower an existing AI warning or critical alert. A later usable and confident assessment can do so if it reports that the risk has disappeared or diminished. Turning Monitoring off, enabling privacy mode or attending the child resets AI alerts.
 
-Once raised, an AI alert behaves like any other alert of its level: a critical one goes to all phones, repeats every 30 seconds and switches on the local alarm after a minute until someone taps "Seen" (see [How it works](how-it-works.md#the-three-alert-levels)). The next routine assessment may be up to the routine interval away, so acknowledge it yourself after you have checked.
+Once raised, an AI alert behaves like any other alert of its level: a critical one goes to all phones, repeats every 30 seconds (less often after ten minutes) and switches on the local alarm after a minute, until someone taps "Seen" (see [How it works](how-it-works.md#the-three-alert-levels)). The next routine assessment may be up to the routine interval away, so acknowledge it yourself after you have checked.
 
 ## Comparing AI models
 

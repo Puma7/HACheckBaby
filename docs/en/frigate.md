@@ -25,7 +25,7 @@ The MQTT topics below are the ones in the code. They follow the Frigate document
 
 **CheckBaby sends one message:** an empty one to `<prefix>/onConnect`, whenever Frigate reports `online` or Home Assistant connects. Frigate 0.17 and newer answers with what it hears at that moment, so crying that began while Home Assistant or the connection was down is known. Frigate 0.16 does not answer this; there, such crying is noticed only when Frigate reports it anew. The rising sound level still counts as "loud".
 
-**When Frigate restarts or loses the connection,** CheckBaby forgets that somebody was crying, moving or in the bed until Frigate says so again. An alert that nobody has answered stays.
+**When Frigate restarts or loses the connection,** CheckBaby forgets that somebody was crying, moving or in the bed until Frigate says so again. An alert that nobody has answered stays. "Pet in bed" then ends when somebody taps "Seen", or when Frigate has reported the bed as empty for a minute: right after its start Frigate reports an empty bed before it has looked.
 
 Payloads that cannot be read (not a number where a number is expected) are ignored.
 

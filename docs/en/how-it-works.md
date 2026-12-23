@@ -271,6 +271,7 @@ While it is on:
 - No alerts are raised and nothing is sent by itself, with one exception: smoke and CO. A button you press yourself ("Test alert", "Quick check", "Send night report") still shows its result.
 - No image is sent to an AI: neither automatically nor with the button "AI check now" or the actions `checkbaby.assess_now` and `checkbaby.quick_check`. The button then only reports that privacy mode is on.
 - The audio relay stops. "Quiet time" is off.
+- The short video of a warning is deleted, also one that is still being recorded.
 
 What privacy mode does **not** do:
 

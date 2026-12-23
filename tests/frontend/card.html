@@ -71,14 +71,14 @@
   /** A Home Assistant that records what the card asks of it. */
   const stand = (tag = "checkbaby-card", config = {}) => {
     const calls = [];
-    const world = { calls, picture: PICTURE, fail: false, subscriptions: 0, closed: 0 };
+    const world = { calls, picture: PICTURE, fail: false, pictures: 0, subscriptions: 0, closed: 0 };
     const hass = {
       connected: true, language: "de", user: { is_admin: true },
       states: {
         "camera.a": { state: "idle", attributes: { entity_picture: "/p" } },
         "select.a": { entity_id: "select.a", state: "off", attributes: { friendly_name: "Mia Automatic" } },
       },
-      hassUrl: () => world.picture,
+      hassUrl: () => { world.pictures += 1; return world.picture; },
       fetchWithAuth: async (url, options) => { world.posted = { url, ...options }; return { ok: !world.fail }; },
       callWS: async (message) => { world.asked = message; if (world.fail) throw new Error("no"); return world.answer; },
       callService: async (...call) => { calls.push(call); if (world.fail) throw new Error("no"); },
@@ -262,8 +262,13 @@
       const headline = () => root.querySelector("h2")?.textContent;
       await wait(10);
       world.send(child());
+      await wait(300);
+      const picture = root.querySelector(".picture");
+      check("the picture is there", !picture.hidden && root.querySelector("img").src.startsWith("blob:"));
       world.lose();
       check("the loss is said at once", headline() === "L:offline", headline());
+      check("the old picture goes", picture.hidden && !root.querySelector("img").hasAttribute("src"));
+      const fetched = world.pictures;
       await wait(15_000);
       check("nothing is asked without a connection", world.subscriptions === 1, world.subscriptions);
       // Home Assistant answers before CheckBaby is loaded.
@@ -271,11 +276,14 @@
       world.regain();
       await wait(1_500);
       check("the old sentence does not come back", headline() === "L:offline", headline());
+      check("nor does the camera, until CheckBaby says which", picture.hidden && world.pictures === fetched, world.pictures - fetched);
       world.refuse = false;
       await wait(10_000);
       check("subscribed anew, once", world.open() === 1, world.open());
       world.send(child({ headline: "Mia is awake" }));
       check("and up to date", headline() === "Mia is awake", headline());
+      await wait(300);
+      check("with a new picture", !picture.hidden && root.querySelector("img").src.startsWith("blob:"));
 
       for (let round = 0; round < 3; round += 1) {
         world.lose();
