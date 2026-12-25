@@ -42,7 +42,7 @@
   - `gentle_soothing.yaml` plays on speakers that report 15 % as 0.15000000596, such as ESPHome and Google Cast. It leaves the light off if the child is calm or cries by then, and after a reload of the automations it still stops the sound (#207).
   - `alert_light.yaml` recognises its own colours on lamps that cannot show them exactly, such as Philips Hue, and switches a light left on after a restart off there too (#208).
   - `quiet_house.yaml` keeps the end actions when automations are reloaded during the delay, and runs the start actions when CheckBaby comes back while the child already sleeps (#209).
-- The benchmark for AI models asks decision models the same question as CheckBaby after missing breathing movement, and the Lab works with a newborn on every date (#219).
+- The benchmark for AI models asks decision models the same question as CheckBaby after missing breathing movement, and the Lab works with a newborn on every date (#219). It also no longer fails when a run crosses 18:00, where a new night begins.
 
 ### MR60BHA2 controller 0.1.0-alpha.5 · bench only
 

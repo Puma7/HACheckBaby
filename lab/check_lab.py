@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 import json
 from pathlib import Path
 import re
@@ -31,6 +31,9 @@ import labkit
 CHILD = "Baby"
 # A newborn on every day the lab runs; a fixed date would grow out of the profile.
 BIRTH_DATE = (date.today() - timedelta(days=30)).isoformat()
+# Where it is about noon now. A new night begins at 18:00 local time and a new day at midnight;
+# a run across either would lose what it counted before (these zones have the opposite sign).
+TIME_ZONE = f"Etc/GMT{datetime.now(UTC).hour - 12:+d}"
 PARENT_A = "mobile_app_lab_parent_a"
 PARENT_B = "mobile_app_lab_parent_b"
 ENGINE_ID = "crib"
@@ -223,7 +226,7 @@ class Run:
     # -- start and stop --------------------------------------------------------
 
     async def start_home_assistant(self) -> None:
-        self.hass = await labkit.boot(self.root, self.http_port)
+        self.hass = await labkit.boot(self.root, self.http_port, time_zone=TIME_ZONE)
         token = await labkit.admin_token(self.hass)
         self.api = labkit.Api(self.http_port, token)
         await self.api.__aenter__()
