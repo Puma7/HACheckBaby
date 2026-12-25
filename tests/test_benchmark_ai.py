@@ -449,6 +449,25 @@ def test_the_first_picture_never_confirms_itself(tmp_path: Path, monkeypatch: py
     assert (saved["recheck"]["data"], saved["recheck"]["error"]) == (None, "decision models need local pictures (--folder)")
 
 
+def test_a_decision_model_gets_the_priority_check_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#219: the same context as in CheckBaby, also for the check after missing breathing."""
+    from io import BytesIO  # noqa: PLC0415
+
+    asked: list[str] = []
+
+    def open_request(req: Any, *, timeout: float) -> Any:
+        asked.append(json.loads(req.data)["state"][0])
+        return BytesIO(b"{}")
+
+    monkeypatch.setattr(benchmark_ai, "_open_request", open_request)
+    case = benchmark_ai.cases_from_folder(_folder(tmp_path))[0]
+    for reason in ("routine", "no_breathing"):
+        benchmark_ai.call_decisions(key="sk-test", model="m", case=case, language="en", reason=reason)
+        context = asked[-1].partition("Context: ")[2]
+        assert benchmark_ai.build_instructions("en", benchmark_ai.AgeProfile.NEWBORN, reason).endswith(context)
+        assert ("Priority check" in context) == (reason == "no_breathing")
+
+
 def test_a_refused_or_failed_decision_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from io import BytesIO  # noqa: PLC0415
 

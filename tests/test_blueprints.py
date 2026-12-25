@@ -11,6 +11,7 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 import asyncio
 import shutil
+import struct
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -20,6 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
+from homeassistant.util.color import GamutType, XYPoint, color_RGB_to_xy, color_xy_to_RGB
 from homeassistant.util.yaml import load_yaml
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service
@@ -890,6 +892,65 @@ async def test_a_child_already_restless_on_reload_is_soothed(
     assert (len(play) == 1) is started
 
 
+async def test_a_speaker_that_rounds_the_volume_plays(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, tmp_path: Path
+) -> None:
+    """#207: ESPHome and Google Cast report 15 % as a 32-bit number, a hair above 0.15."""
+    play = async_mock_service(hass, "media_player", "play_media")
+    async_mock_service(hass, "media_player", "volume_set")
+    [rounded] = struct.unpack("f", struct.pack("f", 0.15))
+    assert rounded > 0.15
+    hass.states.async_set("media_player.nursery", "idle", {"volume_level": rounded})
+    hass.states.async_set("media_player.loud", "idle", {"volume_level": 0.16})
+    await _soothing(hass, tmp_path, speaker=["media_player.nursery", "media_player.loud"], sound="/local/a.mp3")
+    hass.states.async_set(STATE, "restless")
+    await soothe_advance(hass, freezer, 40)
+    assert [call.data["entity_id"] for call in play] == [["media_player.nursery"]]
+
+
+async def test_the_light_stays_off_if_the_child_is_calm_before_it_is_its_turn(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, tmp_path: Path
+) -> None:
+    """#207: no light in the face of a child that fell asleep while the speaker started."""
+    light_on = async_mock_service(hass, "light", "turn_on")
+
+    async def set_volume(call: ServiceCall) -> None:
+        hass.states.async_set(STATE, "asleep")
+
+    hass.services.async_register("media_player", "volume_set", set_volume)
+    await _soothing(
+        hass, tmp_path, speaker=["media_player.nursery"], sound="/local/a.mp3", night_light=["light.nursery"]
+    )
+    hass.states.async_set(STATE, "restless")
+    await soothe_advance(hass, freezer, 40)
+    assert hass.states.get(STATE).state == "asleep"
+    assert light_on == []
+
+
+@pytest.mark.parametrize(("state", "wait"), [("crying", 2), ("asleep", 2), ("awake", 15 * 60)])
+async def test_a_reload_while_the_sound_plays_still_stops_it(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, tmp_path: Path, state: str, wait: float
+) -> None:
+    """#207: the reload ended the run that would have stopped the speaker."""
+    play = async_mock_service(hass, "media_player", "play_media")
+    stop = async_mock_service(hass, "media_player", "media_stop")
+    light_on = async_mock_service(hass, "light", "turn_on")
+    light_off = async_mock_service(hass, "light", "turn_off")
+    switch_off = async_mock_service(hass, "switch", "turn_off")
+    hass.states.async_set("switch.soothing", "on")
+    await _soothing(
+        hass, tmp_path, initial=state, speaker=["media_player.nursery"], sound="/local/a.mp3",
+        night_light=["light.nursery"], soothing_switch="switch.soothing",
+    )  # fmt: skip
+    hass.bus.async_fire("automation_reloaded")
+    if wait > 60:
+        await soothe_advance(hass, freezer, wait - 60, step=30)
+        assert stop == []
+    await soothe_advance(hass, freezer, 90 if wait > 60 else wait, step=30 if wait > 60 else 2)
+    assert (len(stop), len(light_off), len(switch_off)) == (1, 1, 1)
+    assert play == light_on == []
+
+
 async def test_soothing_tells_checkbaby_while_the_sound_plays(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, tmp_path: Path
 ) -> None:
@@ -1453,6 +1514,43 @@ async def test_light_left_in_an_alert_colour_is_turned_off_on_start(hass, freeze
     assert turn_off == []
 
 
+@pytest.mark.parametrize("gamut", ["B", "C"])
+async def test_light_shows_an_alert_colour_as_far_as_the_lamp_can(hass, freezer, calls, gamut):
+    """#208: a Philips Hue lamp reports the nearest colour it can show, which looks far off in RGB."""
+    corners = {
+        "B": ((0.675, 0.322), (0.409, 0.518), (0.167, 0.04)),
+        "C": ((0.6915, 0.3083), (0.17, 0.7), (0.1532, 0.0475)),
+    }[gamut]
+    hue = GamutType(*(XYPoint(*corner) for corner in corners))
+    unanswered = "binary_sensor.test_unanswered"
+    hass.states.async_set(unanswered, "off")
+
+    def shine(light: str, xy: tuple[float, float], mode: str = "xy") -> None:
+        hass.states.async_set(
+            light, "on", {"color_mode": mode, "xy_color": xy, "rgb_color": color_xy_to_RGB(*xy)}
+        )
+
+    _, turn_off = await _alert_light(hass, unanswered)
+    shine("light.nursery", color_RGB_to_xy(255, 0, 0, hue))
+    shine("light.reading", color_RGB_to_xy(255, 170, 0, hue))
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 2)
+    assert [call.data["entity_id"] for call in turn_off] == [["light.nursery", "light.reading"]]
+
+    # Other colours stay on, and so does warm white (2400 K), which is close to amber.
+    turn_off.clear()
+    for first, second in [((255, 230, 200), (255, 140, 0)), ((255, 85, 0), (255, 200, 0)), ((255, 0, 90), (0, 0, 255))]:
+        shine("light.nursery", color_RGB_to_xy(*first, hue))
+        shine("light.reading", color_RGB_to_xy(*second, hue))
+        hass.bus.async_fire("automation_reloaded")
+        await advance(hass, freezer, 2)
+    shine("light.nursery", color_RGB_to_xy(255, 156, 63), "color_temp")
+    shine("light.reading", (0.0, 0.0))
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 2)
+    assert turn_off == []
+
+
 QUIET = "binary_sensor.test_quiet_time"
 
 
@@ -1500,6 +1598,41 @@ async def test_quiet_house_undoes_its_actions_after_a_restart(hass, freezer, cal
     await hass.async_start()
     await advance(hass, freezer, 70)
     assert len(unmuted) == 1
+
+
+async def test_quiet_house_keeps_the_end_across_a_reload_of_automations(hass, freezer, calls):
+    """#209: the reload throws the running delay away, and the sensor does not change any more."""
+    hass.states.async_set(QUIET, "off")
+    _, unmuted = await _quiet_house(hass)
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 50)
+    assert unmuted == []
+    await advance(hass, freezer, 20)
+    assert len(unmuted) == 1
+
+
+@pytest.mark.parametrize("before", ["unavailable", "unknown"])
+async def test_quiet_house_starts_when_checkbaby_comes_back_into_quiet_time(hass, freezer, calls, before):
+    """#209: the child fell asleep while CheckBaby was away."""
+    hass.states.async_set(QUIET, before)
+    muted, unmuted = await _quiet_house(hass)
+    hass.states.async_set(QUIET, "on")
+    await advance(hass, freezer, 2)
+    assert (len(muted), len(unmuted)) == (1, 0)
+
+
+async def test_quiet_house_reload_does_not_cut_the_start_actions_short(hass, freezer, calls):
+    hass.states.async_set(QUIET, "off")
+    muted = async_mock_service(hass, "switch", "turn_off")
+    await use(hass, "quiet_house.yaml", {
+        "quiet_time": QUIET,
+        "start_actions": [{"delay": 20}, {"action": "switch.turn_off", "target": {"entity_id": "switch.doorbell"}}],
+    })
+    hass.states.async_set(QUIET, "on")
+    await advance(hass, freezer, 5)
+    hass.bus.async_fire("automation_reloaded")
+    await advance(hass, freezer, 20)
+    assert len(muted) == 1
 
 
 async def test_quiet_house_restart_into_quiet_time_runs_no_end(hass, freezer, calls):

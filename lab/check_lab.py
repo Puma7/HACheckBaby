@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from datetime import date, timedelta
 import json
 from pathlib import Path
 import re
@@ -28,6 +29,8 @@ from frigate_sim import FrigateSim
 import labkit
 
 CHILD = "Baby"
+# A newborn on every day the lab runs; a fixed date would grow out of the profile.
+BIRTH_DATE = (date.today() - timedelta(days=30)).isoformat()
 PARENT_A = "mobile_app_lab_parent_a"
 PARENT_B = "mobile_app_lab_parent_b"
 ENGINE_ID = "crib"
@@ -261,7 +264,7 @@ async def setup_through_the_frontend_api(run: Run) -> None:
         "config",
         "checkbaby",
         [
-            {"child_name": CHILD, "birth_date": "2027-02-14"},
+            {"child_name": CHILD, "birth_date": BIRTH_DATE},
             {"equipment": ["everything"]},
             grouped(PLACE),
             {"notify_services": [PARENT_A, PARENT_B], "local_alarm_entities": ["switch.lab_siren"]},

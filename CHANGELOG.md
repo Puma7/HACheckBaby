@@ -37,6 +37,12 @@
 - **Local alarm** is no longer reported as "on" for a moment when none is configured any more (#162).
 - Diagnostics name the level of the shown alert instead of a number (#164). A second radar without `update_guard` no longer lists one in its log (#165).
 - The documentation says that critical alerts are repeated less often after ten minutes, and which right `notify` and `with_ai` need (#167).
+- **An outage buzzer that is offline or deleted is reported** (#187). Home Assistant skips such a button without an error, so CheckBaby took the sign of life for delivered and even withdrew its own warning.
+- **Blueprints, please import them again:**
+  - `gentle_soothing.yaml` plays on speakers that report 15 % as 0.15000000596, such as ESPHome and Google Cast. It leaves the light off if the child is calm or cries by then, and after a reload of the automations it still stops the sound (#207).
+  - `alert_light.yaml` recognises its own colours on lamps that cannot show them exactly, such as Philips Hue, and switches a light left on after a restart off there too (#208).
+  - `quiet_house.yaml` keeps the end actions when automations are reloaded during the delay, and runs the start actions when CheckBaby comes back while the child already sleeps (#209).
+- The benchmark for AI models asks decision models the same question as CheckBaby after missing breathing movement, and the Lab works with a newborn on every date (#219).
 
 ### MR60BHA2 controller 0.1.0-alpha.5 · bench only
 

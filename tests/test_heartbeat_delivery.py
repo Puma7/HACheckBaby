@@ -21,6 +21,8 @@ async def _entry(hass: HomeAssistant):
         options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_HEARTBEAT_BUTTONS: TARGETS},
     )
     hass.states.async_set("binary_sensor.cry", "off")
+    for name in TARGETS:
+        hass.states.async_set(name, "unknown")  # never pressed yet
     await setup(hass, entry)
     return entry
 
@@ -56,6 +58,48 @@ async def test_heartbeat_failures_retry_and_recover_per_domain(hass, freezer, pu
     await hass.async_block_till_done(wait_background_tasks=True)
     assert "heartbeat_input_button" not in notices(hass)
     assert len(calls["button"]) == len(calls["input_button"]) == 3
+
+
+@pytest.mark.parametrize("gone", ["unavailable", None])
+async def test_an_absent_buzzer_is_reported(hass, freezer, pushes, gone):
+    """#187: Home Assistant skips an absent button and reports no error."""
+    entry = await _entry(hass)
+    failing = [False]
+
+    async def press(call: ServiceCall) -> None:
+        if failing[0]:
+            raise RuntimeError
+
+    async def beat() -> bool:
+        await advance(hass, freezer, HEARTBEAT_SECONDS + 2)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        return "heartbeat_button" in notices(hass)
+
+    def lose() -> None:
+        if gone is None:
+            hass.states.async_remove(TARGETS[0])
+        else:
+            hass.states.async_set(TARGETS[0], gone)
+
+    for domain in ("button", "input_button"):
+        hass.services.async_register(domain, "press", press)
+    await turn_on(hass, entry, "monitoring")
+    assert not await beat()
+    lose()
+    assert not await beat()  # may only be restarting
+    assert await beat()
+    assert "heartbeat_input_button" not in notices(hass)
+    hass.states.async_set(TARGETS[0], "2026-01-01T00:00:00+00:00")
+    assert not await beat()
+    # A failure that was reported is not taken back because the button is gone now.
+    failing[0] = True
+    assert await beat()
+    failing[0] = False
+    lose()
+    assert await beat()
+    assert await beat()
+    hass.states.async_set(TARGETS[0], "2026-01-01T00:00:00+00:00")
+    assert not await beat()
 
 
 async def test_hung_press_times_out_without_blocking_the_other_domain(hass, pushes, monkeypatch):

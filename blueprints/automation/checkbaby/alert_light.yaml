@@ -33,8 +33,8 @@ blueprint:
     After a restart of Home Assistant or a reload of automations with no
     alert unanswered, a light that is on in one of the two alert colours is
     turned off, because the alert it showed is gone. A light that is on in
-    another colour is left alone; a light you set to exactly an alert colour
-    yourself is turned off too.
+    another colour is left alone; a light you set to an alert colour, or to
+    one very close to it, yourself is turned off too.
 
 
     The light must support colours. This blueprint has not run on a real
@@ -103,15 +103,35 @@ variables:
   unanswered: !input unanswered_alert
   lights: !input light
   # Lights on in (about) one of the alert colours: they still show an alert
-  # that is gone. Lamps round colours, so allow a small difference.
+  # that is gone. Lamps round colours, so allow a small difference. A lamp
+  # that cannot show a saturated colour, such as Philips Hue, reports the
+  # nearest one it can. In RGB that looks far off (red becomes 255, 70, 0), so
+  # compare the xy colours too (computed as Home Assistant does it).
   showing_alert: >-
+    {%- macro xy(rgb) -%}
+      {%- set ns = namespace(linear=[]) -%}
+      {%- for value in rgb -%}
+        {%- set v = value / 255 -%}
+        {%- set ns.linear = ns.linear + [((v + 0.055) / 1.055) ** 2.4 if v > 0.04045 else v / 12.92] -%}
+      {%- endfor -%}
+      {%- set r, g, b = ns.linear -%}
+      {%- set x = r * 0.664511 + g * 0.154324 + b * 0.162028 -%}
+      {%- set y = r * 0.283881 + g * 0.668433 + b * 0.047685 -%}
+      {%- set sum = x + y + r * 0.000088 + g * 0.072310 + b * 0.986039 -%}
+      {{- [x / sum, y / sum] if sum > 0 else [0, 0] -}}
+    {%- endmacro -%}
     {%- set ns = namespace(found=[]) -%}
     {%- for light in (lights if lights is list else [lights]) -%}
       {%- set rgb = state_attr(light, 'rgb_color') -%}
+      {%- set shown = state_attr(light, 'xy_color') -%}
+      {%- set white = is_state_attr(light, 'color_mode', 'color_temp') -%}
       {%- if is_state(light, 'on') and rgb is not none and rgb | length == 3 -%}
         {%- for colour in [warning_color, critical_color] -%}
-          {%- if (rgb[0] - colour[0]) | abs + (rgb[1] - colour[1]) | abs
-                 + (rgb[2] - colour[2]) | abs <= 30 and light not in ns.found -%}
+          {%- set wanted = xy(colour) | from_json -%}
+          {%- set near = shown is not none and not white
+                 and ((shown[0] - wanted[0]) ** 2 + (shown[1] - wanted[1]) ** 2) ** 0.5 <= 0.036 -%}
+          {%- if (near or (rgb[0] - colour[0]) | abs + (rgb[1] - colour[1]) | abs
+                 + (rgb[2] - colour[2]) | abs <= 30) and light not in ns.found -%}
             {%- set ns.found = ns.found + [light] -%}
           {%- endif -%}
         {%- endfor -%}

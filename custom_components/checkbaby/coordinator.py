@@ -175,12 +175,12 @@ def _heartbeat_failure(language: str, domain: str) -> str:
     """Keep device responses and exception details out of the notice."""
     if language.split("-")[0].lower() == "de":
         return (
-            f"Der Aufruf von {domain}.press für den Ausfallsummer ist fehlgeschlagen oder hat zu lange gedauert. "
-            "Prüfe die Verbindung und direkt am Gerät, ob der Summer scharfgeschaltet ist."
+            f"Das Lebenszeichen für den Ausfallsummer ({domain}.press) kam nicht an: Der Taster fehlt oder ist nicht "
+            "erreichbar, oder der Aufruf ist fehlgeschlagen oder hat zu lange gedauert. Prüfe die Verbindung und direkt am Gerät, ob der Summer scharfgeschaltet ist."
         )
     return (
-        f"The outage buzzer heartbeat via {domain}.press failed or timed out. "
-        "Check the connection and verify at the device that the buzzer is armed."
+        f"The heartbeat for the outage buzzer ({domain}.press) did not get through: the button is missing or "
+        "unavailable, or the call failed or timed out. Check the connection and verify at the device that the buzzer is armed."
     )
 
 
@@ -265,6 +265,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.ai_error = ""
         self._last_heartbeat = 0.0
         self._heartbeat_notices: set[str] = set()
+        self._heartbeat_absent: set[str] = set()
         self._last_refresh = 0.0
         self._stopping = False
         self._offset = 0.0
@@ -1554,6 +1555,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def _async_heartbeat(self, domain: str, targets: list[str]) -> None:
         """A failed press must not veto the next heartbeat through the watchdog."""
+        # Home Assistant silently skips a button that is missing or unavailable.
+        absent = any(
+            (state := self.hass.states.get(name)) is None or state.state == STATE_UNAVAILABLE for name in targets
+        )
         loop = asyncio.get_running_loop()
         until = loop.time() + _HEARTBEAT_PRESS_TIMEOUT_S
         # A service can delay cancellation during cleanup. Report the timeout
@@ -1562,8 +1567,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         try:
             async with asyncio.timeout_at(until) as deadline:
                 accepted = await self._async_call(domain, "press", {"entity_id": targets})
-                if not deadline.expired():
-                    self._heartbeat_result(domain, accepted)
+                if deadline.expired():
+                    return
+                if not absent:
+                    self._heartbeat_absent.discard(domain)
+                elif accepted and domain not in self._heartbeat_absent:
+                    # Devices come back within seconds of a restart. Say nothing
+                    # yet, and leave a notice of an earlier failure standing.
+                    self._heartbeat_absent.add(domain)
+                    return
+                self._heartbeat_result(domain, accepted and not absent)
         except TimeoutError:
             # The deadline callback already reported this attempt. Cancellation
             # cleanup may finish after a subsequent press has succeeded.
