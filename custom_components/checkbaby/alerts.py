@@ -182,14 +182,7 @@ class AlertManager:
             self.active[kind] = alert
             if shadow or level < AlertLevel.WARNING:
                 return
-            recently_cleared = now - self._cleared_at.get(kind, float("-inf")) < self.times.cooldown_s
-            if level is AlertLevel.WARNING and recently_cleared:
-                # Only a warning that actually reached the notification path can
-                # start a cooldown. Suppressed episodes must not renew it.
-                alert.deferred_until = self._cleared_at[kind] + self.times.cooldown_s
-                alert.unanswered_since = now
-                return
-            self._push(alert, Stage.FIRST, now)
+            self._announce(alert, Stage.FIRST, now)
             return
 
         alert.detail = detail
@@ -211,13 +204,16 @@ class AlertManager:
             self.active[kind] = Alert(kind, level, detail, raised_at=now, level_since=now, shadow=True)
             return
         if level > alert.level:
+            was_hint = alert.level < AlertLevel.WARNING
             alert.level = level
             alert.level_since = now
             alert.acked = False
             alert.escalated = False
             # local_fired is kept: a local alarm that is sounding must not pause
             # just because the alert got worse.
-            if level >= AlertLevel.WARNING:
+            if was_hint and level >= AlertLevel.WARNING:
+                self._announce(alert, Stage.UPGRADE, now)
+            elif level >= AlertLevel.WARNING:
                 self._push(alert, Stage.UPGRADE, now)
         elif level < alert.level:
             # A critical push stays on the phones at warning level. Its Seen
@@ -228,13 +224,27 @@ class AlertManager:
                 alert.local_fired = False
                 alert.escalated = False
                 alert.unanswered_since = None
-                alert.deferred_until = alert.held_until = 0.0
+                # "Quiet for 5 min" goes on: the warning may be back before it ends.
+                alert.deferred_until = 0.0
                 alert.covered, alert.covered_critical, alert.quiet_until = {}, set(), {}
             if alert.notified and level < AlertLevel.WARNING <= alert.level:
-                # No longer worth a notification: remove the one that is showing.
+                # No longer worth a notification: remove the one that is showing. For the
+                # phones it is over, so its return is as much of a flap as after `clear`.
                 alert.notified = False
+                self._cleared_at[kind] = now
                 self._out.append(Notification(kind, alert.level, Stage.CLEARED, Audience.ALL, alert.detail))
             alert.level = level
+
+    def _announce(self, alert: Alert, stage: Stage, now: float) -> None:
+        """Tell the phones about a new warning, unless it was there a moment ago."""
+        cooldown_until = self._cleared_at.get(alert.kind, float("-inf")) + self.times.cooldown_s
+        if alert.level is AlertLevel.WARNING and now < cooldown_until:
+            # Only a warning that actually reached the notification path can
+            # start a cooldown. Suppressed episodes must not renew it.
+            alert.deferred_until = cooldown_until
+            alert.unanswered_since = now
+            return
+        self._push(alert, stage, now)
 
     def track_causes(
         self,
@@ -280,6 +290,7 @@ class AlertManager:
             told = set(alert.detail.get("problems", ())) - set(alert.covered)
             alert.quiet_until |= dict.fromkeys(told, now + self.times.cooldown_s)
             alert.unanswered_since = None
+            alert.escalated = alert.local_fired = False
             self._out.append(Notification(kind, level, Stage.ACKNOWLEDGED, Audience.ALL, detail))
         alert.acked = True
         alert.detail = detail
@@ -312,6 +323,8 @@ class AlertManager:
             alert.acked = True
             alert.acked_at = now
             alert.unanswered_since = None
+            # Answered in time or not: if it gets worse, the wait for the local alarm starts anew.
+            alert.local_fired = False
             causes = alert.detail.get("problems", ())
             alert.covered |= dict.fromkeys(causes, now)
             if alert.level is AlertLevel.CRITICAL:
@@ -339,8 +352,6 @@ class AlertManager:
             alert.local_fired = False
             if alert.notified:
                 alert.notified = False
-                alert.local_fired = False
-                alert.unanswered_since = None
                 self._out.append(
                     Notification(alert.kind, alert.level, Stage.ACKNOWLEDGED, Audience.ALL, alert.detail)
                 )
@@ -353,8 +364,15 @@ class AlertManager:
                 continue
             if alert.shadow or alert.level < AlertLevel.WARNING:
                 continue
-            if alert.level is AlertLevel.WARNING and now < max(self.snooze_until, alert.held_until):
+            held_until = max(self.snooze_until, alert.held_until)
+            if alert.level is AlertLevel.WARNING and now < held_until:
                 continue
+            waiting = alert.level is AlertLevel.WARNING and not (alert.acked or alert.notified)
+            if waiting and alert.level_since < held_until:
+                # The pause was an answer. The warning starts over: first whoever
+                # is on duty, and everybody only if nobody reacts this time either.
+                alert.level_since = alert.unanswered_since = now
+                alert.escalated = False
             if alert.acked:
                 if not self._reminder_due(alert, now):
                     continue

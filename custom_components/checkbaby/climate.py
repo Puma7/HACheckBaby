@@ -8,6 +8,9 @@ from .types import AlertLevel
 
 # Outside the range by more than this many degrees is a warning, not a hint.
 WARNING_MARGIN_C = 3.0
+# Once there is a warning, the room has to come back this much further. A
+# thermometer that toggles by 0.1 degrees at the limit is one warning, not many.
+WARNING_RELEASE_C = 0.5
 
 # Sleeping bag thickness by room temperature: upper bound in degrees Celsius.
 # The common chart (for example South Tees NHS Trust,
@@ -45,9 +48,12 @@ def humidity_outside(humidity: float | None, low: float, high: float) -> bool:
     return humidity is not None and math.isfinite(humidity) and low <= high and not low <= humidity <= high
 
 
-def climate_level(temperature: float | None, temp_min: float, temp_max: float) -> AlertLevel:
-    """How far the room is outside the configured range."""
+def climate_level(
+    temperature: float | None, temp_min: float, temp_max: float, *, warned: bool = False
+) -> AlertLevel:
+    """How far the room is outside the configured range; `warned` while there is a warning already."""
     if temperature is None or not math.isfinite(temperature) or temp_min > temp_max or temp_min <= temperature <= temp_max:
         return AlertLevel.NONE
     distance = temp_min - temperature if temperature < temp_min else temperature - temp_max
-    return AlertLevel.WARNING if distance > WARNING_MARGIN_C else AlertLevel.INFO
+    margin = WARNING_MARGIN_C - WARNING_RELEASE_C if warned else WARNING_MARGIN_C
+    return AlertLevel.WARNING if distance > margin else AlertLevel.INFO

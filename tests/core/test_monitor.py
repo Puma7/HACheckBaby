@@ -607,15 +607,23 @@ def test_unsure_look_does_not_lower_an_ai_warning_but_a_sure_one_does() -> None:
 
 
 def test_recheck_never_schedules_another_recheck() -> None:
-    night = Night(ai_enabled=True, profile=AgeProfile.INFANT, ai_interval_min=600.0)
-    prone = {"position": "prone"}
-    night.monitor.apply_assessment(_assessment(night, **prone), night.now, night.profile, "routine")
+    night = Night(ai_enabled=True, ai_interval_min=600.0)
+    night.monitor.apply_assessment(_assessment(night, position="prone"), night.now, night.profile, "routine")
     night.advance(16)
     assert night.monitor.take_ai_request(night.now) == "recheck"
-    night.monitor.apply_assessment(_assessment(night, **prone), night.now, night.profile, "recheck")
+    # The second look finds something else, which nothing has confirmed yet.
+    night.monitor.apply_assessment(_assessment(night, airway_risk="likely"), night.now, night.profile, "recheck")
     night.advance(300)
     assert night.monitor.take_ai_request(night.now) is None
-    # An infant may roll over on its own: prone stays a warning.
+    assert night.monitor.alerts.active[AlertKind.AIRWAY_RISK].level is AlertLevel.WARNING
+
+
+def test_no_second_look_at_a_prone_infant() -> None:
+    """An infant may roll over on its own: prone stays a warning, whatever a second look says (#210)."""
+    night = Night(ai_enabled=True, profile=AgeProfile.INFANT, ai_interval_min=600.0)
+    night.monitor.apply_assessment(_assessment(night, position="prone"), night.now, night.profile, "routine")
+    night.advance(300)
+    assert night.monitor.take_ai_request(night.now) is None
     assert night.monitor.alerts.active[AlertKind.PRONE_POSITION].level is AlertLevel.WARNING
 
 

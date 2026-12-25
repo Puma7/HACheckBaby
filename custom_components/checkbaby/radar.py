@@ -141,6 +141,11 @@ class BedWindow:
     _candidate: bool | None = None
     _candidate_since: float | None = None
 
+    @property
+    def leaving(self) -> bool:
+        """True while the radar sees nobody in bed, but not yet for long enough to say so."""
+        return self._candidate is False
+
     def update(self, distance_cm: float | None, now: float) -> bool | None:
         """Feed the current distance and return whether someone is in bed."""
         raw = in_window(distance_cm, self.low_cm, self.high_cm)

@@ -429,3 +429,31 @@ async def test_initial_raw_dip_and_unchanged_motion_are_not_new_evidence(
     hass.states.async_set("binary_sensor.motion", "off")
     await advance(hass, freezer, 2)
     assert "motion_stale" not in co.data.problems and co.data.breathing
+
+
+async def test_lifting_the_child_out_is_no_radar_fault(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """The bed counts as empty only after a minute; until then the radar waits, it is not broken (#188)."""
+    entry = make_entry(place={CONF_BREATH_RATE_ENTITY: "sensor.rate", CONF_DISTANCE_ENTITY: "sensor.distance"})
+    await setup(hass, entry)
+    await turn_on(hass, entry, "monitoring")
+    await turn_on(hass, entry, "breathing_alert")
+    monitor = entry.runtime_data.coordinator.monitor
+
+    async def radar(rate: str, distance: str, seconds: int) -> None:
+        for _ in range(seconds // 2):
+            hass.states.async_set("sensor.rate", rate, force_update=True)
+            hass.states.async_set("sensor.distance", distance, {"unit_of_measurement": "cm"}, force_update=True)
+            await advance(hass, freezer, 2)
+            assert AlertKind.MONITORING_FAILURE not in monitor.alerts.active
+
+    await radar("40", "60", 30)
+    assert monitor.signals.presence is True
+    await radar("0", "0", 90)
+    assert monitor.signals.presence is False
+    # A radar that is really gone is still told.
+    hass.states.async_set("sensor.rate", "unavailable")
+    hass.states.async_set("sensor.distance", "unavailable")
+    await advance(hass, freezer, 4)
+    assert AlertKind.MONITORING_FAILURE in monitor.alerts.active

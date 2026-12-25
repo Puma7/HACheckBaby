@@ -296,7 +296,7 @@ _DE: dict[str, str] = {
     "quick_problems": " Störungen: {problems}.",
     "report": (
         "{child}: seit dem Abend {hours} h {minutes} min geschlafen, {wakeups}-mal aufgewacht, "
-        "{cried} min geweint, längste Schlafphase {longest} min."
+        "{cried} min geweint, längster Schlaf am Stück {longest} min."
     ),
     "report_none": "{child}: seit dem Abend kein Schlaf aufgezeichnet.",
     "report_coughs": " {coughs}-mal Husten gehört.",

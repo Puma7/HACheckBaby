@@ -24,7 +24,7 @@ Die Zustandswerte in Klammern (zum Beispiel `asleep`) sind in jeder Sprache glei
 | Geräuschpegel | `sensor.baby_gerauschpegel` | Letzter Geräuschpegel in dBFS. |
 | Gelernter Grundpegel | `sensor.baby_gelernter_grundpegel` | Diagnose. Der gelernte Pegel des Raums in dBFS. |
 | Letzte Bewegung | `sensor.baby_letzte_bewegung` | Zeitpunkt der letzten gemeldeten Bewegung. |
-| Schläft seit | `sensor.baby_schlaft_seit` | Beginn des laufenden Schlafs. Der Schlaf endet, wenn der Zustand „Wach", „Weint", „Betreut" oder „Nicht im Bett" wird; er läuft weiter, solange der Zustand „Unbekannt" ist. Schlafzeiten enthalten deshalb auch Strecken ohne brauchbares Signal. |
+| Schläft seit | `sensor.baby_schlaft_seit` | Beginn des laufenden Schlafs. Der Schlaf endet, wenn der Zustand „Wach", „Weint", „Betreut", „Nicht im Bett" oder „Unbekannt" wird. Schläft das Kind innerhalb von 20 Minuten wieder ein, gilt weiter der erste Beginn. |
 | Meist müde ab | `sensor.baby_meist_mude_ab` | Solange das Kind nach einem Schlaf auf ist (auch außerhalb des Betts; leer, solange der Zustand unbekannt ist): das Ende dieses Schlafs plus das übliche Wachfenster für das Alter (Sleep Foundation: 0–1 Monat 30–90 min, 1–4 Monate (bis Tag 152) 1–3 h, 5–7 Monate 1,5–4,5 h, 7–10 Monate 1,5–6 h, 10–12 Monate 3–7,5 h, älter 4–6 h). Attribut `window_end`: das Ende dieses Fensters. Grobe Orientierung, kein Plan; jedes Kind ist anders. |
 | Letzter Schlaf | `sensor.baby_letzter_schlaf` | Dauer des letzten abgeschlossenen Schlafs in Minuten. |
 | Schlaf heute | `sensor.baby_schlaf_heute` | Stunden Schlaf seit Mitternacht. |
@@ -211,12 +211,12 @@ Einen eingebauten Sprachbefehl „Wie geht es dem Baby?" gibt es nicht. Du kanns
 | `wakeups` | Anzahl der Aufwachphasen |
 | `coughs` | Anzahl der Hustenanfälle |
 | `sleep_phases` | Anzahl getrennter Schlafphasen |
-| `longest_stretch_seconds` | Längste Schlafphase in Sekunden |
+| `longest_stretch_seconds` | Längster Schlaf ohne Unterbrechung in Sekunden |
 | `vital_sources` | Wie gut die Vitalquellen den Schlaf abgedeckt haben: unter `sources` je Quelle (`radar`, `video`) `watched_seconds` (Schlaf, in dem die Quelle eingerichtet war), `usable_percent` (Anteil davon mit brauchbarem Messwert), `dropouts` (Aussetzer) und `longest_dropout_seconds`; dazu `breathing_hints` (wie oft die Regel „keine Atembewegung“ galt) und `breathing_hints_shadow` (davon nur aufgezeichnet). Der Satz in `summary` nennt diese Zahlen ebenfalls. |
 | `breath_rate_mean`, `heart_rate_mean` | Mittlere Atem- und Herzfrequenz des Radars im Schlaf in dieser Nacht, oder `null` bei weniger als 10 Minuten Messwerten |
 | `summary` | Ein Satz mit diesen Zahlen |
 
-Ein neuer Schlaf, der weniger als 20 Minuten nach dem Ende des letzten beginnt, zählt als Fortsetzung derselben Schlafphase.
+Ein neuer Schlaf, der weniger als 20 Minuten nach dem Ende des letzten beginnt, zählt als Fortsetzung derselben Schlafphase, außer CheckBaby konnte das Kind zwischendurch nicht sehen. Die Zeit wach zählt trotzdem nicht als Schlaf, und der längste Schlaf endet mit dem Aufwachen.
 
 ### Der Morgenbericht
 

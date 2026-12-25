@@ -63,7 +63,8 @@ def test_grace_does_not_make_an_unseen_source_ready() -> None:
     assert dog.ready(12) and dog.usable(12)
     dog.expect("radar", minor=True)
     dog.set_healthy("radar", True, 12, pending=True)
-    assert not dog.ready(12) and not dog.usable(12) and not dog.problems(12)
+    # The radar has yet to prove itself. The engine alone still tells the child's state (#172).
+    assert not dog.ready(12) and dog.usable(12) and not dog.problems(12)
     dog.set_healthy("radar", True, 14)
     assert dog.ready(14) and dog.usable(14)
     assert not dog.ready(28) and not dog.usable(28)

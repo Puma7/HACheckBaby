@@ -57,7 +57,7 @@ Mit den Aktionen `checkbaby.start_sleep` und `checkbaby.end_sleep` kannst du den
 | Bett verlassen | Warnung | Nur im Profil Kleinkind: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. Für diesen und den nächsten Alarm zählt nur, was bei eingeschalteter Überwachung und ausgeschaltetem Privatmodus geschieht. Fällt der Bett-Sensor danach aus, beendet das sie nicht. |
 | Bett leer, niemand gesehen | Warnung | Profile Neugeborenes und Säugling: Der Präsenzsensor wechselt von an auf aus, während niemand beim Kind ist. Ein jüngeres Kind kann nicht herausklettern; entweder ist etwas Ernstes passiert oder der Bett-Sensor irrt, und ein falsches „leer“ pausiert die Alarme, die das Kind betreffen. Endet, wenn jemand hereinkommt oder das Bett das Kind wieder meldet. |
 | Haustier im Bett | Warnung | Frigate sieht eine Katze oder einen Hund in der Bett-Zone. |
-| Raumklima | Hinweis oder Warnung | Die Raumtemperatur liegt seit 10 Minuten außerhalb des eingestellten Bereichs. Warnung bei mehr als 3 °C Abweichung, sonst Hinweis. Der Alarm bleibt, solange der Sensor keinen Wert hat, denn ein Zimmer kühlt nicht ab, weil das Thermometer ausfällt. Dasselbe gilt für die Luftfeuchte. |
+| Raumklima | Hinweis oder Warnung | Die Raumtemperatur liegt seit 10 Minuten außerhalb des eingestellten Bereichs. Warnung bei mehr als 3 °C Abweichung, sonst Hinweis. Aus einer Warnung wird erst wieder ein Hinweis, wenn die Abweichung höchstens 2,5 °C beträgt. Der Alarm bleibt, solange der Sensor keinen Wert hat, denn ein Zimmer kühlt nicht ab, weil das Thermometer ausfällt. Dasselbe gilt für die Luftfeuchte. |
 | Luftfeuchte | Hinweis | Die Luftfeuchte liegt seit 10 Minuten außerhalb des eingestellten Bereichs (Standard 35–60 %). Nie mehr als ein Hinweis: Trockene Luft trocknet die Atemwege aus, feuchte Luft fördert Schimmel, beides ist nachts nicht dringend. |
 | Rauch oder CO | Kritisch | Einer der eingerichteten Melder ist an. Wird durchgereicht, auch wenn die Überwachung aus oder der Privatmodus an ist. Ein Melder, der während des Alarms ausfällt, beendet ihn nicht. |
 | Überwachung gestört | Hinweis, oder Warnung, dann kritisch | Es gibt mindestens eine Störung der Überwachung. Eine leichte Störung ist ein Hinweis. Jede andere Störung ist eine Warnung und wird nach 5 Minuten kritisch. Siehe [Ausfallüberwachung](#die-ausfallüberwachung). |
@@ -85,7 +85,7 @@ Es wird nichts gesendet. Der Alarm erscheint in den beiden Sensoren und im Ereig
 2. **Lokaler Alarm.** Weinen, Verlassen des Betts, ein unbeaufsichtigt leeres Bett, ein Haustier im Bett oder ein Risiko für die Atemwege können nach 60 Sekunden ohne Reaktion lokale Geräte aktivieren. Bei rein lokalem Betrieb oder erkanntem Internetausfall werden sie sofort angefordert.
 3. **Nach 180 Sekunden ohne Reaktion** (die Zahl „Eskalation an alle nach“, 60 bis 600 Sekunden): Die Benachrichtigung wird noch einmal gesendet, jetzt an alle Handys.
 
-Kehrt eine bereits gemeldete Warnung innerhalb von 120 Sekunden nach ihrem Ende zurück, kann der erste Push bis zum Ende der verbleibenden Sperrzeit warten. Eine anhaltende Warnung kann weiterhin den lokalen Alarm auslösen oder eskalieren. Eine unterdrückte Wiederholung startet die Frist nicht neu.
+Kehrt eine bereits gemeldete Warnung innerhalb von 120 Sekunden zurück, nachdem sie geendet hat oder zum Hinweis geworden ist, kann der erste Push bis zum Ende der verbleibenden Sperrzeit warten. Eine anhaltende Warnung kann weiterhin den lokalen Alarm auslösen oder eskalieren. Eine unterdrückte Wiederholung startet die Frist nicht neu.
 
 ### Kritisch
 
@@ -163,7 +163,7 @@ Nichts davon wurde mit einem bestimmten Produkt ausprobiert. Ob ein Display sein
 | Bedienelement | Benachrichtigung auf dem Handy | HA-Taste oder Aktion |
 |---|---|---|
 | Gesehen | Ein aktueller Vorfall | `checkbaby.acknowledge` quittiert alle aktiven Warnungen und kritischen Alarme des gewählten Kindes. |
-| 5 min Ruhe | Eine aktuelle Warnung für fünf Minuten | Die Taste pausiert Warnungen fünf Minuten. `checkbaby.snooze` pausiert laufende und neue Warnungen für 1 bis 120 Minuten. |
+| 5 min Ruhe | Eine aktuelle Warnung für fünf Minuten | Die Taste pausiert Warnungen fünf Minuten. `checkbaby.snooze` pausiert laufende und neue Warnungen für 1 bis 120 Minuten. Eine Warnung, die danach noch besteht, beginnt von vorn: zuerst das Handy, das Dienst hat, und alle Handys erst, wenn wieder niemand reagiert. |
 
 Die Quittierung beendet Wiederholungen des betroffenen Alarms. Die Überwachung läuft weiter. Testalarm und Unterbrechungsmeldung enden mit der Quittierung. Steigt ein anderer quittierter Alarm auf eine höhere Stufe, kann er sich erneut melden. Nur **„Gesehen“ in der Testbenachrichtigung** bestätigt beim Funktionstest die Rückmeldung des Handys.
 

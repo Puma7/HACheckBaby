@@ -201,3 +201,22 @@ async def test_sound_that_keeps_coming_outweighs_a_missed_all_clear(
     async_fire_mqtt_message(hass, f"{BASE}/{topic}", payload)
     await advance(hass, freezer, 30)
     assert "audio_level" in co.data.problems
+
+
+async def test_what_the_broker_kept_is_not_heard_now(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
+) -> None:
+    """A retained ON would hold back the breathing-movement hint for half an hour (#191)."""
+    co = await _running(hass, freezer, **{CONF_BED_ZONE: "crib"})
+    signals = co.monitor.signals
+    for topic, payload in (
+        (f"{BASE}/audio/crying", "ON"), (f"{BASE}/audio/yell", "ON"), (f"{BASE}/audio/scream", "ON"),
+        (f"{BASE}/audio/cough", "ON"), ("frigate/crib/cat", "1"), ("frigate/crib/dog", "1"),
+    ):
+        async_fire_mqtt_message(hass, topic, payload, retain=True)
+    await _sound(hass, freezer, 4)
+    assert not (signals.crying.active or signals.scream.active or signals.pet_in_bed.active)
+    assert not co.monitor.sleep_log.coughs
+    # Whether the sound works at all is a state, and stays one.
+    async_fire_mqtt_message(hass, f"{BASE}/status/audio", "offline", retain=True)
+    assert "audio_level" in co.monitor.watchdog.problems(co._now())

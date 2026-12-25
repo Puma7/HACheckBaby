@@ -52,6 +52,8 @@ class AlertKind(StrEnum):
 AI_KINDS = frozenset(
     {AlertKind.AIRWAY_RISK, AlertKind.PRONE_POSITION, AlertKind.STANDING, AlertKind.HAZARD, AlertKind.CAMERA_VIEW}
 )
+# About the house or the connection, not about one bed: they outlive a change of the sleep place.
+HOUSE_KINDS = frozenset({AlertKind.SMOKE, AlertKind.INTERNET_DOWN})
 # One-shot alerts that no rule keeps alive; they end on acknowledgement or timeout.
 ONE_SHOT_KINDS = frozenset({AlertKind.INTERRUPTION, AlertKind.TEST})
 

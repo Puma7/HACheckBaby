@@ -192,6 +192,8 @@ class Signals:
     baseline_db: float | None = None
     # A level read from another entity may legitimately stay constant.
     flat_detection: bool = True
+    # An unanswered crying alert whose end nobody has confirmed (set by the monitor).
+    distress_unconfirmed: bool = False
     # When the camera or a vital source last saw a large movement.
     last_gross: float | None = None
     # When the gentle-soothing sound started and stopped (None: not playing).
@@ -228,7 +230,10 @@ class Signals:
         # that simply stays, without any crying, is the room (a white-noise
         # machine, a humidifier): after a while the floor follows it up.
         ambient = not is_loud or self.loud.active_for(now) >= AMBIENT_AFTER_S
-        if ambient and not self.crying.active and not self.scream.active:
+        # Crying whose source went away may go on: until quiet is confirmed, nothing
+        # louder than the floor is taken for the room.
+        uncertain = level_db > self.baseline_db and (self.distress_lost() or self.distress_unconfirmed)
+        if ambient and not self.crying.active and not self.scream.active and not uncertain:
             elapsed = 1.0 if previous is None else min(60.0, max(0.0, now - previous))
             alpha = min(1.0, elapsed / BASELINE_TAU_S)
             self.baseline_db += alpha * (level_db - self.baseline_db)

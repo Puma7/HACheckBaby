@@ -124,7 +124,7 @@ def test_single_assessment_never_reaches_critical() -> None:
     levels = {item.level for item in evaluate_assessment(worst, None, AgeProfile.NEWBORN)}
     assert AlertLevel.CRITICAL not in levels
     assert AlertLevel.WARNING in levels
-    assert needs_recheck(evaluate_assessment(worst, None, AgeProfile.NEWBORN))
+    assert needs_recheck(evaluate_assessment(worst, None, AgeProfile.NEWBORN), AgeProfile.NEWBORN)
 
 
 def test_confirmation_must_be_recent() -> None:
@@ -206,12 +206,12 @@ def test_nothing_is_raised_for_a_child_that_is_not_in_bed() -> None:
 def test_blocked_camera_view_warns_once_confirmed() -> None:
     blocked = _assessment(view_ok=False, hazards="")
     assert evaluate_assessment(blocked, None, AgeProfile.NEWBORN)[0].level is AlertLevel.INFO
-    assert needs_recheck(evaluate_assessment(blocked, None, AgeProfile.NEWBORN))
+    assert needs_recheck(evaluate_assessment(blocked, None, AgeProfile.NEWBORN), AgeProfile.NEWBORN)
     assert evaluate_assessment(replace(blocked, at=120), blocked, AgeProfile.NEWBORN)[0].level is AlertLevel.WARNING
 
 
 def test_fine_assessment_needs_no_recheck() -> None:
-    assert not needs_recheck(evaluate_assessment(_assessment(hazards=""), None, AgeProfile.NEWBORN))
+    assert not needs_recheck(evaluate_assessment(_assessment(hazards=""), None, AgeProfile.NEWBORN), AgeProfile.NEWBORN)
 
 
 def test_budget_is_a_sliding_hour() -> None:
@@ -374,10 +374,10 @@ def test_sleep_log_sessions_wakeups_and_crying() -> None:
     assert log.wakeups_between(0.0, 5000.0) == 1
     assert log.cried_between(0.0, 5000.0) == 120.0
     assert log.cried_between(3060.0, 5000.0) == 60.0
-    assert log.slept_between(0.0, 4000.0) == 3000.0
+    assert log.slept_between(0.0, 4000.0) == 2400.0  # without the ten minutes awake
 
     log.on_state(ChildState.ASLEEP, ChildState.ATTENDED, 5000.0, mode="night", place="crib")
-    assert log.last_session_seconds() == 4000.0
+    assert log.last_session_seconds() == 3400.0
     assert log.wakeups_between(0.0, 6000.0) == 1  # being picked up is not a wake-up
     log.on_state(ChildState.AWAKE, ChildState.ASLEEP, 5000.0 + 1201, mode="nap", place="pram")
     assert [session.mode for session in log.sessions] == ["night", "nap"]
