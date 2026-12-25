@@ -36,7 +36,7 @@ struct GuardConfig {
 
   bool valid() const {
     return min_uptime_ms > 0 && api_hold_ms > 0 && min_radar_frames > 0 &&
-           deadline_ms >= min_uptime_ms + api_hold_ms;
+           deadline_ms >= min_uptime_ms && deadline_ms - min_uptime_ms >= api_hold_ms;
   }
 };
 

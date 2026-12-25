@@ -4,7 +4,7 @@
 //! NOT A MEDICAL DEVICE. Output is a breathing-movement hint only.
 
 use crate::protocol::{
-    calc_checksum, normalize_range_cm, read_f32_le, read_i32_le, read_u16_be, read_u16_le,
+    calc_checksum, normalize_range_cm, range_cm, usable_phase, read_f32_le, read_i32_le, read_u16_be, read_u16_le,
     read_u32_le, wrap_pi, DSP_GRID_CAP, FRAME_ALT_POSITION, FRAME_BREATH_RATE, FRAME_DISTANCE,
     FRAME_FIRMWARE, FRAME_HEART_RATE, FRAME_HUMAN_EXIST, FRAME_PHASE, FRAME_SOF, FRAME_STATUS_CODE,
     FRAME_TARGET_INFO, MAX_FRAME_LEN, MAX_PAYLOAD_LEN, MAX_TARGETS, PHASE_RING_CAP, PHASE_TS_CAP,
@@ -694,7 +694,9 @@ impl Mr60bha2Processor {
         out.in_bed_valid = self.presence_valid;
         out.in_bed = self.presence_in_bed;
 
-        if pos.ambiguous {
+        // Several people beside an empty bed do not make it less empty. With a target in it, it
+        // may not be empty any more, also before enter_delay_s has passed.
+        if pos.ambiguous && (pos.occupied || !self.presence_valid || self.presence_in_bed) {
             self.clear_breathing_evidence();
             out.quality = "ambiguous_target";
             return out;
@@ -960,7 +962,8 @@ impl Mr60bha2Processor {
             }
             let x = read_f32_le(data);
             let y = read_f32_le(&data[4..]);
-            return (x == 0.0 && y == 0.0) || (0.0025..=42.25).contains(&(x * x + y * y));
+            return (x == 0.0 && y == 0.0)
+                || (5.0..=650.0).contains(&range_cm(x * 100.0, y * 100.0));
         }
         if data.len() < 4 {
             return false;
@@ -972,7 +975,8 @@ impl Mr60bha2Processor {
         data[4..].chunks_exact(16).all(|p| {
             let x = read_f32_le(p);
             let y = read_f32_le(&p[4..]);
-            x * x + y * y <= 100.0 && (x != 0.0 || y != 0.0 || p[8..].iter().all(|&b| b == 0))
+            range_cm(x * 100.0, y * 100.0) <= 1000.0
+                && (x != 0.0 || y != 0.0 || p[8..].iter().all(|&b| b == 0))
         })
     }
 
@@ -1028,6 +1032,14 @@ impl Mr60bha2Processor {
             && cx <= self.cfg.bed_x_max_cm
             && cy >= self.cfg.bed_y_min_cm
             && cy <= self.cfg.bed_y_max_cm
+    }
+
+    /// The configured bed: the rectangle, or the distance window while the rectangle is switched off.
+    fn in_bed_zone(&self, x_cm: f32, y_cm: f32, dist_cm: f32) -> bool {
+        if self.cfg.use_2d_zone {
+            return self.in_2d_bed_zone(x_cm, y_cm);
+        }
+        dist_cm >= self.cfg.bed_distance_min_cm && dist_cm <= self.cfg.bed_distance_max_cm
     }
 
     fn phase_rate_hz(&self, now_s: f64) -> f32 {
@@ -1099,7 +1111,7 @@ impl Mr60bha2Processor {
                 let total = read_f32_le(&data[0..4]);
                 let breath = read_f32_le(&data[4..8]);
                 let heart = read_f32_le(&data[8..12]);
-                if !total.is_finite() || !breath.is_finite() || !heart.is_finite() {
+                if ![total, breath, heart].into_iter().all(usable_phase) {
                     return;
                 }
                 self.phase_frames_ok = self.phase_frames_ok.wrapping_add(1);
@@ -1129,6 +1141,9 @@ impl Mr60bha2Processor {
                     && now_s > self.last_raw_breath_s
                     && now_s - self.last_raw_breath_s <= 15.0
                     && self.last_raw_breath_s > self.last_phase_s + 3.0
+                    && (!self.has_gross_motion
+                        || self.last_raw_breath_s
+                            > self.last_gross_motion_s + f64::from(self.cfg.gross_motion_hold_s))
                     && band.contains(&self.raw_breath_rate);
                 self.raw_breath_rate = rate;
                 self.has_raw_breath = true;
@@ -1206,7 +1221,7 @@ impl Mr60bha2Processor {
                 } else {
                     let x_cm = x_m * 100.0;
                     let y_cm = y_m * 100.0;
-                    let dist_cm = libm::sqrtf(x_cm * x_cm + y_cm * y_cm);
+                    let dist_cm = range_cm(x_cm, y_cm);
                     self.alt_pos_valid_target =
                         dist_cm.is_finite() && (5.0..=650.0).contains(&dist_cm);
                     self.alt_pos_dist_cm = if self.alt_pos_valid_target {
@@ -1215,12 +1230,7 @@ impl Mr60bha2Processor {
                         0.0
                     };
                     self.alt_pos_in_bed = self.alt_pos_valid_target
-                        && if self.cfg.use_2d_zone {
-                            self.in_2d_bed_zone(x_cm, y_cm)
-                        } else {
-                            dist_cm >= self.cfg.bed_distance_min_cm
-                                && dist_cm <= self.cfg.bed_distance_max_cm
-                        };
+                        && self.in_bed_zone(x_cm, y_cm, dist_cm);
                     if self.alt_pos_valid_target {
                         let dt = now_s - prev_s;
                         if !(self.has_distance
@@ -1280,7 +1290,7 @@ impl Mr60bha2Processor {
                     }
                     let x_cm = x_m * 100.0;
                     let y_cm = y_m * 100.0;
-                    let dist_cm = libm::sqrtf(x_cm * x_cm + y_cm * y_cm);
+                    let dist_cm = range_cm(x_cm, y_cm);
                     if !dist_cm.is_finite() || dist_cm > 1000.0 {
                         continue;
                     }
@@ -1289,7 +1299,7 @@ impl Mr60bha2Processor {
                         self.closest_any_2d_cm = dist_cm;
                         have_any = true;
                     }
-                    let inside = self.in_2d_bed_zone(x_cm, y_cm);
+                    let inside = self.in_bed_zone(x_cm, y_cm, dist_cm);
                     if inside {
                         if had_single
                             && Self::separated((x_cm, y_cm), (self.tracked_x_cm, self.tracked_y_cm))
@@ -1830,7 +1840,10 @@ impl Mr60bha2Processor {
             for value in y.iter() {
                 power += value * value;
             }
-            if power.is_nan() || power <= nn * 1e-10 {
+            if !power.is_finite() {
+                return false;
+            }
+            if power <= nn * 1e-10 {
                 return true;
             }
             // Least-squares energy of offset + sinusoid at each frequency: Goertzel, with
@@ -1922,6 +1935,7 @@ impl Mr60bha2Processor {
 
         if ((n - 1) as f32) < 8.0 * span {
             out.quality = "timing";
+            self.decide_quiet(now_s, false, out);
             return;
         }
         self.timing_fault = false;
@@ -1975,6 +1989,7 @@ impl Mr60bha2Processor {
                 && bp_peak.amp >= self.cfg.min_breath_amp_rad
                 && bp_peak.snr >= self.cfg.min_breath_snr;
             if bp_ok && total_ok && libm::fabsf(bp_peak.freq_hz - b_peak.freq_hz) > 1.0 / span {
+                self.decide_quiet(now_s, false, out);
                 return;
             }
             if bp_ok && (!total_ok || bp_peak.snr > b_peak.snr) {

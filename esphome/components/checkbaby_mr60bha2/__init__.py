@@ -166,10 +166,12 @@ def _final_validate_update_guard(config):
             "update_guard needs safe_mode: boot_is_good_on_shutdown: false, otherwise a restart keeps a bad image",
             path=[CONF_UPDATE_GUARD],
         )
-    if safe_mode["boot_is_good_after"].total_milliseconds <= guard[CONF_DEADLINE].total_milliseconds:
+    # The guard looks once per publish_interval and gives the log two seconds before it rolls back.
+    needed = guard[CONF_DEADLINE].total_milliseconds + config[CONF_PUBLISH_INTERVAL].total_milliseconds + 10_000
+    if safe_mode["boot_is_good_after"].total_milliseconds < needed:
         raise cv.Invalid(
-            "safe_mode: boot_is_good_after must be longer than the update_guard deadline, "
-            "otherwise safe_mode keeps a bad image first",
+            "safe_mode: boot_is_good_after must be longer than the update_guard deadline by publish_interval "
+            f"and 10 s (at least {needed / 1000:g} s), otherwise safe_mode keeps a bad image first",
             path=[CONF_UPDATE_GUARD, CONF_DEADLINE],
         )
     return config

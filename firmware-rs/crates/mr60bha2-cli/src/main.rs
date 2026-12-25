@@ -158,6 +158,11 @@ fn run_conformance(path: &str, out_w: &mut impl io::Write) -> Result<(), String>
             "BED_YAW" => {
                 proc.set_bed_yaw_deg(p_f32(1)?);
             }
+            "BED_WINDOW" => {
+                // Use the distance window instead of the rectangle.
+                proc.config_mut().use_2d_zone = false;
+                proc.set_distance_window(p_f32(1)?, p_f32(2)?);
+            }
             "RAW_HEX" => {
                 let t_s = p_f64(1)?;
                 let hex = parts
@@ -202,6 +207,33 @@ fn run_conformance(path: &str, out_w: &mut impl io::Write) -> Result<(), String>
                     let mut pp = [0u8; 12];
                     pp[0..4].copy_from_slice(&total.to_le_bytes());
                     feed_encoded(&mut proc, FRAME_PHASE, &pp, t);
+                }
+            }
+            "CHANNELS" => {
+                // Both phase channels with their own tone, and an evaluation every 2 s that is not printed.
+                let t_start = p_f64(1)?;
+                let count = p_u32(2)?;
+                let dt_s = p_f64(3)?;
+                let (total_amp, total_hz) = (p_f32(4)?, p_f32(5)?);
+                let (breath_amp, breath_hz) = (p_f32(6)?, p_f32(7)?);
+                let mut evaluated = t_start;
+                for i in 0..count {
+                    let t = t_start + f64::from(i) * dt_s;
+                    let tf = t as f32;
+                    let mut dp = [0u8; 8];
+                    dp[0..4].copy_from_slice(&1u32.to_le_bytes());
+                    dp[4..8].copy_from_slice(&70.0f32.to_le_bytes());
+                    feed_encoded(&mut proc, FRAME_DISTANCE, &dp, t);
+                    let total = total_amp * libm::sinf(TWO_PI * total_hz * tf);
+                    let breath = breath_amp * libm::sinf(TWO_PI * breath_hz * tf);
+                    let mut pp = [0u8; 12];
+                    pp[0..4].copy_from_slice(&total.to_le_bytes());
+                    pp[4..8].copy_from_slice(&breath.to_le_bytes());
+                    feed_encoded(&mut proc, FRAME_PHASE, &pp, t);
+                    if t - evaluated >= 2.0 {
+                        evaluated = t;
+                        proc.evaluate(t);
+                    }
                 }
             }
             "BREATH" => {

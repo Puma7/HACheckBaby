@@ -10,9 +10,11 @@ ESPHome auf dem XIAO ESP32-C6 wertet den UART-Datenstrom des MR60BHA2 aus. Das F
 
 Die Auswertung prüft unter anderem die zeitliche Verteilung der Phasendaten, spektrale Eindeutigkeit und Positionskonflikte. Bei unklarer Zuordnung oder ungeeigneter Signalqualität kann der Status `unusable` sein. `periodic` bezeichnet periodische Bewegung. `no_motion` ist kein medizinischer Befund. Das Verhalten bei Rohwerten und Ausfällen beschreibt der [Leitfaden](../docs/de/vital-sources.md).
 
-## Controller 0.1.0-alpha.4
+## Controller 0.1.0-alpha.5
 
-Updates per WLAN schlagen jetzt sicher fehl. Eine neue Controller-Firmware bleibt nur, wenn sie das Radar gelesen und eine Verbindung zu Home Assistant gehalten hat. Andernfalls kehrt nach höchstens 10 Minuten die vorherige Firmware zurück. **Firmware Update Status** zeigt das Ergebnis. Installiere diese Version nach einer vollständigen Flash-Sicherung einmal per USB, damit der Bootloader zurückrollen kann. Siehe [Sicher aktualisieren](../docs/development/ota-and-runtime.de.md#sicher-aktualisieren).
+In dieser Version wird aus einem alten Atemnachweis kein `no_motion` mehr. Ein leeres Bett heißt auch dann leer, wenn zwei Personen daneben stehen. Der Bewegungssensor ist unbekannt statt aus, solange das Radar nichts beurteilen kann. Alle Änderungen stehen im [Änderungsprotokoll](../CHANGELOG.md).
+
+Updates per WLAN schlagen sicher fehl. Eine neue Controller-Firmware bleibt nur, wenn sie das Radar gelesen und eine Verbindung zu Home Assistant gehalten hat. Andernfalls kehrt nach höchstens 10 Minuten die vorherige Firmware zurück. **Firmware Update Status** zeigt das Ergebnis. Installiere 0.1.0-alpha.3 oder neuer nach einer vollständigen Flash-Sicherung einmal per USB, damit der Bootloader zurückrollen kann. Siehe [Sicher aktualisieren](../docs/development/ota-and-runtime.de.md#sicher-aktualisieren).
 
 
 Bei widersprüchlichen Positionen oder einer auch im zweiten Kanal stark vertretenen Primärschwingung kann der Controller Werte zurückhalten. Nach einem Zielwechsel verwirft er alte Bewegungsnachweise. Die zusätzliche Prüfung gilt auch bei ausgeschaltetem Labor. Sie kann echte, überlagerte Signale verwerfen. Ein gleichzeitiges Vielfaches der Grundfrequenz im zweiten Kanal bleibt mehrdeutig.

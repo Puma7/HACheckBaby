@@ -1432,9 +1432,145 @@ void test_position_integrity_and_config_epochs() {
   CHECK(!proc.evaluate(77).in_bed_valid);
 }
 
+// Breathing at 42/min, then a minute of `between`, then nothing. Returns the longest time that
+// evidence without a clear answer was carried into a "no movement".
+template<typename Between> double oldest_evidence(double silence_at, Between between) {
+  Mr60bha2Processor proc;
+  double evaluated = 0.0, next = 0.0, judged = NAN, oldest = NAN;
+  while (next < silence_at + 14.0) {
+    const double t = next;
+    float total = 0.6f * std::sin(kTwoPi * 0.7f * static_cast<float>(t)), breath = total;
+    next += 0.1;
+    if (t >= silence_at) {
+      total = breath = 0.0f;
+    } else if (t > 12.0) {
+      next = t + between(t, total, breath);
+    }
+    feed_frame(proc, distance_frame(1, 70.0f), t);
+    feed_frame(proc, phase_frame(total, breath, 0.0f), t);
+    if (t - evaluated < 2.0) continue;
+    evaluated = t;
+    const auto status = proc.evaluate(t).status;
+    if (status == VitalStatus::NO_MOTION) oldest = std::fmax(oldest, t - judged);
+    if (status == VitalStatus::NO_MOTION || status == VitalStatus::PERIODIC) judged = t;
+  }
+  return oldest;
+}
+
+void test_evidence_expires_while_nothing_can_be_judged() {
+  const auto disagree = [](double t, float &total, float &breath) {
+    total = 0.6f * std::sin(kTwoPi * 0.5f * static_cast<float>(t));
+    breath = 0.6f * std::sin(kTwoPi * 0.9f * static_cast<float>(t));
+    return 0.1;
+  };
+  const auto slow = [](double, float &, float &) { return 0.1333; };
+  CHECK(oldest_evidence(12.05, disagree) <= 14.5);  // control: a stop right after breathing is found
+  for (double silence_at = 71.0; silence_at < 73.0; silence_at += 0.25) {
+    CHECK(!(oldest_evidence(silence_at, disagree) > 14.5));  // one window and one interval
+    CHECK(!(oldest_evidence(silence_at, slow) > 14.5));
+  }
+}
+
+void test_absurd_phase_is_dropped() {
+  for (int channel = 0; channel < 3; ++channel) {
+    for (float bad : {2.0e38f, -2.0e38f, 1.1e6f, INFINITY, NAN}) {
+      Mr60bha2Processor proc;
+      feed_frame(proc, distance_frame(1, 70.0f), 0.0);
+      feed_frame(proc, phase_frame(0.0f, 0.0f, 0.0f), 0.0);
+      float value[3] = {0.0f, 0.0f, 0.0f};
+      value[channel] = bad;
+      feed_frame(proc, phase_frame(value[0], value[1], value[2]), 0.1);
+      CHECK(proc.phase_sample_count() == 1);
+      for (int i = 2; i < 200; ++i) {
+        const double t = 0.1 * i;
+        if (i % 20 == 0) feed_frame(proc, distance_frame(1, 70.0f), t);
+        feed_frame(proc, phase_frame(0.6f * std::sin(kTwoPi * 0.7f * static_cast<float>(t)), 0.0f, 0.0f), t);
+      }
+      CHECK(proc.evaluate(19.95).status == VitalStatus::PERIODIC);
+    }
+  }
+}
+
+void test_several_people_beside_an_empty_bed() {
+  Config cfg;
+  cfg.leave_delay_s = 5.0f;
+  Mr60bha2Processor proc(cfg);
+  const std::vector<TargetSpec> outside = {{1.5f, 1.5f, 0, 1}, {-1.5f, 1.5f, 0, 2}};
+  feed_frame(proc, targets_frame(outside), 0.0);
+  CHECK(proc.evaluate(0.0).status == VitalStatus::UNUSABLE);
+  feed_frame(proc, targets_frame(outside), 6.0);
+  auto out = proc.evaluate(6.0);
+  CHECK(out.status == VitalStatus::BED_EMPTY && out.in_bed_valid && !out.in_bed);
+  // With a child in bed nobody can say whose movement the radar sees.
+  const std::vector<TargetSpec> beside = {{0.0f, 0.7f, 0, 1}, {-1.5f, 1.5f, 0, 2}};
+  // Not empty either, while the child has yet to stay for enter_delay_s.
+  for (const double t : {7.0, 12.0, 16.5}) {
+    feed_frame(proc, targets_frame(beside), t);
+    out = proc.evaluate(t);
+    CHECK(!out.in_bed && out.status == VitalStatus::UNUSABLE);
+    CHECK(std::strcmp(out.quality, "ambiguous_target") == 0);
+  }
+  feed_frame(proc, targets_frame(beside), 17.5);
+  out = proc.evaluate(17.5);
+  CHECK(out.in_bed && out.status == VitalStatus::UNUSABLE);
+  CHECK(std::strcmp(out.quality, "ambiguous_target") == 0);
+}
+
+void test_targets_follow_the_distance_window() {
+  Config cfg;
+  cfg.use_2d_zone = false;
+  cfg.bed_distance_min_cm = 120.0f;
+  cfg.bed_distance_max_cm = 180.0f;
+  Mr60bha2Processor inside(cfg), outside(cfg);
+  feed_frame(inside, distance_frame(1, 150.0f), 1.0);
+  feed_frame(inside, targets_frame({{0.0f, 1.5f, 10, 1}}), 1.0);
+  auto out = inside.evaluate(1.0);
+  CHECK(out.status == VitalStatus::GROSS_MOTION && out.targets_in_bed == 1);
+  feed_frame(outside, distance_frame(1, 150.0f), 1.0);
+  feed_frame(outside, targets_frame({{0.0f, 0.6f, 10, 1}}), 1.0);  // inside the rectangle that is off
+  out = outside.evaluate(1.0);
+  CHECK(out.status != VitalStatus::GROSS_MOTION && out.targets_in_bed == 0);
+}
+
+void test_raw_rate_during_the_motion_hold_is_not_the_first_of_two() {
+  Mr60bha2Processor proc;
+  for (int i = 0; i <= 100; ++i) {
+    if (i % 50 == 0) feed_frame(proc, distance_frame(1, 70.0f), 0.1 * i);
+    feed_frame(proc, phase_frame(0.0f, 0.0f, 0.0f), 0.1 * i);
+  }
+  feed_frame(proc, distance_frame(1, 70.0f), 13.0);
+  feed_frame(proc, distance_frame(1, 95.0f), 14.0);  // a movement
+  feed_frame(proc, breath_frame(34.0f), 15.0);
+  feed_frame(proc, breath_frame(34.0f), 19.0);
+  CHECK(std::strcmp(proc.evaluate(19.1).quality, "warmup") == 0);
+  feed_frame(proc, breath_frame(34.0f), 20.0);
+  CHECK(proc.evaluate(20.1).status == VitalStatus::PERIODIC);
+}
+
+void test_the_longest_range_is_judged_once() {
+  // One bit above 6.5 m and 10 m in centimetres, although x*x + y*y in metres is exactly the square.
+  Mr60bha2Processor proc;
+  std::vector<uint8_t> alt;
+  append_f32_le(alt, 0.01f);
+  append_f32_le(alt, 6.4999924f);
+  feed_frame(proc, make_frame(FRAME_ALT_POSITION, alt), 1.0);
+  CHECK(proc.evaluate(1.0).invalid_frames == 1);
+  feed_frame(proc, targets_frame({{0.13f, 9.999155f, 0, 1}}), 2.0);
+  CHECK(proc.evaluate(2.0).invalid_frames == 2);
+  feed_frame(proc, targets_frame({{0.0f, 10.0f, 0, 1}}), 3.0);
+  const auto out = proc.evaluate(3.0);
+  CHECK(out.invalid_frames == 2 && out.target_count == 1);
+}
+
 }  // namespace
 
 int main() {
+  test_evidence_expires_while_nothing_can_be_judged();
+  test_absurd_phase_is_dropped();
+  test_several_people_beside_an_empty_bed();
+  test_targets_follow_the_distance_window();
+  test_raw_rate_during_the_motion_hold_is_not_the_first_of_two();
+  test_the_longest_range_is_judged_once();
   test_phase_rejection_and_recovery();
   test_noise_with_fresh_position_and_tone_control();
   test_weak_signal_is_not_quiet();

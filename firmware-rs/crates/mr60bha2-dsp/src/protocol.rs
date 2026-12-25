@@ -26,6 +26,8 @@ pub const PHASE_RING_CAP: usize = 256;
 pub const PHASE_TS_CAP: usize = 32;
 pub const DSP_GRID_CAP: usize = 128;
 pub const SPECTRUM_BIN_CAP: usize = 128;
+/// Beyond this an `f32` cannot resolve breathing any more, and differences could overflow.
+pub const MAX_PHASE_RAD: f32 = 1e6;
 
 pub const TWO_PI: f32 = core::f32::consts::TAU;
 
@@ -68,6 +70,18 @@ pub fn read_f32_le(p: &[u8]) -> f32 {
 #[inline]
 pub fn wrap_pi(d: f32) -> f32 {
     libm::remainderf(d, TWO_PI)
+}
+
+/// Whether a phase is finite and small enough to resolve breathing.
+#[inline]
+pub fn usable_phase(rad: f32) -> bool {
+    libm::fabsf(rad) <= MAX_PHASE_RAD
+}
+
+/// Distance of a point from the sensor.
+#[inline]
+pub fn range_cm(x_cm: f32, y_cm: f32) -> f32 {
+    libm::sqrtf(x_cm * x_cm + y_cm * y_cm)
 }
 
 /// Normalize `0x0A16` distance readings: some MR60BHA2 firmwares report metres (`< 10.0`)

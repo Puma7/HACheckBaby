@@ -10,9 +10,11 @@ ESPHome on the XIAO ESP32-C6 processes the MR60BHA2 UART stream. Flashing the XI
 
 Checks include phase timing, spectral ambiguity and position conflicts. Uncertain attribution or poor signal quality can produce `unusable`. The `periodic` status denotes periodic movement. The `no_motion` status has no diagnostic meaning. See the [source guide](../docs/en/vital-sources.md) for raw values and outages.
 
-## Controller 0.1.0-alpha.4
+## Controller 0.1.0-alpha.5
 
-Wireless updates now fail safe. A new controller image stays only after it has read the radar and held a Home Assistant connection. Otherwise the previous image returns after at most 10 minutes. **Firmware Update Status** shows the result. Install this release once over USB, after a full flash backup, so the bootloader can roll back. See [Update safely](../docs/development/ota-and-runtime.md#update-safely).
+This release stops old breathing evidence from turning into `no_motion`, reports an empty bed also while two people stand beside it, and calls the motion sensor unknown instead of off while the radar cannot judge. The [changelog](../CHANGELOG.md) lists all changes.
+
+Wireless updates fail safe. A new controller image stays only after it has read the radar and held a Home Assistant connection. Otherwise the previous image returns after at most 10 minutes. **Firmware Update Status** shows the result. Install 0.1.0-alpha.3 or later once over USB, after a full flash backup, so the bootloader can roll back. See [Update safely](../docs/development/ota-and-runtime.md#update-safely).
 
 
 The controller can withhold readings when positions disagree or the secondary channel strongly supports the same primary oscillation. A target swap invalidates earlier motion evidence. These checks also apply with the lab off and can discard real overlapping signals. Harmonics in the secondary channel remain ambiguous.

@@ -280,3 +280,76 @@ BED_ZONE 50.0 45.0 25.0 120.0
 TARGETS 1.0 1 0.0 0.70 0 1
 BREATH 1.0 37.0
 EVAL 1.0
+
+# The channels disagree for a minute. Breathing seen before that is no evidence any more (#183).
+SCENARIO evidence_expires_while_channels_disagree
+CHANNELS 0.0 121 0.1 0.6 0.7 0.6 0.7
+EVAL 12.0
+CHANNELS 12.1 600 0.1 0.6 0.5 0.6 0.9
+CHANNELS 72.1 120 0.1 0.0 0.0 0.0 0.0
+EVAL 84.0
+
+# The same while the samples come too slowly.
+SCENARIO evidence_expires_while_samples_are_slow
+CHANNELS 0.0 121 0.1 0.6 0.7 0.6 0.7
+EVAL 12.0
+CHANNELS 12.13 450 0.1333 0.6 0.7 0.6 0.7
+CHANNELS 72.1 120 0.1 0.0 0.0 0.0 0.0
+EVAL 84.0
+
+# Absurd phases are dropped, and the radar recovers (#182).
+SCENARIO phase_overflow
+CHANNELS 0.0 121 0.1 0.6 0.7 0.0 0.0
+EVAL 12.0
+PHASE 12.1 -2.0e38 0.0 0.0
+PHASE 12.2 2.0e38 0.0 0.0
+PHASE 12.3 0.0 1.0e38 0.0
+CHANNELS 12.4 60 0.1 0.0 0.0 0.0 0.0
+EVAL 18.3
+CHANNELS 18.4 121 0.1 0.6 0.7 0.0 0.0
+EVAL 30.4
+
+# Two people beside an empty bed (#206), then one of them leans over the child.
+SCENARIO empty_bed_with_two_people
+LEAVE_DELAY 5.0
+TARGETS 0.0 2 1.50 1.50 0 1 -1.50 1.50 0 2
+EVAL 0.0
+TARGETS 6.0 2 1.50 1.50 0 1 -1.50 1.50 0 2
+EVAL 6.0
+TARGETS 7.0 2 0.0 0.70 0 1 -1.50 1.50 0 2
+EVAL 7.0
+TARGETS 17.0 2 0.0 0.70 0 1 -1.50 1.50 0 2
+EVAL 17.0
+
+# Without the rectangle the distance window decides, for targets too (#204).
+SCENARIO targets_in_distance_window
+BED_WINDOW 120.0 180.0
+DIST 1.0 1 150.0
+TARGETS 1.0 1 0.0 1.50 10 1
+EVAL 1.5
+DIST 8.0 1 150.0
+TARGETS 8.0 1 0.0 0.60 10 1
+EVAL 8.5
+
+# A raw rate from within the pause after a movement is not the first of two (#218).
+SCENARIO raw_rate_during_motion_hold
+CHANNELS 0.0 101 0.1 0.6 0.7 0.0 0.0
+DIST 14.0 1 95.0
+DIST 14.1 1 70.0
+BREATH 15.0 34.0
+DIST 19.0 1 70.0
+BREATH 19.0 34.0
+EVAL 19.1
+BREATH 20.0 34.0
+EVAL 20.1
+
+# The largest distance is judged the same way everywhere (#218).
+SCENARIO range_limits
+ALT 1.0 0.01 6.4999924
+EVAL 1.0
+ALT 2.0 0.0 6.5
+EVAL 2.0
+TARGETS 20.0 1 0.13 9.999155 0 1
+EVAL 20.0
+TARGETS 21.0 1 0.0 10.0 0 1
+EVAL 21.0

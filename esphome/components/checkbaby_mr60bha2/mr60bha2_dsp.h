@@ -39,6 +39,8 @@ constexpr size_t PHASE_RING_CAP = 256;
 constexpr size_t PHASE_TS_CAP = 32;
 constexpr size_t DSP_GRID_CAP = 128;
 constexpr size_t SPECTRUM_BIN_CAP = 128;
+// Beyond this a float cannot resolve breathing any more, and differences could overflow.
+constexpr float MAX_PHASE_RAD = 1e6f;
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
 
@@ -211,6 +213,10 @@ inline float read_f32_le(const uint8_t *p) {
 inline float wrap_pi(float d) {
   return std::remainder(d, kTwoPi);
 }
+
+inline bool usable_phase(float rad) { return std::fabs(rad) <= MAX_PHASE_RAD; }  // false for NaN
+
+inline float range_cm(float x_cm, float y_cm) { return std::sqrt(x_cm * x_cm + y_cm * y_cm); }
 
 /// Normalize 0x0A16 distance readings: some MR60BHA2 firmwares report metres (< 10.0)
 /// while others report centimetres (>= 10.0).
@@ -431,7 +437,9 @@ class Mr60bha2Processor {
     out.in_bed_valid = presence_valid_;
     out.in_bed = presence_in_bed_;
 
-    if (pos.ambiguous) {
+    // Several people beside an empty bed do not make it less empty. With a target in it, it may
+    // not be empty any more, also before enter_delay_s has passed.
+    if (pos.ambiguous && (pos.occupied || !presence_valid_ || presence_in_bed_)) {
       clear_breathing_evidence_();
       out.quality = "ambiguous_target";
       return out;
@@ -637,8 +645,8 @@ class Mr60bha2Processor {
     if (type == FRAME_ALT_POSITION) {
       if (len != 8) return false;
       const float x = read_f32_le(p), y = read_f32_le(p + 4);
-      const float r = x * x + y * y;
-      return (x == 0 && y == 0) || (r >= 0.0025f && r <= 42.25f);
+      const float range = range_cm(x * 100.0f, y * 100.0f);
+      return (x == 0 && y == 0) || (range >= 5.0f && range <= 650.0f);
     }
     if (len < 4) return false;
     const uint32_t n = read_u32_le(p);
@@ -646,7 +654,7 @@ class Mr60bha2Processor {
     for (size_t i = 0; i < n; ++i) {
       const uint8_t *tp = p + 4 + i * 16;
       const float x = read_f32_le(tp), y = read_f32_le(tp + 4);
-      if (!std::isfinite(x) || !std::isfinite(y) || x*x + y*y > 100.0f) return false;
+      if (!(range_cm(x * 100.0f, y * 100.0f) <= 1000.0f)) return false;  // also NaN
       if (x == 0 && y == 0 && (read_u32_le(tp + 8) || read_u32_le(tp + 12))) return false;
     }
     return true;
@@ -696,6 +704,12 @@ class Mr60bha2Processor {
     }
     return cx >= cfg_.bed_x_min_cm && cx <= cfg_.bed_x_max_cm &&
            cy >= cfg_.bed_y_min_cm && cy <= cfg_.bed_y_max_cm;
+  }
+
+  /// The configured bed: the rectangle, or the distance window while the rectangle is switched off.
+  bool in_bed_zone_(float x_cm, float y_cm, float dist_cm) const {
+    if (cfg_.use_2d_zone) return in_2d_bed_zone_(x_cm, y_cm);
+    return dist_cm >= cfg_.bed_distance_min_cm && dist_cm <= cfg_.bed_distance_max_cm;
   }
 
   float phase_rate_hz_(double now_s) const {
@@ -755,7 +769,7 @@ class Mr60bha2Processor {
         const float total = read_f32_le(data);
         const float breath = read_f32_le(data + 4);
         const float heart = read_f32_le(data + 8);
-        if (!std::isfinite(total) || !std::isfinite(breath) || !std::isfinite(heart)) return;
+        if (!usable_phase(total) || !usable_phase(breath) || !usable_phase(heart)) return;
         ++phase_frames_ok_;
         phase_ts_ring_[phase_ts_head_] = now_s;
         phase_ts_head_ = (phase_ts_head_ + 1) % PHASE_TS_CAP;
@@ -773,6 +787,7 @@ class Mr60bha2Processor {
         const bool infant = cfg_.profile == Profile::INFANT;
         consecutive_raw_ = has_raw_breath_ && now_s > last_raw_breath_s_ &&
             now_s - last_raw_breath_s_ <= 15.0 && last_raw_breath_s_ > last_phase_s_ + 3.0 &&
+            (!has_gross_motion_ || last_raw_breath_s_ > last_gross_motion_s_ + cfg_.gross_motion_hold_s) &&
             raw_breath_rate_ >= (infant ? 20.0f : 9.0f) && raw_breath_rate_ <= (infant ? 90.0f : 36.0f);
         raw_breath_rate_ = rate;
         has_raw_breath_ = true;
@@ -844,13 +859,11 @@ class Mr60bha2Processor {
         } else {
           const float x_cm = x_m * 100.0f;
           const float y_cm = y_m * 100.0f;
-          const float dist_cm = std::sqrt(x_cm * x_cm + y_cm * y_cm);
+          const float dist_cm = range_cm(x_cm, y_cm);
           alt_pos_valid_target_ = std::isfinite(dist_cm) && (dist_cm >= 5.0f && dist_cm <= 650.0f);
           alt_pos_dist_cm_ = alt_pos_valid_target_ ? dist_cm : 0.0f;
           alt_pos_in_bed_ = alt_pos_valid_target_ &&
-                            (cfg_.use_2d_zone
-                                 ? in_2d_bed_zone_(x_cm, y_cm)
-                                 : (dist_cm >= cfg_.bed_distance_min_cm && dist_cm <= cfg_.bed_distance_max_cm));
+                            in_bed_zone_(x_cm, y_cm, dist_cm);
           if (alt_pos_valid_target_) {
             const double dt = now_s - prev_s;
             if (!(has_distance_ && now_s - last_distance_s_ <= cfg_.uart_timeout_s) &&
@@ -899,14 +912,14 @@ class Mr60bha2Processor {
           if (!std::isfinite(x_m) || !std::isfinite(y_m) || (x_m == 0.0f && y_m == 0.0f)) continue;
           const float x_cm = x_m * 100.0f;
           const float y_cm = y_m * 100.0f;
-          const float dist_cm = std::sqrt(x_cm * x_cm + y_cm * y_cm);
+          const float dist_cm = range_cm(x_cm, y_cm);
           if (!std::isfinite(dist_cm) || dist_cm > 1000.0f) continue;
           ++active_targets;
           if (!have_any || dist_cm < closest_any_2d_cm_) {
             closest_any_2d_cm_ = dist_cm;
             have_any = true;
           }
-          const bool inside = in_2d_bed_zone_(x_cm, y_cm);
+          const bool inside = in_bed_zone_(x_cm, y_cm, dist_cm);
           if (inside) {
             // A discontinuous track cannot inherit another target's evidence.
             if (had_single && separate_positions_(x_cm, y_cm, tracked_x_cm_, tracked_y_cm_))
@@ -1418,7 +1431,8 @@ class Mr60bha2Processor {
     for (size_t pass = 0;; ++pass) {
       float power = 0.0f;
       for (size_t k = 0; k < count; ++k) power += y[k] * y[k];
-      if (!(power > nn * 1e-10f)) return true;
+      if (!std::isfinite(power)) return false;
+      if (power <= nn * 1e-10f) return true;
       // Least-squares energy of offset + sinusoid at each frequency: Goertzel, with the
       // sums over the uniform grid in closed form about its centre.
       float in_energy = 0.0f, in_amp2 = 0.0f, out_energy = 0.0f;
@@ -1499,6 +1513,7 @@ class Mr60bha2Processor {
 
     if (static_cast<float>(n-1) < 8.0f * span) {
       out.quality = "timing";
+      decide_quiet_(now_s, false, out);
       return;
     }
     timing_fault_ = false;
@@ -1542,7 +1557,10 @@ class Mr60bha2Processor {
       const SpectrumPeak bp_peak = scan_uniform_goertzel_(b_grid, m, fs, b_min, b_max, 0.02f, 0.10f, 2.00f);
       const bool total_ok = (b_peak.stable && b_peak.amp >= cfg_.min_breath_amp_rad && b_peak.snr >= cfg_.min_breath_snr);
       const bool bp_ok = (bp_peak.stable && bp_peak.amp >= cfg_.min_breath_amp_rad && bp_peak.snr >= cfg_.min_breath_snr);
-      if (bp_ok && total_ok && std::fabs(bp_peak.freq_hz - b_peak.freq_hz) > 1.0f / span) return;
+      if (bp_ok && total_ok && std::fabs(bp_peak.freq_hz - b_peak.freq_hz) > 1.0f / span) {
+        decide_quiet_(now_s, false, out);
+        return;
+      }
       if (bp_ok && (!total_ok || bp_peak.snr > b_peak.snr)) {
         b_peak = bp_peak;
         from_breath_channel = true;
