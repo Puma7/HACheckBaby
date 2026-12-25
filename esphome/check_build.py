@@ -101,19 +101,25 @@ def check_templates() -> None:
     check_update_safety(config)
 
 
-def compile_c6(folder: Path) -> None:
-    """Use disposable settings even if a developer keeps real secrets beside the YAML."""
-    shutil.copytree(HERE / "components", folder / "components", ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copyfile(CUSTOM, folder / CUSTOM.name)
-    shutil.copyfile(STOCK, folder / STOCK.name)
-    dummy = {
+def write_disposable_secrets(folder: Path) -> dict[str, str]:
+    """Settings made up for one build, so that nobody's real ones end up in an image."""
+    made_up = {
         "wifi_ssid": "checkbaby-build-only",
         "wifi_password": secrets.token_hex(12),
         "api_encryption_key": base64.b64encode(secrets.token_bytes(32)).decode("ascii"),
         "ota_password": secrets.token_hex(12),
         "fallback_ap_password": secrets.token_hex(12),
     }
-    (folder / "secrets.yaml").write_text(yaml.safe_dump(dummy), encoding="utf-8")
+    (folder / "secrets.yaml").write_text(yaml.safe_dump(made_up), encoding="utf-8")
+    return made_up
+
+
+def compile_c6(folder: Path) -> None:
+    """Use disposable settings even if a developer keeps real secrets beside the YAML."""
+    shutil.copytree(HERE / "components", folder / "components", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copyfile(CUSTOM, folder / CUSTOM.name)
+    shutil.copyfile(STOCK, folder / STOCK.name)
+    write_disposable_secrets(folder)
     command = [sys.executable, "-m", "esphome"]
     for name in (CUSTOM.name, STOCK.name):
         subprocess.run([*command, "config", name], cwd=folder, check=True)
@@ -172,8 +178,8 @@ def two_hubs(text: str, *, guards: int) -> str:
     return "\n".join([*lines[:uart], *pins, *port, *lines[uart + 8 : start + 1], *first, *second, *lines[end:]])
 
 
-def check_image_fits(folder: Path) -> None:
-    """Both OTA slots must hold the image with room to spare, or OTA fails midway."""
+def check_image_fits(folder: Path) -> Path:
+    """Both OTA slots must hold the image with room to spare, or OTA fails midway. Returns the image."""
     config = yaml.load(CUSTOM.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     build = folder / ".esphome" / "build" / config["substitutions"]["name"]
     table = build / "partitions.csv"  # Written by ESPHome's esp32 component.
@@ -194,6 +200,7 @@ def check_image_fits(folder: Path) -> None:
     print(f"Controller image {size} bytes, OTA slots {slots}, {100 * size / smallest:.1f}% used", flush=True)
     if size > smallest * (1 - OTA_SLOT_MARGIN):
         raise ValueError(f"Image uses more than {100 * (1 - OTA_SLOT_MARGIN):.0f}% of an OTA slot")
+    return images[0]
 
 
 if __name__ == "__main__":

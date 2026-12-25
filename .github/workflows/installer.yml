@@ -1,0 +1,66 @@
+name: Radar installer
+# Builds the firmware without any password and the page that installs it from a
+# browser. Pull requests only build; main also publishes to GitHub Pages.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "esphome/**"
+      - "installer/**"
+      - ".github/workflows/installer.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      publish: ${{ steps.pages.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install esphome==2026.11.3
+      - name: Build the firmware and the page
+        run: python esphome/build_installer.py --out site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - name: Look whether GitHub Pages is switched on
+        id: pages
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Not published. Choose Settings > Pages > Source: GitHub Actions, then run this workflow again."
+          fi
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

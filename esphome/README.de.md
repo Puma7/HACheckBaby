@@ -34,7 +34,21 @@ Die Profilnamen bezeichnen Einstellungen der Signalverarbeitung für den Prüfst
 
 Die Ergebnisse hängen von Abtastrate, Fensterlänge und Eingangssignal ab. Das zweite Signal belegt keine zuverlässige Schätzung der Herzrate. Die Simulation belegt weder die Genauigkeit des realen Sensors noch seine Eignung für Babys. Lass den Atembewegungs-Alarm ausgeschaltet.
 
-## Auf das MR60BHA2-Kit (XIAO ESP32-C6) flashen
+## Aus dem Browser, ganz ohne Konfiguration
+
+**[Öffne die Installationsseite](https://puma7.github.io/HACheckBaby/)** in Chrome oder Edge auf einem Computer, schließ das Kit per USB an und folge den fünf Schritten. Nach der Installation fragt die Seite nach dem WLAN. Home Assistant findet das Kit und erzeugt den Schlüssel für die verschlüsselte Verbindung, wenn du es hinzufügst.
+
+Die Seite installiert [`mr60bha2-checkbaby.factory.yaml`](mr60bha2-checkbaby.factory.yaml). Das ist dieselbe Firmware wie unten mit drei Unterschieden, denn sie ist öffentlich und enthält kein Passwort:
+
+- Kein Zugangspunkt und kein Upload über das Netzwerk. Ein neues WLAN und Reparaturen gehen über USB.
+- Neue Versionen erscheinen in Home Assistant als Update (**Firmware**) und werden nach deinem Klick installiert, mit derselben [Prüfung und demselben Weg zurück](../docs/development/ota-and-runtime.de.md#sicher-aktualisieren).
+- Der Gerätename endet mit einem Teil der Geräteadresse, damit zwei Kits in einer Wohnung stehen können.
+
+Noch hat niemand eine gelungene Installation auf einem echten Kit gemeldet. Läuft bei dir eine eigene Firmware, [sichere vorher den Speicher](../docs/development/ota-and-runtime.de.md#einmalig-per-usb-am-prüfstand).
+
+Der Workflow [`installer.yml`](../.github/workflows/installer.yml) baut Seite und Firmware mit [`build_installer.py`](build_installer.py). In einem Fork wählst du einmal **Settings → Pages → Source: GitHub Actions** und änderst die Adresse in der Factory-Datei.
+
+## Eigenen Build auf das MR60BHA2-Kit (XIAO ESP32-C6) flashen
 
 1. Im **ESPHome Builder** in Home Assistant (oder per lokaler ESPHome-CLI):
    - Kopiere den Ordner `esphome/components/checkbaby_mr60bha2/` in dein ESPHome-Konfigurationsverzeichnis unter `components/checkbaby_mr60bha2/` (oder aktiviere alternativ den auskommentierten GitHub-`external_components:`-Block in der YAML).

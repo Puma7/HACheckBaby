@@ -47,6 +47,7 @@ api:
 
 ota:
   - platform: esphome
+    id: network_upload
     password: !secret ota_password
     # Encrypted OTA: two installs work on ESPHome 2026.9 up to 2027.3.0, which
     # removes the plaintext fallback; after that use the single install with

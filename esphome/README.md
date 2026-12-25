@@ -34,7 +34,21 @@ The profile names identify signal-processing settings for bench tests. A frequen
 
 These observations depend on sampling, window length and input signal. The second tone does not validate heart-rate estimation. This simulation establishes neither the accuracy of the real sensor nor its suitability for use on babies. Keep breathing-movement alerts off.
 
-## Flashing onto the MR60BHA2 Kit (XIAO ESP32-C6)
+## From the browser, without any configuration
+
+**[Open the installer](https://puma7.github.io/HACheckBaby/)** in Chrome or Edge on a computer, connect the kit over USB and follow the five steps. The page asks for the Wi-Fi after the installation. Home Assistant finds the kit and creates the key for the encrypted connection when you add it.
+
+The page installs [`mr60bha2-checkbaby.factory.yaml`](mr60bha2-checkbaby.factory.yaml), the same firmware as below with three differences, because it is public and contains no password:
+
+- No access point and no upload port in the network. A new Wi-Fi and repairs go over USB.
+- New versions appear in Home Assistant as an update (**Firmware**) and are installed after your click, with the same [check and way back](../docs/development/ota-and-runtime.md#update-safely).
+- The device name ends with part of its address, so two kits can stand in one home.
+
+Nobody has reported a successful installation on a real kit yet. If you run firmware of your own, [back up the flash](../docs/development/ota-and-runtime.md#once-over-usb-at-the-bench) first.
+
+The workflow [`installer.yml`](../.github/workflows/installer.yml) builds page and firmware with [`build_installer.py`](build_installer.py). In a fork, choose **Settings → Pages → Source: GitHub Actions** once and change the address in the factory file.
+
+## Flashing your own build onto the MR60BHA2 Kit (XIAO ESP32-C6)
 
 1. In Home Assistant's **ESPHome Builder** (or local ESPHome CLI):
    - Copy the folder `esphome/components/checkbaby_mr60bha2/` into your ESPHome config directory under `components/checkbaby_mr60bha2/` (or uncomment the GitHub `external_components:` block in the YAML).

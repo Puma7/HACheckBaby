@@ -65,7 +65,7 @@ Es erscheinen nur die Felder für deine Ausstattung, so weit wie möglich schon 
 |---|---|
 | Kamera in Frigate | Welche Kamera. Die Kamera-Entität für das Bild kommt aus der Frigate-Integration; gefragt wird nur, wenn sie nicht bekannt ist. |
 | Andere Kamera | Die Kamera-Entität und ein Sensor, der an ist, solange das Kind weint. |
-| Radar | Welches Radar. Seine Sensoren werden von selbst übernommen. Wurde keines gefunden, kannst du die Sensoren von Hand wählen. |
+| Radar | Welches Radar. Seine Sensoren werden von selbst übernommen. Wurde keines gefunden, kannst du die Sensoren von Hand wählen. CheckBabys eigene Firmware kommt [aus dem Browser](https://puma7.github.io/HACheckBaby/) auf das MR60BHA2-Kit. |
 | Sensoren im Zimmer | Auf einer eigenen Seite: Temperatur, Luftfeuchte, ein Türkontakt und ein Bettsensor. Alles optional. |
 
 ### Alle Felder

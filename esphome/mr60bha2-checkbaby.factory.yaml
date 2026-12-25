@@ -1,0 +1,47 @@
+# The firmware that the browser installer puts on the kit. It holds no password
+# and no key: Wi-Fi is entered in the browser after the installation, and Home
+# Assistant sets the key for its own connection when the device is added.
+#
+# Everything else comes from mr60bha2-checkbaby.yaml. Use that file for your own
+# build. build_installer.py builds this one and checks that nothing secret is in it.
+#
+# NOT A MEDICAL DEVICE. Experimental. Keep the breathing-movement alert off.
+
+packages:
+  checkbaby: !include mr60bha2-checkbaby.yaml
+
+esphome:
+  # Two kits in one home get two names.
+  name_add_mac_suffix: true
+
+wifi:
+  ssid: !remove
+  password: !remove
+  # No open access point. It would let anybody within reach move the device to
+  # another network when the Wi-Fi is down. A new Wi-Fi is set over USB.
+  ap: !remove
+
+captive_portal: !remove
+
+# Wi-Fi name and password arrive over the USB cable, from the installer page.
+improv_serial:
+
+api:
+  encryption:
+    # Home Assistant creates the key when it adds the device.
+    key: !remove
+
+# No upload port in the network: without a password anybody could use it.
+# New versions come from the project page, after a click in Home Assistant.
+ota:
+  - id: !remove network_upload
+  - platform: http_request
+
+http_request:
+  verify_ssl: true
+
+update:
+  - platform: http_request
+    id: controller_update
+    name: "Firmware"
+    source: https://puma7.github.io/HACheckBaby/firmware/manifest.json

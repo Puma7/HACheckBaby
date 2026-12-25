@@ -144,7 +144,7 @@ The 20-second minimum is a software setting. It excludes upstream measurement an
 
 A 60 GHz radar module sold as a kit with a XIAO ESP32-C6.
 
-[ESPHome](../../esphome/README.md) on the XIAO ESP32-C6 reads the closed radar module over UART. Its custom component is experimental. Flashes of the XIAO leave the radar module unchanged.
+[ESPHome](../../esphome/README.md) on the XIAO ESP32-C6 reads the closed radar module over UART. Its custom component is experimental. The [installer page](https://puma7.github.io/HACheckBaby/) puts it on the kit from a browser. Flashes of the XIAO leave the radar module unchanged.
 
 If you start with Seeed's stock firmware first: a simple example configuration is in [`esphome-mr60bha2.yaml`](../examples/esphome-mr60bha2.yaml); the known limitations of the stock firmware are listed below.
 
