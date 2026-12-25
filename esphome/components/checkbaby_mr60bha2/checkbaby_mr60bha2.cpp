@@ -1,6 +1,7 @@
 #include "checkbaby_mr60bha2.h"
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 #ifdef USE_ESP32
@@ -338,7 +339,12 @@ void CheckBabyMR60BHA2Component::loop() {
     }
   }
   if (this->motion_binary_sensor_ != nullptr) {
-    this->motion_binary_sensor_->publish_state(out.motion);
+    // A radar that cannot tell where or whose the movement is does not see stillness.
+    if (out.in_bed_valid && std::strcmp(out.quality, "ambiguous_target") != 0) {
+      this->motion_binary_sensor_->publish_state(out.motion);
+    } else {
+      invalidate_binary_sensor_impl(this->motion_binary_sensor_, 0);
+    }
   }
 #endif
 #ifdef USE_SENSOR

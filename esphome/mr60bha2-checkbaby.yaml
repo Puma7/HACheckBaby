@@ -10,7 +10,7 @@
 substitutions:
   name: checkbaby-radar-crib
   friendly_name: CheckBaby Radar Crib
-  lab_version: "0.1.0-alpha.4"
+  lab_version: "0.1.0-alpha.5"
 
 esphome:
   name: ${name}
@@ -55,7 +55,7 @@ ota:
 # The radar hub's update_guard confirms a new image, not a timer. Keep these
 # three values: check_build.py and the component refuse anything weaker.
 safe_mode:
-  # Longer than update_guard.deadline, so only the guard can keep a new image.
+  # Longer than update_guard.deadline (by publish_interval and 10 s at least), so only the guard can keep a new image.
   boot_is_good_after: 15min
   # A restart before the check finished must return to the previous image.
   boot_is_good_on_shutdown: false

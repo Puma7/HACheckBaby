@@ -127,23 +127,20 @@ def compile_c6(folder: Path) -> None:
         if not result.returncode or "Expected finite bounds" not in result.stdout + result.stderr:
             raise ValueError(f"Failed to reject invalid {axis} bounds as expected")
     # A guard that safe_mode or an orderly restart could overrule must not build.
-    for bad, message in (
-        ("  boot_is_good_on_shutdown: false", "boot_is_good_on_shutdown: false"),
-        ("  boot_is_good_after: 15min", "boot_is_good_after must be longer"),
-        ("      enable_ota_rollback: true", "enable_ota_rollback: true"),
+    for good, bad, message in (
+        ("boot_is_good_on_shutdown: false", "boot_is_good_on_shutdown: true", "boot_is_good_on_shutdown: false"),
+        ("boot_is_good_after: 15min", "boot_is_good_after: 5min", "boot_is_good_after must be longer"),
+        # Longer than the deadline of 10 minutes, but not than the rollback takes to start.
+        ("boot_is_good_after: 15min", "boot_is_good_after: 611s", "at least 612 s"),
+        ("enable_ota_rollback: true", "enable_ota_rollback: false", "enable_ota_rollback: true"),
     ):
-        replacement = {
-            "  boot_is_good_on_shutdown: false": "  boot_is_good_on_shutdown: true",
-            "  boot_is_good_after: 15min": "  boot_is_good_after: 5min",
-            "      enable_ota_rollback: true": "      enable_ota_rollback: false",
-        }[bad]
         text = CUSTOM.read_text(encoding="utf-8")
-        if bad not in text:
-            raise ValueError(f"Template no longer contains {bad!r}")
-        (folder / "weak.yaml").write_text(text.replace(bad, replacement), encoding="utf-8")
+        if good not in text:
+            raise ValueError(f"Template no longer contains {good!r}")
+        (folder / "weak.yaml").write_text(text.replace(good, bad), encoding="utf-8")
         result = subprocess.run([*command, "config", "weak.yaml"], cwd=folder, capture_output=True, text=True)
         if not result.returncode or message not in result.stdout + result.stderr:
-            raise ValueError(f"Failed to reject a weakened update guard ({bad.strip()})")
+            raise ValueError(f"Failed to reject a weakened update guard ({bad})")
     # One image, one judge: a second guard could undo what the first has confirmed.
     for guards in (1, 2):
         (folder / "two.yaml").write_text(two_hubs(CUSTOM.read_text(encoding="utf-8"), guards=guards), encoding="utf-8")

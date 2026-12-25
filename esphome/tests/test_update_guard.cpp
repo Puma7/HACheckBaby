@@ -110,6 +110,8 @@ void test_config_validation() {
   CHECK(!(GuardConfig{60000, 80000, 20, 30000}.valid()));
   CHECK(!(GuardConfig{60000, 600000, 0, 30000}.valid()));
   CHECK(!(GuardConfig{0, 600000, 20, 30000}.valid()));
+  CHECK((GuardConfig{60000, 90000, 20, 30000}.valid()));
+  CHECK(!(GuardConfig{4294967295U, 600000, 20, 30000}.valid()));  // the sum would wrap to 29999
 }
 
 }  // namespace

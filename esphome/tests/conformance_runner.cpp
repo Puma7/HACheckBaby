@@ -127,6 +127,12 @@ int main(int argc, char **argv) {
       float deg = 0.0f;
       iss >> deg;
       proc.set_bed_yaw_deg(deg);
+    } else if (cmd == "BED_WINDOW") {
+      // Use the distance window instead of the rectangle.
+      float lo = 25.0f, hi = 130.0f;
+      iss >> lo >> hi;
+      proc.config().use_2d_zone = false;
+      proc.set_distance_window(lo, hi);
     } else if (cmd == "RAW_HEX") {
       double t_s = 0.0;
       std::string hex;
@@ -170,6 +176,29 @@ int main(int argc, char **argv) {
         append_f32_le(pp, 0.0f);
         append_f32_le(pp, 0.0f);
         feed_encoded(proc, FRAME_PHASE, pp, t);
+      }
+    } else if (cmd == "CHANNELS") {
+      // Both phase channels with their own tone, and an evaluation every 2 s that is not printed.
+      double t_start = 0.0, dt_s = 0.1, evaluated = 0.0;
+      uint32_t count = 0;
+      float a_amp = 0.0f, a_hz = 0.0f, b_amp = 0.0f, b_hz = 0.0f;
+      iss >> t_start >> count >> dt_s >> a_amp >> a_hz >> b_amp >> b_hz;
+      evaluated = t_start;
+      for (uint32_t i = 0; i < count; ++i) {
+        const double t = t_start + static_cast<double>(i) * dt_s;
+        const float tf = static_cast<float>(t);
+        std::vector<uint8_t> dp, pp;
+        append_u32_le(dp, 1U);
+        append_f32_le(dp, 70.0f);
+        feed_encoded(proc, FRAME_DISTANCE, dp, t);
+        append_f32_le(pp, a_amp * std::sin(kTwoPi * a_hz * tf));
+        append_f32_le(pp, b_amp * std::sin(kTwoPi * b_hz * tf));
+        append_f32_le(pp, 0.0f);
+        feed_encoded(proc, FRAME_PHASE, pp, t);
+        if (t - evaluated >= 2.0) {
+          evaluated = t;
+          proc.evaluate(t);
+        }
       }
     } else if (cmd == "BREATH") {
       double t_s = 0.0;

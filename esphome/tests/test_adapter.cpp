@@ -299,6 +299,27 @@ void test_changes_and_deadlines() {
   rig.expect_blank();
 }
 
+// A dead or undecided radar must not tell Home Assistant that nothing moves.
+void test_motion_is_unknown_without_a_judgement() {
+  Rig rig;
+  rig.until(4000);
+  CHECK(rig.motion.has_state() && !rig.motion.state);
+  uint8_t two[36] = {2};
+  put_f32(two + 8, 0.7f);    // the child at (0, 0.7)
+  put_f32(two + 20, 1.5f);   // somebody at (1.5, 1.5)
+  put_f32(two + 24, 1.5f);
+  rig.queue(FRAME_TARGET_INFO, two);
+  rig.until(6000);
+  CHECK(rig.quality.state == "ambiguous_target" && rig.bed.has_state() && !rig.motion.has_state());
+  while (esphome::millis() < 20000) {  // silence on the UART
+    esphome::test_time_ms += 10;
+    rig.hub.loop();
+  }
+  CHECK(rig.status.state == "unusable" && !rig.bed.has_state() && !rig.motion.has_state());
+  rig.until(24000);
+  CHECK(rig.bed.has_state() && rig.motion.has_state() && !rig.motion.state);
+}
+
 }  // namespace
 
 // Without update_guard in the YAML the hub reports a plain status and never
@@ -315,6 +336,7 @@ void test_update_status_without_guard() {
 int main() {
   test_update_status_without_guard();
   test_controls();
+  test_motion_is_unknown_without_a_judgement();
   test_lab_number_steps_and_record();
   test_paired_results_and_discard();
   test_target_loss_between_publications(false);

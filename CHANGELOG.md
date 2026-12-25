@@ -38,6 +38,17 @@
 - Diagnostics name the level of the shown alert instead of a number (#164). A second radar without `update_guard` no longer lists one in its log (#165).
 - The documentation says that critical alerts are repeated less often after ten minutes, and which right `notify` and `with_ai` need (#167).
 
+### MR60BHA2 controller 0.1.0-alpha.5 · bench only
+
+- **Old evidence no longer turns into "no movement".** Breathing seen before counts for one 12 s window without a clear answer. While the two phase channels disagreed or the samples came too slowly it did not expire, so a quiet moment hours later became `no_motion` (#183). In 1497 synthetic stops as many are found as before.
+- **An empty bed is `bed_empty` also while two people stand beside it.** It was `unusable`, which Home Assistant reported as a failed radar (#206). With a child in bed several targets stay `unusable`.
+- **Motion is unknown instead of "off"** while the radar is silent, contradicts itself or sees several targets with the child in bed (#203). Home Assistant took a dead radar for a calm child, although its other values were missing.
+- With `use_2d_zone: false` movements are looked for in the distance window, not in the rectangle that is switched off (#204).
+- A phase value that no radar sends, for example from a damaged packet that passes the checksum, is dropped. It could make the phase unusable until the next restart of the measurement (#182).
+- `update_guard`: `safe_mode: boot_is_good_after` must exceed the deadline by `publish_interval` and 10 s. A closer value let safe_mode keep a bad image a moment before the return to the old one (#205). The supplied file has 15 minutes and is not affected.
+- After a movement a raw breathing rate needs two reports from after the pause, the largest distance is judged the same way everywhere, and very long times in the update guard no longer overflow (#218).
+- Rust DSP and CLI 0.1.4 include the same changes.
+
 ### Video engine 0.2.3
 
 - **A stream that loses pictures** is no longer reported as "no movement" while the last 12 seconds are too patchy to judge (#178). Old pictures that a server sends at once after the connection are left out, also with the real clock (#179).
