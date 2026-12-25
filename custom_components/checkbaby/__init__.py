@@ -12,7 +12,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .clips import AlertClips
-from .const import CONF_BIRTH_DATE, CONF_CHILD_NAME, DOMAIN, PLATFORMS
+from .const import CONF_BIRTH_DATE, DOMAIN, PLATFORMS
 from .coordinator import CheckBabyCoordinator
 from .models import CheckBabyConfigEntry, CheckBabyData
 from .notifier import async_forget_alerts, async_switch_off_unwanted, detach_outputs, restore_channels
@@ -38,7 +38,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CheckBabyConfigEntry) ->
     except (TypeError, ValueError) as err:
         raise ConfigEntryError(f"Invalid birth date: {raw_birth_date!r}") from err
 
-    child_name = entry.data[CONF_CHILD_NAME]
+    # The title is what Home Assistant lets people rename.
+    child_name = entry.title
     coordinator = CheckBabyCoordinator(hass, entry, child_name, birth_date)
     entry.runtime_data = CheckBabyData(child_name=child_name, birth_date=birth_date, coordinator=coordinator)
     try:

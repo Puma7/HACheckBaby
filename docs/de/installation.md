@@ -47,7 +47,7 @@ Gehe zu **Einstellungen → Geräte & Dienste → Integration hinzufügen** und 
 | Feld | Was du einträgst |
 |---|---|
 | Name des Kindes | Wird für das Gerät, die Namen der Entitäten und die Benachrichtigungstexte verwendet. Jedes Kind ist ein Eintrag; ein zweiter Eintrag mit demselben Namen wird abgelehnt. |
-| Geburtsdatum oder errechneter Termin | Bestimmt das Altersprofil (Neugeborenes bis etwa drei Monate, Säugling bis ein Jahr, danach Kleinkind). Du kannst CheckBaby schon vor der Geburt mit dem errechneten Termin einrichten. |
+| Geburtsdatum oder errechneter Termin | Bestimmt das Altersprofil (Neugeborenes bis etwa drei Monate, Säugling bis ein Jahr, danach Kleinkind). Du kannst CheckBaby schon vor der Geburt mit dem errechneten Termin einrichten und ihn danach korrigieren: Einstellungen > Geräte & Dienste > CheckBaby, Menü des Eintrags, **Neu konfigurieren**. Auch der Name lässt sich dort ändern. |
 
 Das Altersprofil bestimmt, welche Alarme gelten: wie eine von der KI-Bewertung gemeldete Bauchlage behandelt wird, und ob ein Kind, das das Bett allein verlässt, eine Warnung auslöst (nur beim Kleinkind). Schwellen ändert es nicht.
 

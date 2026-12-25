@@ -36,7 +36,7 @@ def main() -> int:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     page = f"http://127.0.0.1:{server.server_port}/tests/frontend/card.html"
     command = [
-        browser, "--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=300000", "--dump-dom", page,
+        browser, "--headless=new", "--no-sandbox", "--disable-gpu", "--virtual-time-budget=600000", "--dump-dom", page,
     ]
     done = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
     server.shutdown()

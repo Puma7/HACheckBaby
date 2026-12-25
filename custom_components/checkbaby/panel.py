@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from aiohttp import web
-from homeassistant.auth.permissions.const import POLICY_READ
+from homeassistant.auth.models import User
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS, KEY_HASS_USER, HomeAssistantView
 from homeassistant.config_entries import ConfigEntryState
@@ -115,8 +116,8 @@ def async_view_changed(hass: HomeAssistant) -> None:
     async_dispatcher_send(hass, SIGNAL_VIEW)
 
 
-def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str) -> dict[str, Any]:
-    """One child as the card shows it."""
+def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str, user: User) -> dict[str, Any]:
+    """One child as the card shows it to this user."""
     registry = er.async_get(hass)
 
     def find(platform: str, key: str) -> str | None:
@@ -155,7 +156,9 @@ def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str) -> d
     ]
     place = coordinator.active_place
     if place is not None:
-        child["talk"] = place.talk_entity
+        # Who may not use the speaker is not asked to record something first.
+        if place.talk_entity and user.permissions.check_entity(place.talk_entity, POLICY_CONTROL):
+            child["talk"] = place.talk_entity
         if not coordinator.settings.privacy:
             child["camera"] = place.camera_entity
     return {**child, **coordinator.overview(language)}
@@ -176,10 +179,16 @@ def _subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, 
     last: list[dict[str, Any]] | None = None
 
     def children() -> list[dict[str, Any]]:
-        may_read = connection.user.permissions.check_entity
-        views = [_child(hass, entry, language) for entry in hass.config_entries.async_entries(DOMAIN)]
+        user = connection.user
+        views = [_child(hass, entry, language, user) for entry in hass.config_entries.async_entries(DOMAIN)]
+        # A child that never ran has no state to ask about; then only who may read everything sees it.
         return [
-            view for view in views if (state := view["entities"]["state"]) is None or may_read(state, POLICY_READ)
+            view for view in views
+            if (
+                user.permissions.check_entity(state, POLICY_READ)
+                if (state := view["entities"]["state"])
+                else user.permissions.access_all_entities(POLICY_READ)
+            )
         ]
 
     @callback

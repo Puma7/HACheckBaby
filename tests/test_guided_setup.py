@@ -13,10 +13,10 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_mqtt_message
 
-from custom_components.checkbaby.const import CONF_NOTIFY_SERVICES, DOMAIN, SUBENTRY_PLACE
-from custom_components.checkbaby.discovery import find_radars
+from custom_components.checkbaby.const import CONF_NOTIFY_SERVICES, CONF_TOPIC_PREFIX, DOMAIN, SUBENTRY_PLACE
+from custom_components.checkbaby.discovery import find_radars, frigate_cameras
 
-from .conftest import PARENT_A, PARENT_B, setup
+from .conftest import PARENT_A, PARENT_B, make_entry, setup
 
 Pushes = dict[str, list[ServiceCall]]
 CHILD = {"child_name": "Testkind", "birth_date": "2027-02-14"}
@@ -186,6 +186,37 @@ async def test_camera_names_come_from_the_broker_without_the_integration(hass: H
     with patch("homeassistant.components.mqtt.is_connected", return_value=False):
         result = await _start(hass)
     assert _suggested(result) == {"equipment": []}
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_the_camera_is_found_however_frigate_writes_its_name(hass: HomeAssistant, mqtt_mock: Any) -> None:
+    hass.states.async_set("camera.nursery", "idle")
+    hass.states.async_set("camera.baby_room", "idle")
+
+    async def broker_answers(_: float) -> None:
+        for camera in ("Nursery", "baby-room", "Garden"):
+            async_fire_mqtt_message(hass, f"cams/frigate/{camera}/detect/state", "ON", retain=True)
+
+    with patch("custom_components.checkbaby.discovery.asyncio.sleep", broker_answers):
+        found = await frigate_cameras(hass, "cams/frigate")
+    assert found == {"Garden": None, "Nursery": "camera.nursery", "baby-room": "camera.baby_room"}
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_a_further_sleep_place_asks_the_broker_where_frigate_publishes(
+    hass: HomeAssistant, mqtt_mock: Any, pushes: Pushes
+) -> None:
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: [PARENT_A], CONF_TOPIC_PREFIX: "/cams/"})
+    await setup(hass, entry)
+
+    async def broker_answers(_: float) -> None:
+        async_fire_mqtt_message(hass, "cams/travel/detect/state", "ON", retain=True)
+
+    with patch("custom_components.checkbaby.discovery.asyncio.sleep", broker_answers):
+        result = await hass.config_entries.subentries.async_init(
+            (entry.entry_id, "sleep_place"), context={"source": SOURCE_USER}
+        )
+    assert _suggested(result) == {"equipment": ["frigate"]}
 
 
 async def test_the_setup_does_not_go_on_before_the_test_was_seen(hass: HomeAssistant, pushes: Pushes) -> None:

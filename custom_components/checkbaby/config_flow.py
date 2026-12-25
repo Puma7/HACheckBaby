@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import logging
 from typing import Any
 
@@ -181,6 +181,11 @@ SECTION_KEYS: dict[str, tuple[str, ...]] = {
 }
 
 
+def topic_prefix(options: Mapping[str, Any]) -> str:
+    """Where Frigate publishes."""
+    return str(options.get(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip().strip("/")
+
+
 def validate_targets(user_input: dict[str, Any]) -> dict[str, str]:
     """Report input that would leave the monitor unable to alert anyone."""
     if user_input.get(CONF_NOTIFY_SERVICES) or user_input.get(CONF_LOCAL_ALARM):
@@ -191,8 +196,7 @@ def validate_targets(user_input: dict[str, Any]) -> dict[str, str]:
 
 def validate_devices(user_input: dict[str, Any]) -> dict[str, str]:
     """Report a Frigate topic prefix that would subscribe to wildcards or to nothing."""
-    levels = str(user_input.get(CONF_TOPIC_PREFIX, DEFAULT_TOPIC_PREFIX)).strip().strip("/").split("/")
-    if all(MQTT_LEVEL.fullmatch(level) for level in levels):
+    if all(MQTT_LEVEL.fullmatch(level) for level in topic_prefix(user_input).split("/")):
         return {}
     return {CONF_TOPIC_PREFIX: "bad_topic_prefix"}
 
@@ -271,6 +275,34 @@ class CheckBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(USER_SCHEMA, user_input),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Correct the name or the birth date; everything that was recorded stays."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            name = str(user_input[CONF_CHILD_NAME]).strip()
+            others = [one for one in self._async_current_entries() if one.entry_id != entry.entry_id]
+            if not name:
+                errors[CONF_CHILD_NAME] = "name_required"
+            elif slugify(name) in {one.unique_id for one in others}:
+                errors[CONF_CHILD_NAME] = "name_taken"
+            else:
+                # The entry restarts by itself when it changes.
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    title=name,
+                    unique_id=slugify(name),
+                    data={**entry.data, CONF_CHILD_NAME: name, CONF_BIRTH_DATE: user_input[CONF_BIRTH_DATE]},
+                )
+                return self.async_abort(reason="reconfigure_successful")
+
+        current = {CONF_CHILD_NAME: entry.title, CONF_BIRTH_DATE: entry.data.get(CONF_BIRTH_DATE)}
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(USER_SCHEMA, user_input or current),
             errors=errors,
         )
 
@@ -490,7 +522,7 @@ class SleepPlaceFlow(ConfigSubentryFlow):
     def wizard(self) -> PlaceWizard:
         """The pages about the new sleep place."""
         if self._wizard is None:
-            self._wizard = PlaceWizard(self.hass)
+            self._wizard = PlaceWizard(self.hass, topic_prefix(self._get_entry().options))
         return self._wizard
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:

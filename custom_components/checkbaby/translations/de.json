@@ -3,7 +3,19 @@
     "step": {
       "user": {
         "title": "CheckBaby einrichten",
-        "description": "Ein Eintrag pro Kind. Die Einrichtung geht schon vor der Geburt: errechneten Termin eintragen und später korrigieren.",
+        "description": "Ein Eintrag pro Kind. Die Einrichtung geht schon vor der Geburt: errechneten Termin eintragen und später korrigieren (Menü des Eintrags, Neu konfigurieren).",
+        "data": {
+          "child_name": "Name des Kindes",
+          "birth_date": "Geburtsdatum oder errechneter Termin"
+        },
+        "data_description": {
+          "child_name": "Wird für das Gerät, seine Entitäten und die Benachrichtigungen verwendet.",
+          "birth_date": "Bestimmt das Altersprofil und damit, welche Alarme gelten (Bauchlage, Bett verlassen)."
+        }
+      },
+      "reconfigure": {
+        "title": "Name und Geburtsdatum",
+        "description": "Trag das richtige Geburtsdatum ein, sobald das Kind da ist. Alles Aufgezeichnete bleibt erhalten.",
         "data": {
           "child_name": "Name des Kindes",
           "birth_date": "Geburtsdatum oder errechneter Termin"
@@ -211,10 +223,12 @@
       "ai_consent_required": "Bitte bestätigen, dass Bilder gesendet werden dürfen, oder Schlüssel und KI-Modell leer lassen.",
       "openrouter_key_refused": "OpenRouter kennt diesen Schlüssel nicht. Kopiere ihn noch einmal von openrouter.ai/keys; er beginnt mit sk-or-.",
       "bad_topic_prefix": "Ein Topic-Präfix wie „frigate“ eingeben: nicht leer, ohne Leerzeichen, „+“, „#“ oder leere Ebenen („//“).",
-      "must_acknowledge": "Bitte den Hinweis bestätigen, um fortzufahren."
+      "must_acknowledge": "Bitte den Hinweis bestätigen, um fortzufahren.",
+      "name_taken": "So heißt schon ein anderes Kind."
     },
     "abort": {
-      "already_configured": "Ein Kind mit diesem Namen ist bereits eingerichtet."
+      "already_configured": "Ein Kind mit diesem Namen ist bereits eingerichtet.",
+      "reconfigure_successful": "Gespeichert."
     },
     "create_entry": {
       "default": "Fertig. Zwei Dinge vor der ersten Nacht: Schalte auf der Geräteseite „Überwachung“ ein, wenn das Kind schläft, und drücke einmal „Testalarm“, um zu prüfen, dass der Alarm auf jedem Handy ankommt, auch stumm geschaltet."
@@ -233,7 +247,7 @@
       },
       "notify": {
         "title": "Wer benachrichtigt wird",
-        "description": "Hake die Handys an, die Alarme bekommen sollen, und wähle, falls vorhanden, einen lokalen Alarm, der ohne Internet funktioniert. Mindestens eines von beiden ist nötig.\n\nDie nächste Seite schickt einen Testalarm an diese Handys. Er ist LAUT, auch bei stummem Handy.",
+        "description": "Hake die Handys an, die Alarme bekommen sollen, und wähle, falls vorhanden, einen lokalen Alarm, der ohne Internet funktioniert. Mindestens eines von beiden ist nötig.\n\nBeim Speichern wird nichts gesendet. Probiere eine Änderung mit der Taste „Testalarm“ auf der Geräteseite aus.",
         "data": {
           "notify_services": "Handys",
           "local_alarm_entities": "Lokaler Alarm (Sirene, Licht, Schalter)",

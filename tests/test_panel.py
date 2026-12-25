@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
@@ -23,6 +23,7 @@ from custom_components.checkbaby.const import (
     CONF_CRY_ENTITY,
     CONF_DASHBOARD_PATH,
     CONF_NOTIFY_SERVICES,
+    CONF_TALK_ENTITY,
     DOMAIN,
 )
 from custom_components.checkbaby.sleep_log import Interval, SleepSession
@@ -152,7 +153,7 @@ async def test_a_child_that_is_not_monitored_stays_visible(
 
 
 async def test_a_standing_clock_is_not_a_quiet_night(
-    hass: HomeAssistant, pushes: Any, freezer: FrozenDateTimeFactory
+    hass: HomeAssistant, hass_admin_user: MockUser, pushes: Any, freezer: FrozenDateTimeFactory
 ) -> None:
     entry = await _start(hass)
     coordinator = entry.runtime_data.coordinator
@@ -161,7 +162,7 @@ async def test_a_standing_clock_is_not_a_quiet_night(
     freezer.tick(200)  # nobody evaluates anything meanwhile
     assert coordinator.overview("en")["headline"] == "CheckBaby is not running for Testkind"
     # Nor does the page show switches that would look switched off (#194).
-    child = panel._child(hass, entry, "en")
+    child = panel._child(hass, entry, "en", hass_admin_user)
     assert list(child["entities"]) == ["state"] and child["settings"] == []
     assert child["camera"] is None and child["talk"] is None
 
@@ -173,6 +174,47 @@ async def test_only_children_the_user_may_see(
     hass_admin_user.groups = []
     hass_admin_user.mock_policy({"entities": {"domains": {"light": True}}})
     assert (await _view(await hass_ws_client(hass)))["children"] == []
+
+
+@pytest.mark.parametrize(
+    ("policy", "seen"),
+    [({}, 0), ({"entities": {"domains": {"light": True}}}, 0), ({"entities": {"all": {"read": True}}}, 1)],
+)
+async def test_a_child_without_a_state_is_shown_to_nobody_who_may_not_see_everything(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser, pushes: Any,
+    policy: dict[str, Any], seen: int,
+) -> None:  # fmt: skip
+    entry = await _start(hass)
+    client = await hass_ws_client(hass)
+    er.async_get(hass).async_remove(entity_id(hass, entry, "sensor", "state"))
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy(policy)
+    assert len((await _view(client))["children"]) == seen
+
+
+async def test_only_who_may_use_the_speaker_is_asked_to_talk(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, hass_admin_user: MockUser, pushes: Any
+) -> None:
+    hass.states.async_set("binary_sensor.cry", "off")
+    await setup(hass, make_entry(place={**PLACE, CONF_TALK_ENTITY: "media_player.room"}))
+    client = await hass_ws_client(hass)
+    assert (await _view(client))["children"][0]["talk"] == "media_player.room"
+    hass_admin_user.groups = []
+    hass_admin_user.mock_policy({"entities": {"all": {"read": True}}})
+    assert (await _view(client))["children"][0]["talk"] is None
+
+
+async def test_a_renamed_child_has_one_name(
+    hass: HomeAssistant, hass_ws_client: WebSocketGenerator, pushes: Any
+) -> None:
+    entry = await _start(hass)
+    hass.config_entries.async_update_entry(entry, title="Mia")
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data.coordinator
+    [child] = (await _view(await hass_ws_client(hass)))["children"]
+    device = dr.async_get(hass).async_get(child["device_id"])
+    assert device is not None
+    assert (child["name"], coordinator.child_name, device.name) == ("Mia", "Mia", "Mia")
 
 
 @pytest.fixture

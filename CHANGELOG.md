@@ -23,6 +23,12 @@
 - An AI check that is overtaken by privacy mode or another sleep place says so, instead of repeating an old error, and a key of only spaces counts as no key (#212).
 - The automatic "when in bed" rests at a sleep place without a bed sensor, a function test that ran out of time is shown at once, a setup that fails leaves nothing running, and a subscription that the MQTT broker refuses is tried again (#211).
 - CheckBaby starts without Home Assistant's camera component and its image library (#214).
+- **The birth date can be corrected** once the child is born (menu of the entry, Reconfigure), and so can the name (#198). A child renamed in Home Assistant has the new name everywhere (#215).
+- **Talking to the child**: the recording is prepared with the tap itself, because browsers such as Safari may leave it silent otherwise, and a recording that does not start is said at once (#177). It ends after 15 seconds of sound, also in a tab in the background, instead of growing too long to be accepted (#196). The button is shown only to people who may use the speaker (#197).
+- **A CheckBaby that never answers** is said on the page and on the card after 50 seconds, instead of "…" for ever (#195).
+- **Rights**: a child without a "State" entity, for example one whose setup never worked, is no longer shown to people who may not see everything (#192).
+- **Setup** (#193, #215): the camera of Frigate is found when its name has capital letters or hyphens, a further sleep place looks under your own Frigate topic, the options no longer announce a loud test that never comes, and a group called `notify.all` is not offered twice as "Everyone".
+- **Page in the sidebar** (#216): the menu button is there when the sidebar is always hidden, the table of the nights is saved without a new window, which iPhones blocked, and an error is shown once.
 - **"Pet in bed" stays until somebody answers**, also when Frigate or Home Assistant restarts or the connection is lost (#160). Until now the restart took an unanswered alert off the phones and switched the local alarm off, although the cat could still be there.
 - **Privacy mode deletes the short video of a warning at once**, also while a test or smoke alert goes on, and also if privacy mode was on only for a moment during the recording (#158).
 - **The page for parents hides the camera picture while it is offline** (#159). Until now it went on showing the camera it knew last, although another bed could be active or privacy mode could be on by then.
