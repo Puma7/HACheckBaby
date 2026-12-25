@@ -48,7 +48,7 @@ establish live monitoring with this contract. The live prefix is fixed at `check
 
 | Topic | Payload | Retained |
 |---|---|---|
-| `checkbaby/engine/<engine_id>/availability` | `online` / `offline`. `offline` is the last will and is also published on a clean shutdown. | yes |
+| `checkbaby/engine/<engine_id>/availability` | `online` / `offline`. `offline` is the last will and is also published on a clean shutdown. If the broker does not confirm that, the engine leaves without saying goodbye, so that the last will does it. | yes |
 | `checkbaby/engine/<engine_id>/state` | JSON, see below. About every 2 seconds, and at once when the status changes. | no |
 
 ```json
@@ -69,7 +69,7 @@ establish live monitoring with this contract. The live prefix is fixed at `check
 | `periodic` | Breathing-like periodic motion with sufficient confidence. |
 | `gross_motion` | Large movement now, or within the last 12 s (`min_window_s`): after a movement the engine needs that long without one before it can judge again. Breathing is not measurable, which is fine. Breathing with a rhythm seen from close up is `periodic` instead. |
 | `no_motion` | At least 12 s of valid, regular, live frames, and neither periodic nor gross motion nor a slower regular or an irregular movement in them. |
-| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, a regular movement slower than the band (`below_band`), a movement in the band without a steady rhythm (`irregular`), or a rhythm that the encoder may have made (`keyframes`). The log names the reason on every change. |
+| `unusable` | Nothing can be said: not enough data yet, stream stalled or stale, picture too dark, saturated, too noisy, without contrast or frozen, timestamps irregular, a regular movement slower than the band (`below_band`), a movement in the band without a steady rhythm (`irregular`), a rhythm that the encoder may have made (`keyframes`), or a region of less than 8 pixels (`roi_too_small`). The log names the reason on every change. |
 
 Consequences worth knowing on the consuming side:
 
@@ -92,6 +92,9 @@ Consequences worth knowing on the consuming side:
   A wall-clock step over 250 ms invalidates the old time mapping and analysis window.
   Keep the camera host, engine and HA clocks synchronized. After a clock rollback HA may
   reject older Unix timestamps until time catches up. Verify fresh reports before use.
+- Pictures that a server keeps and sends at once after the connection do not count, because their time
+  is not known. If the video stops while the sound of the same stream goes on, the reader reconnects
+  after 5 s.
 - The analyzer checks the spectral peak across the band boundary. Ambiguous boundary peaks,
   inadequate resolution and dominant high-frequency vibrations can yield `unusable`.
 
@@ -105,9 +108,9 @@ Assistant add-on option. Environment wins over the file. Unknown keys in the fil
 
 | Key | Default | Meaning |
 |---|---|---|
-| `rtsp_url` | (required) | Sub-stream URL, e.g. `rtsp://go2rtc:8554/nursery_sub`. `synthetic://40` runs a test pattern breathing at 40/min instead of a camera. |
+| `rtsp_url` | (required) | Sub-stream URL, e.g. `rtsp://go2rtc:8554/nursery_sub`. `synthetic://40` runs a test pattern breathing at 40/min instead of a camera. Also `rtsps://`, `http://` and `https://`; anything else, such as a file, is refused. |
 | `engine_id` | `nursery` | Part of the topic. 1–64 ASCII letters, digits, `_`, `-`. |
-| `roi_x`, `roi_y`, `roi_w`, `roi_h` | `0 0 1 1` | Region of interest as fractions of the picture, origin top left. Put it over the upper body. |
+| `roi_x`, `roi_y`, `roi_w`, `roi_h` | `0 0 1 1` | Region of interest as fractions of the picture, origin top left. Put it over the upper body. It must be at least 8 pixels wide and high, and should be much larger: below that noise cannot be told from movement, and the status is `unusable` (`roi_too_small`). |
 | `fps` | `8` | Synthetic pattern rate (5 to 30). RTSP uses every frame. Set an appropriate native rate at the camera and check CPU headroom. The default analysis needs at least 4 fps. |
 | `frame_width` | `64` | Width the region is shrunk to (by a whole factor, so it can come out wider). |
 | `mqtt_host`, `mqtt_port` | `localhost`, `1883` | Broker. TLS is not supported yet. |
@@ -188,7 +191,7 @@ Known open points:
   reads them as root and then changes to uid 10001. This was tested with a file of that mode and a
   process started as root, not with a real Supervisor.
 - `rtsp_url` has no default and has to be filled in; the add-on stops with a message until it is.
-  `127.0.0.1` is refused, because inside the add-on that is the add-on itself. Use the host name of the
+  `127.0.0.1`, `localhost` and every other name of the machine itself are refused, because inside the add-on that is the add-on itself. Use the host name of the
   add-on that serves the stream, for example `rtsp://ccab4aaf-frigate:8554/nursery_sub` for the go2rtc
   inside the Frigate add-on (host name from memory, check it on the page of that add-on), or the
   address of the camera.
@@ -219,8 +222,8 @@ Known open points:
   at acquisition. Keeping the native cadence avoids introducing another downsampling step.
 - **Keyframe pulsing:** at a low bitrate the picture jumps a little at every keyframe, usually every one
   to four seconds. That is periodic and in the band. A rhythm at a multiple of half the keyframe rate
-  that is no stronger than those jumps can make is `unusable` (`keyframes`), so very weak breathing at
-  such a rate is `unusable` too. In 157 still clips (H.264 and MPEG-4, 46 to 403 kbit/s) this left 32
+  that is no stronger than those jumps can make, and that is gone once the jumps are taken out, is
+  `unusable` (`keyframes`), so very weak breathing at such a rate can be `unusable` too. In 157 still clips (H.264 and MPEG-4, 46 to 403 kbit/s) this left 32
   false `periodic` reports of 533. The rest come from the bitrate control of the encoder, only at
   100 kbit/s and below.
 - **Low bitrate hides stops:** the slow changes of a compressed still picture can look like a movement

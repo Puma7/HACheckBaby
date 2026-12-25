@@ -89,7 +89,7 @@ def test_the_engine_refuses_to_go_on_as_root(monkeypatch: pytest.MonkeyPatch, br
         drop_root({RUN_AS_UID: "10001"})
 
 
-@pytest.mark.parametrize("value", ["0", "", "engine", "-1", "٣"])
+@pytest.mark.parametrize("value", ["0", "", "engine", "-1", "٣", "4294967295", "4294967296", "1" * 5000])
 def test_the_user_must_be_a_number_other_than_root(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     fake = _install(monkeypatch, FakeOs())
     with pytest.raises(ConfigError, match=RUN_AS_UID):

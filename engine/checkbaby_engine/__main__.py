@@ -23,9 +23,11 @@ SYNTHETIC_SCHEME = "synthetic://"
 
 def build_source(config: Config) -> FrameSource:
     """RTSP reader, or for ``synthetic://<breaths per minute>`` a test pattern."""
-    if config.rtsp_url.startswith(SYNTHETIC_SCHEME):
+    if config.rtsp_url.lower().startswith(SYNTHETIC_SCHEME):
         try:
-            hz = float(config.rtsp_url.removeprefix(SYNTHETIC_SCHEME) or 40.0) / 60.0
+            hz = float(config.rtsp_url[len(SYNTHETIC_SCHEME) :] or 40.0) / 60.0
+            if not 0.0 <= hz < math.inf:
+                raise ValueError
         except ValueError:
             raise ConfigError("synthetic:// takes breaths per minute, e.g. synthetic://40") from None
         _LOGGER.warning("synthetic test pattern in use: no camera is being watched")

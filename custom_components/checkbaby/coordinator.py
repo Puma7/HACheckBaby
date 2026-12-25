@@ -676,8 +676,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             frame = engine_observation(payload, wall_time, last_frame) if engine_online else None
             status, rate, observed = "unusable", None, now
             if frame is not None:
-                status, rate, last_frame = frame
-                observed = now - max(0.0, wall_time - last_frame)
+                status, rate, stamp = frame
+                observed = now - max(0.0, wall_time - stamp)
+                if status != "unusable":
+                    # Without a usable picture the engine tells the time of the message. The next
+                    # frame may well be older than that, and is still newer than the last one.
+                    last_frame = stamp
             usable = status != "unusable"
             since = self._in_bed_since
             if status == "gross_motion" and since is None and (place.presence_entity or place.distance_entity):

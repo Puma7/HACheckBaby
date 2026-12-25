@@ -76,6 +76,9 @@ IRREGULAR_SHARE = 0.5
 # the encoder alone can make it. Still pictures: up to 0.31.
 KEYFRAME_SHARE = 0.35
 
+# Smallest ROI, in pixels per axis, in which noise can be told from movement.
+MIN_SIDE = 8
+
 # How long recognised strong breathing explains movement above the gross threshold.
 BREATHING_GRACE_S = 3.0
 
@@ -270,7 +273,11 @@ def moves_irregularly(t: FloatArray, features: FloatArray, config: SignalConfig)
 
 
 def comes_from_keyframes(
-    t: FloatArray, features: FloatArray, keyframes: npt.NDArray[np.bool_], found: Periodicity
+    t: FloatArray,
+    features: FloatArray,
+    keyframes: npt.NDArray[np.bool_],
+    found: Periodicity,
+    config: SignalConfig = SignalConfig(),
 ) -> bool:
     """Whether the rhythm that was found may be the encoder pulsing, not the child.
 
@@ -279,6 +286,9 @@ def comes_from_keyframes(
     or at multiples of half that rate if the encoder alternates between two.
     Such a rhythm is weak for the size of the jumps. Breathing at the same rate
     moves the picture between the keyframes as well, and is stronger.
+
+    With many seconds between two keyframes some multiple is close to every rate.
+    What tells weak breathing from the encoder then is what is left without the jumps.
     """
     at = np.flatnonzero(keyframes)
     pulse = keyframes[1:]  # the changes that lead to a keyframe
@@ -288,9 +298,15 @@ def comes_from_keyframes(
     multiple = 0.5 * max(1, round(2.0 * found.rate / keyframe_rate))
     if abs(found.rate - multiple * keyframe_rate) > 60.0 / float(t[-1] - t[0]):
         return False
-    change = (np.diff(features, axis=0) ** 2).mean(axis=1)
+    steps = np.diff(features, axis=0)
+    change = (steps**2).mean(axis=1)
     jump = float(np.sqrt(max(0.0, change[pulse].mean() - change[~pulse].mean())))  # RMS beyond an ordinary frame
-    return found.amplitude < KEYFRAME_SHARE * jump
+    if found.amplitude >= KEYFRAME_SHARE * jump:
+        return False
+    steps[pulse] = 0.0
+    between = np.vstack([np.zeros_like(features[:1]), np.cumsum(steps, axis=0)])
+    # Still pictures: up to 0.6 of the limit. Breathing keeps most of its strength.
+    return _oscillation(t, between, found.rate / 60.0) < config.min_amplitude
 
 
 def _measure(frame: FloatArray, config: SignalConfig) -> tuple[FloatArray | None, float, str]:
@@ -307,17 +323,18 @@ def _measure(frame: FloatArray, config: SignalConfig) -> tuple[FloatArray | None
     if float((frame >= config.saturated_level).mean()) > config.max_saturated_fraction:
         return None, 0.0, "saturated"
     height, width = frame.shape
-    noise = 0.0
-    if height >= 3 and width >= 3:
-        # Median of a Laplacian-like filter: responds to pixel noise, hardly to
-        # image structure. For white noise of sigma s the filter output has
-        # sigma 6 s.
-        laplace = (
-            4.0 * frame[1:-1, 1:-1]
-            - 2.0 * (frame[:-2, 1:-1] + frame[2:, 1:-1] + frame[1:-1, :-2] + frame[1:-1, 2:])
-            + (frame[:-2, :-2] + frame[:-2, 2:] + frame[2:, :-2] + frame[2:, 2:])
-        )
-        noise = 1.4826 * float(np.median(np.abs(laplace))) / 6.0 / mean
+    if min(height, width) < MIN_SIDE:
+        # Too few pixels to measure the noise, and noise would pass for movement.
+        return None, 0.0, "roi_too_small"
+    # Median of a Laplacian-like filter: responds to pixel noise, hardly to
+    # image structure. For white noise of sigma s the filter output has
+    # sigma 6 s.
+    laplace = (
+        4.0 * frame[1:-1, 1:-1]
+        - 2.0 * (frame[:-2, 1:-1] + frame[2:, 1:-1] + frame[1:-1, :-2] + frame[1:-1, 2:])
+        + (frame[:-2, :-2] + frame[:-2, 2:] + frame[2:, :-2] + frame[2:, 2:])
+    )
+    noise = 1.4826 * float(np.median(np.abs(laplace))) / 6.0 / mean
     if noise > config.max_noise:
         return None, 0.0, "too_noisy"
     rows = np.linspace(0, height, min(config.grid, height) + 1).astype(np.intp)
@@ -436,7 +453,8 @@ class BreathingAnalyzer:
         found = estimate_periodicity(ts, features, cfg)
         # The latest min_window_s on their own: what is still going on.
         i = max(0, int(np.searchsorted(ts, ts[-1] - cfg.min_window_s, side="right")) - 1)
-        recent = estimate_periodicity(ts[i:], features[i:], cfg) if _regular(ts[i:], cfg) else _UNRESOLVED
+        judged = _regular(ts[i:], cfg)
+        recent = estimate_periodicity(ts[i:], features[i:], cfg) if judged else _UNRESOLVED
         faded = i > 0 and not recent.uncertain and recent.confidence < cfg.periodic_confidence
         if found.uncertain == "band_edge" and faded and recent.amplitude < cfg.min_amplitude:
             # A decaying peak from motion that ended many seconds ago can drift
@@ -446,12 +464,15 @@ class BreathingAnalyzer:
         if found.uncertain:
             return _unusable(found.uncertain)
         if found.confidence >= cfg.periodic_confidence and found.amplitude >= cfg.min_amplitude:
-            if not comes_from_keyframes(ts, features, np.array([s.keyframe for s in run]), found):
+            if not comes_from_keyframes(ts, features, np.array([s.keyframe for s in run]), found, cfg):
                 return Result(Status.PERIODIC, found.rate, found.confidence, motion, "periodic", observed_at)
             # Breathing that ended fades from the window until only the pulses
             # are left. Nothing else is periodic any more by then.
-            if not faded:
+            if not faded or recent.amplitude >= cfg.min_amplitude:
                 return _unusable("keyframes")
+        if not judged:
+            # Too few frames lately to say that nothing moves.
+            return _unusable("irregular_timestamps")
         if moves_below_band(ts, features, cfg):
             return _unusable("below_band")
         if moves_irregularly(ts[i:], features[i:], cfg):

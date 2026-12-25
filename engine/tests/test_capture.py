@@ -7,12 +7,13 @@ import logging
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
-from checkbaby_engine.capture import Frame, RtspSource, SyntheticSource, crop_and_downsize
+from checkbaby_engine.capture import Frame, RtspSource, SyntheticSource, _open_av, crop_and_downsize
 from checkbaby_engine.config import Roi
 
 URL = "rtsp://viewer:s3cr3t-pw@camera.local:554/sub"
@@ -39,6 +40,14 @@ def test_crop_never_enlarges_and_never_returns_nothing() -> None:
     assert crop_and_downsize(gray, Roi(), width=16).shape == (12, 16)
     assert crop_and_downsize(gray, Roi(0.99, 0.99, 0.01, 0.01), width=64).shape == (1, 1)
     assert crop_and_downsize(gray, Roi(0.0, 0.0, 1.0, 0.02), width=16).shape[0] >= 1
+
+
+def test_a_thin_roi_keeps_enough_rows_to_tell_noise_from_movement() -> None:
+    gray = np.zeros((1080, 1920), dtype=np.uint8)
+    for height in (0.01, 0.05, 0.08, 0.3):
+        rows, cols = crop_and_downsize(gray, Roi(0.0, 0.0, 1.0, height), width=64).shape
+        assert rows >= 8 and cols >= 64
+    assert crop_and_downsize(gray, Roi(), width=64).shape == (36, 64)  # an ordinary one as before
 
 
 # --- synthetic source ---------------------------------------------------------
@@ -84,12 +93,29 @@ class FakeAvFrame:
         return picture
 
 
+class FakePacket:
+    def __init__(self, stream: int, frames: list[FakeAvFrame]) -> None:
+        self.stream = SimpleNamespace(index=stream)
+        self.frames = frames
+
+    def decode(self) -> list[FakeAvFrame]:
+        assert self.stream.index == 1, "only the video is decoded"
+        return self.frames
+
+
 class FakeContainer:
     def __init__(self, frames: list[FakeAvFrame], clock: list[float], error: Exception | None = None) -> None:
         self.frames = frames
         self.clock = clock
         self.error = error
         self.closed = False
+        self.streams = SimpleNamespace(video=[SimpleNamespace(index=1)])
+
+    def demux(self) -> Any:
+        for frame in self.decode(0):
+            # Sound in between is none of the reader's business.
+            yield FakePacket(0, [])
+            yield FakePacket(1, [frame])
 
     def decode(self, video: int) -> Any:
         assert video == 0
@@ -256,6 +282,85 @@ def test_rtsp_source_collapses_the_buffered_burst_after_connecting() -> None:
     assert stamps[0] == pytest.approx(2_000.0) and stamps[-1] == pytest.approx(2_004.875)
 
 
+@pytest.mark.parametrize("per_frame", [0.0003, 0.008, 0.03])
+def test_a_burst_is_no_history_while_time_goes_on(per_frame: float) -> None:
+    """3 s kept by the server come within milliseconds, then the camera goes on at 10 fps."""
+    now = 1_000.0
+    source = RtspSource(URL, Roi(), 8, 64, clock=lambda: now, monotonic=lambda: now)
+    frames = []
+    for i in range(80):
+        now = 1_000.0 + (i * per_frame if i < 30 else 29 * per_frame + (i - 29) * 0.1)
+        source._handle(FakeAvFrame(i / 10))
+        frames.append(source._frames.get_nowait())
+    last_break = max(i for i, frame in enumerate(frames) if frame.discontinuity)
+    assert 25 <= last_break <= 29
+    kept = [frame.ts for frame in frames[last_break:]]
+    # What little of the burst is left does not pass for a faster camera.
+    assert np.diff(kept[30 - last_break :]) == pytest.approx(0.1)
+    assert kept[-1] - kept[0] >= 0.1 * (len(kept) - 1) - 0.25
+
+
+def test_a_late_first_frame_and_clocks_that_run_apart_break_nothing() -> None:
+    now = 0.0
+    source = RtspSource(URL, Roi(), 8, 64, clock=lambda: now, monotonic=lambda: now)
+    breaks = 0
+    for i in range(8 * 3600 * 2):
+        now = 1_000.0 + i / 8 * (1 - 200e-6) + (0.2 if i == 0 else 0.0)
+        source._handle(FakeAvFrame(i / 8))
+        breaks += source._frames.get_nowait().discontinuity
+    assert breaks == 1  # the first frame
+
+
+def test_video_that_stops_is_noticed_although_the_sound_goes_on(caplog: pytest.LogCaptureFixture) -> None:
+    clock = [100.0]
+    opened: list[FakeContainer] = []
+
+    class Sound(FakeContainer):
+        def demux(self) -> Any:
+            yield FakePacket(1, [FakeAvFrame(0.0)])
+            for _ in range(1_000):
+                self.clock[0] += 0.02
+                yield FakePacket(0, [])
+            pytest.fail("the reader waits for a picture for ever")
+
+    def opener(url: str) -> FakeContainer:
+        opened.append(Sound([], clock))
+        return opened[-1]
+
+    source = RtspSource(URL, Roi(), 8, 64, opener=opener, clock=lambda: clock[0], monotonic=lambda: clock[0],
+                        backoff_wait=lambda _: len(opened) >= 2)
+    source._run()
+    assert len(opened) == 2 and all(container.closed for container in opened)
+    assert 110.0 <= clock[0] <= 110.2  # 5 s each
+    assert "the video has stopped" in caplog.text
+
+
+def test_the_reader_ends_while_only_sound_arrives() -> None:
+    def opener(url: str) -> FakeContainer:
+        return Endless([], [0.0])
+
+    class Endless(FakeContainer):
+        def demux(self) -> Any:
+            while True:
+                time.sleep(0.001)
+                yield FakePacket(0, [])
+
+    source = RtspSource(URL, Roi(), 8, 64, opener=opener, clock=lambda: 0.0, monotonic=lambda: 0.0)
+    source.read(timeout=0.01)
+    source.close()
+    assert source._thread is not None and not source._thread.is_alive()
+
+
+@pytest.mark.parametrize("url", ["rtsp://cam/sub", "RTSP://cam/sub", "http://cam/video"])
+def test_only_video_is_asked_for_over_tcp(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    av = pytest.importorskip("av")
+    asked: dict[str, Any] = {}
+    monkeypatch.setattr(av, "open", lambda _url, **kwargs: asked.update(kwargs))
+    _open_av(url)
+    rtsp = {"rtsp_transport": "tcp", "allowed_media_types": "video"}
+    assert asked["options"] == ({} if url.startswith("http") else rtsp)
+
+
 @pytest.mark.parametrize("adjustment", [3.0, 60.0, -60.0])
 def test_rtsp_wall_step_resets_analysis_without_creating_lag(adjustment: float) -> None:
     wall, mono = 1000.0, 50.0
@@ -347,7 +452,7 @@ def test_rtsp_source_decodes_a_real_video_with_pyav(tmp_path: Path) -> None:
         source = RtspSource(str(path), roi, fps=10.0, frame_width=20, backoff_s=(30.0, 30.0))
         try:
             # A file is read faster than real time, which looks like one long
-            # buffered burst: exactly one frame comes out of it.
+            # buffered burst. The first frame is enough here.
             return _drain(source, 1)
         finally:
             source.close()

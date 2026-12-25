@@ -40,6 +40,13 @@
 
 ### Video engine 0.2.3
 
+- **A stream that loses pictures** is no longer reported as "no movement" while the last 12 seconds are too patchy to judge (#178). Old pictures that a server sends at once after the connection are left out, also with the real clock (#179).
+- **A region of less than 8 pixels** in height or width is `unusable` (`roi_too_small`). The noise of the picture could pass there for breathing or for movement (#180).
+- **Weak breathing with a camera that sends a keyframe every ten seconds** is recognised. It was taken for the pulsing of the encoder, and now and then for "no movement" (#181).
+- **When the picture stops but the sound goes on**, the engine connects again after 5 seconds. It could wait for ever (#200).
+- **Passwords with special characters** no longer appear in the log in parts (#199).
+- The engine is not left as "online" at the broker when it is stopped at the moment of connecting or while the broker hangs (#202). The first picture after a gap counts in Home Assistant, although its time is a little before that of the last message (#201).
+- Settings: only addresses of cameras are accepted, in capital letters too, all names of the own machine are refused in the add-on, and a test pattern needs a real number (#217).
 - **After a dark, frozen or missing picture**, strong breathing seen before it is forgotten (#157). A still scene could be reported as `gross_motion` for up to three seconds.
 - No more warnings about an "empty slice" in the log for streams that consist only of keyframes (#166).
 

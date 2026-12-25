@@ -161,6 +161,24 @@ def test_a_stream_of_keyframes_after_another_first_picture_has_no_pulse() -> Non
     assert not comes_from_keyframes(t, features, keyframes, Periodicity(rate=120.0, confidence=0.8, amplitude=0.2))
 
 
+def test_weak_breathing_is_found_with_many_seconds_between_the_keyframes() -> None:
+    # Some multiple of a rate of 6 per minute is close to every breathing rate.
+    scene = SyntheticSource(
+        lambda t: breathing(40.0, 0.1)(t) if t < 45.0 else 0.0, duration_s=90.0, width=320, height=240, seed=1
+    )
+    reasons = _play(through_encoder(scene, kbit=60, keyframe_s=10.0))
+    assert set(reasons[12:30]) == {"periodic"}
+    assert set(reasons[-15:]) == {"no_motion"}  # and so is its end
+
+
+def test_what_may_come_from_keyframes_is_no_stillness() -> None:
+    clip = through_encoder(
+        SyntheticSource(breathing(40.0, 0.1), duration_s=50.0, width=320, height=240, seed=1), kbit=60, keyframe_s=10.0
+    )
+    seen, judged = _play(clip), _play(clip, keyframes_known=False)
+    assert not [i for i, (a, b) in enumerate(zip(seen, judged, strict=True)) if a == "no_motion" and b == "periodic"]
+
+
 def test_breathing_at_the_keyframe_rate_is_still_found() -> None:
     scene = SyntheticSource(breathing(40.0, 1.0), duration_s=30.0, width=320, height=240, seed=1)
     assert set(_play(through_encoder(scene, kbit=60, keyframe_s=1.5))) == {"periodic"}
@@ -470,6 +488,44 @@ def test_irregular_timestamps_are_unusable(kind: str, bpm: float) -> None:
     seen = _feed(BreathingAnalyzer(), source, _irregular_times(kind))
     assert len(seen) >= 80
     assert set(seen) == {"unusable"}
+
+
+def test_a_camera_that_became_too_slow_shows_no_stillness() -> None:
+    times = [i / 15 for i in range(13 * 15)] + [13.0 + i / 3.1 for i in range(1, 38)]
+    seen = _feed(BreathingAnalyzer(), SyntheticSource(), times)
+    assert "no_motion" in seen[: 13 * 15]
+    # All of the latest 12 s came with fewer than 4 frames per second; the 25 s as a whole did not.
+    assert set(seen[-2:]) == {"unusable"}
+
+
+@pytest.mark.parametrize(
+    ("config", "times"),
+    [
+        (
+            SignalConfig(window_s=60, min_window_s=12, band_low_hz=1.5, band_high_hz=1.8, max_gap_s=6.0),
+            [i / 10 for i in range(480)] + [48.0 + i * 0.27 for i in range(23)] + [59.5],
+        ),
+        (
+            SignalConfig(window_s=60, min_window_s=3, band_low_hz=1.0, band_high_hz=2.0, min_fps=4.5, max_gap_s=5.0,
+                         frozen_after_s=2.0),
+            [i / 10 for i in range(560)] + [60.0],
+        ),
+    ],
+)  # fmt: skip
+def test_hardly_any_frame_at_the_end_is_unusable_not_an_error(config: SignalConfig, times: list[float]) -> None:
+    analyzer, scene = BreathingAnalyzer(config), SyntheticSource()
+    for t in times:
+        analyzer.add_frame(scene.start_ts + t, scene.render(t))
+    assert analyzer.evaluate(scene.start_ts + times[-1]).status is Status.UNUSABLE
+
+
+@pytest.mark.parametrize(("shape", "noise"), [((2, 64), 40.0), ((1, 2), 3.0), ((7, 64), 3.0), ((64, 7), 3.0)])
+def test_too_few_pixels_are_unusable_whatever_the_noise(shape: tuple[int, int], noise: float) -> None:
+    analyzer, rng = BreathingAnalyzer(), np.random.default_rng(0)
+    picture = np.linspace(40.0, 180.0, shape[0] * shape[1]).reshape(shape)
+    for i in range(8 * 20):
+        analyzer.add_frame(1_000.0 + i / 8, picture + rng.normal(0.0, noise, shape))
+        assert analyzer.evaluate(1_000.0 + i / 8).reason == "roi_too_small"
 
 
 def test_timestamps_that_jump_back_or_repeat_restart_the_analysis() -> None:

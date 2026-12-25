@@ -80,7 +80,11 @@ def test_addon_options_file_is_used_when_nothing_else_is_given(
     assert (config.rtsp_url, config.mqtt.host) == ("rtsp://addon/sub", "core-mosquitto")
 
 
-@pytest.mark.parametrize("url", ["rtsp://127.0.0.1:8554/sub", "rtsp://u:p@localhost/sub", "rtsp://[::1]:8554/sub"])
+@pytest.mark.parametrize("url", ["rtsp://127.0.0.1:8554/sub", "rtsp://u:p@localhost/sub", "rtsp://[::1]:8554/sub",
+    "rtsp://0.0.0.0:8554/sub", "rtsp://[::]:8554/sub", "rtsp://[0:0:0:0:0:0:0:1]:8554/sub", "rtsp://[::ffff:127.0.0.1]/sub",
+    "rtsp://localhost.:8554/sub", "rtsp://2130706433:8554/sub", "RTSP://0x7f000001:8554/sub", "rtsp://0177.0.0.1/sub",
+    "rtsp://127.1/sub",
+])
 def test_addon_options_may_not_point_at_the_addon_itself(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, url: str
 ) -> None:
@@ -237,6 +241,32 @@ def test_redact_removes_every_secret_of_a_url_from_other_text(url: str) -> None:
         assert "S3cret" not in redact(text, url)
     assert "S3cret@x" not in redact("401 for S3cret@x", url)
     assert redact("Connection refused", url) == "Connection refused"
+
+
+@pytest.mark.parametrize(
+    ("url", "said"),
+    [
+        ("rtsp://admin:123456/secret@cam.local/live", "admin / 123456/secret"),
+        ("rtsp://admin:8888?p@ss@cam.local/live", "for 8888?p@ss"),
+        ("rtsp://viewer:p%4012%2Fxy@cam.local/live", "viewer / p@12/xy"),
+        ("rtsp://viewer:ab%3Acd%3Aef@cam.local/live", "pass ab:cd:ef"),
+        ("rtsp://viewer:ab:cd@cam.local/live", "pass ab:cd"),
+    ],
+)
+def test_redact_removes_a_password_with_separators_in_it(url: str, said: str) -> None:
+    left = redact(f"401 {said}", url)
+    for secret in ("admin", "viewer", "123456", "secret", "8888", "p@ss", "p@12", "12/xy", "ab:cd", "cd:ef"):
+        assert secret not in left
+
+
+@pytest.mark.parametrize("url", ["file:///etc/passwd", "/dev/video0", "concat:a|b", "cam.local/sub", "ftp://cam/sub"])
+def test_only_streams_are_accepted(url: str) -> None:
+    with pytest.raises(ConfigError, match="must begin with rtsp"):
+        load_config(env={"CHECKBABY_RTSP_URL": url})
+
+
+def test_the_scheme_may_be_in_capitals_and_spaces_around_the_address_are_dropped() -> None:
+    assert load_config(env={"CHECKBABY_RTSP_URL": " RTSP://cam/sub\n"}).rtsp_url == "RTSP://cam/sub"
 
 
 def test_redact_keeps_the_rest_of_the_message() -> None:

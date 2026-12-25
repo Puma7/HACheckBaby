@@ -144,6 +144,29 @@ def test_stop_publishes_offline_retained_then_disconnects() -> None:
     assert client.calls[-3:] == [("wait_for_publish", 2.0), ("disconnect",), ("loop_stop",)]
 
 
+def test_stop_leaves_the_last_word_to_the_will_without_a_confirmation() -> None:
+    publisher, client = _publisher()
+    publisher.start()
+    client.confirms = False
+    publisher.stop()
+    # A clean disconnect would discard the will, and "online" would stay for good.
+    assert ("disconnect",) not in client.calls
+    # Paho may be connecting at that very moment.
+    client.on_connect(client, None, None, 0, None)
+    assert [m.payload for m in client.on("/availability")] == ["online", "offline"]
+
+
+def test_the_same_observation_is_not_sent_twice() -> None:
+    client = FakeMqttClient()
+    publisher = Publisher(MqttConfig(publish_interval_s=0.5), "nursery", client)
+    still = Result(Status.NO_MOTION, None, 0.1, 0.1, "no_motion", observed_at=10.0)
+    assert publisher.update(still, 10.2)
+    assert not publisher.update(still, 11.2)  # the stream pauses: Home Assistant would take it for a replay
+    assert publisher.update(UNUSABLE, 12.2)
+    assert publisher.update(UNUSABLE, 13.2)
+    assert publisher.update(still, 13.4)
+
+
 def test_the_fake_matches_the_real_paho_client() -> None:
     """Every call the publisher makes must be valid for paho-mqtt's v2 client."""
     real = _paho_client("checkbaby-test")  # constructing a client opens no connection
@@ -162,6 +185,7 @@ def test_the_fake_matches_the_real_paho_client() -> None:
         assert hasattr(FakeMqttClient, name)
     info = real.publish("t", "payload", qos=1, retain=True)
     inspect.signature(info.wait_for_publish).bind(timeout=2.0)
+    inspect.signature(info.is_published).bind()
     real.on_connect = Publisher(MqttConfig(), "x", real)._on_connect
     # The v2 callback gets (client, userdata, flags, reason_code, properties).
     assert len(inspect.signature(real.on_connect).parameters) == 5

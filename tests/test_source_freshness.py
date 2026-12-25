@@ -254,6 +254,32 @@ async def test_delayed_video_frame_cannot_resolve_an_incident_on_reoccupancy(
     assert co.monitor.watchdog.ready(co._now())
 
 
+async def test_a_picture_older_than_the_last_unusable_message_counts(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory
+) -> None:
+    """Without a picture the engine tells the time of the message, which is ahead of the camera's."""
+    entry = make_entry(place={CONF_ENGINE_ID: "crib"})
+    await setup(hass, entry)
+    co = entry.runtime_data.coordinator
+    live = "checkbaby/engine/crib/"
+    async_fire_mqtt_message(hass, live + "availability", "online")
+    picture = _engine_frame("periodic", 36)
+    await advance(hass, freezer, 2)
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("unusable"))
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None
+    async_fire_mqtt_message(hass, live + "state", picture)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing
+
+    # A picture that was already judged still counts once only.
+    async_fire_mqtt_message(hass, live + "state", _engine_frame("unusable"))
+    await advance(hass, freezer, 2)
+    async_fire_mqtt_message(hass, live + "state", picture)
+    await advance(hass, freezer, 2)
+    assert co.data.breathing is None
+
+
 @pytest.mark.parametrize("arrival", ["old", "old_then_quiet", "current"])
 async def test_video_frames_received_before_the_first_occupancy_poll(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes, arrival: str
