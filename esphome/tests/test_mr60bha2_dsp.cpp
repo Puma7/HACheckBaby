@@ -1503,8 +1503,13 @@ void test_several_people_beside_an_empty_bed() {
   CHECK(out.status == VitalStatus::BED_EMPTY && out.in_bed_valid && !out.in_bed);
   // With a child in bed nobody can say whose movement the radar sees.
   const std::vector<TargetSpec> beside = {{0.0f, 0.7f, 0, 1}, {-1.5f, 1.5f, 0, 2}};
-  feed_frame(proc, targets_frame(beside), 7.0);
-  proc.evaluate(7.0);
+  // Not empty either, while the child has yet to stay for enter_delay_s.
+  for (const double t : {7.0, 12.0, 16.5}) {
+    feed_frame(proc, targets_frame(beside), t);
+    out = proc.evaluate(t);
+    CHECK(!out.in_bed && out.status == VitalStatus::UNUSABLE);
+    CHECK(std::strcmp(out.quality, "ambiguous_target") == 0);
+  }
   feed_frame(proc, targets_frame(beside), 17.5);
   out = proc.evaluate(17.5);
   CHECK(out.in_bed && out.status == VitalStatus::UNUSABLE);

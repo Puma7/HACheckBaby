@@ -694,8 +694,9 @@ impl Mr60bha2Processor {
         out.in_bed_valid = self.presence_valid;
         out.in_bed = self.presence_in_bed;
 
-        // Several people beside an empty bed do not make it less empty.
-        if pos.ambiguous && (!self.presence_valid || self.presence_in_bed) {
+        // Several people beside an empty bed do not make it less empty. With a target in it, it
+        // may not be empty any more, also before enter_delay_s has passed.
+        if pos.ambiguous && (pos.occupied || !self.presence_valid || self.presence_in_bed) {
             self.clear_breathing_evidence();
             out.quality = "ambiguous_target";
             return out;
@@ -706,7 +707,7 @@ impl Mr60bha2Processor {
         }
 
         if !self.presence_in_bed {
-            if pos.ambiguous || !(self.cand_valid && self.cand_in_bed) {
+            if !(self.cand_valid && self.cand_in_bed) {
                 self.clear_breathing_evidence();
             }
             out.quality = "bed_empty";
