@@ -57,7 +57,7 @@ With the actions `checkbaby.start_sleep` and `checkbaby.end_sleep` you can set t
 | Left the bed | Warning | Toddler profile only: the presence sensor switches from on to off while nobody is with the child. This and the next alert only count what happens while Monitoring is on and privacy mode is off. A bed sensor that drops out afterwards does not end them. |
 | Bed empty, nobody seen | Warning | Newborn and infant profiles: the presence sensor switches from on to off while nobody is with the child. A younger child cannot climb out, so either something is seriously wrong or the bed sensor is; a wrong "empty" pauses the alerts about the child. Ends when someone comes in or the bed reports the child again. |
 | Pet in bed | Warning | Frigate sees a cat or dog in the bed zone. |
-| Room climate | Hint or warning | The room temperature has been outside the range you set for 10 minutes. A warning if it is off by more than 3 °C, otherwise a hint. It stays while the sensor has no value, because a room does not cool down when the thermometer fails. The same holds for the humidity. |
+| Room climate | Hint or warning | The room temperature has been outside the range you set for 10 minutes. A warning if it is off by more than 3 °C, otherwise a hint. A warning becomes a hint again only once the room is within 2.5 °C. It stays while the sensor has no value, because a room does not cool down when the thermometer fails. The same holds for the humidity. |
 | Humidity | Hint | The humidity has been outside the range you set (default 35–60 %) for 10 minutes. Never more than a hint: dry air dries the airways, damp air feeds mould, neither is urgent at night. |
 | Smoke or CO | Critical | One of the configured detectors is on. Passed through even while Monitoring is off or privacy mode is on. A detector that becomes unavailable during the alarm does not end it. |
 | Monitoring failure | Hint, or warning, then critical | At least one monitoring problem exists. A minor problem is a hint. Any other problem is a warning and becomes critical after 5 minutes. See [the watchdog](#the-watchdog). |
@@ -85,7 +85,7 @@ Nothing is sent. The alert shows in the two sensors and in the event log of the 
 2. **Local alarm.** Crying, leaving the bed, an unattended empty bed, a pet in bed or an airway risk can activate local devices after 60 seconds without a response. In local-only mode or when internet loss is detected, they are requested immediately.
 3. **After 180 seconds without a reaction** (the number "Escalate to everyone after", 60 to 600 seconds): the notification is sent once more, now to all phones.
 
-If a notified warning returns within 120 seconds of clearing, the first push can be deferred until the remaining cooldown expires. A continuing warning can still trigger the local alarm or escalate. A suppressed recurrence does not restart this interval.
+If a notified warning returns within 120 seconds of clearing or of becoming a hint, the first push can be deferred until the remaining cooldown expires. A continuing warning can still trigger the local alarm or escalate. A suppressed recurrence does not restart this interval.
 
 ### Critical
 
@@ -163,7 +163,7 @@ None of this has been tried with a particular product. Whether a panel wakes its
 | Control | Phone notification | HA button or service |
 |---|---|---|
 | Seen | One current incident | `checkbaby.acknowledge` acknowledges all active warnings and critical alerts for the selected child. |
-| Quiet for 5 min | One current warning for five minutes | The button pauses warnings for five minutes. `checkbaby.snooze` pauses current and new warnings for 1 to 120 minutes. |
+| Quiet for 5 min | One current warning for five minutes | The button pauses warnings for five minutes. `checkbaby.snooze` pauses current and new warnings for 1 to 120 minutes. A warning that is still there afterwards starts over: first the phone on duty, and all phones only if nobody reacts again. |
 
 Acknowledgement stops repeats for the affected alert. Monitoring continues. A test alert or interruption ends on acknowledgement. If another acknowledged alert rises in severity it can notify again. Only **Seen on the test notification** confirms the phone response during the guided function test.
 

@@ -84,11 +84,14 @@ def evaluate_assessment(
     return desired
 
 
-def needs_recheck(desired: list[Desired]) -> bool:
-    """True when a warning waits for its confirming second look."""
+def needs_recheck(desired: list[Desired], profile: AgeProfile) -> bool:
+    """True when a second look could change something: confirm a warning, or a blocked view."""
     return any(
         item.level is AlertLevel.WARNING
-        and item.kind in (AlertKind.AIRWAY_RISK, AlertKind.PRONE_POSITION)
+        and (
+            item.kind is AlertKind.AIRWAY_RISK
+            or item.kind is AlertKind.PRONE_POSITION and prone_can_be_critical(profile)
+        )
         or item.kind is AlertKind.CAMERA_VIEW
         and item.level is AlertLevel.INFO
         for item in desired

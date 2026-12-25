@@ -60,7 +60,7 @@ def test_coughing_is_mentioned() -> None:
 def test_the_table_opens_in_a_spreadsheet() -> None:
     nights = [_night(3), _night(1, cried_min=None), _night(0, running=True)]
     assert nights_csv("de", nights).splitlines() == [
-        "\ufeffAbend;Schlaf (Min.);Längste Phase (Min.);Aufgewacht;Geweint (Min.);Husten",
+        "\ufeffAbend;Schlaf (Min.);Längster Schlaf (Min.);Aufgewacht;Geweint (Min.);Husten",
         "2026-12-19;540;270;2;12;0",
         "2026-12-20;;;;;",
         "2026-12-21;540;;2;;0",

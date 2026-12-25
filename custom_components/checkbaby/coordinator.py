@@ -140,6 +140,8 @@ _SOURCES = (
 )
 _PRIORITY_AI_REASONS = frozenset({"recheck", "no_breathing"})
 _LANGUAGE_NAMES = {"de": "German", "en": "English"}
+# MQTT topics whose last message still holds when it is delivered late (retained).
+_LASTING_TOPICS = ("/available", "/availability", "/status/audio", "/audio/state", "/state")
 # A legacy distance sensor may only report occasionally. It cannot refresh a vital.
 _DISTANCE_MAX_AGE = 120.0
 _BED_SYNC_S = 4.0
@@ -588,7 +590,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             if self._stopping or generation != self._subscribe_generation:
                 return
             topic = str(message.topic)
-            if message.retain and topic.endswith(("/person", "/motion", "/audio/dBFS", "/audio_detections")):
+            if message.retain and not topic.endswith(_LASTING_TOPICS):
+                # What was heard or seen at some time says nothing about now.
                 return
             if not message.retain and topic.endswith("/available"):
                 # Frigate has just connected or gone. It may stop without saying "offline", so
@@ -1032,7 +1035,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             # A radar that sees nobody is expected while another source says the bed is empty.
             # The reading stays unknown all the same; only the problem is not raised.
             usable = rate is not None or signals.presence is False
-            self._health(SOURCE_VITAL_SENSOR, usable or dip, now, pending=dip and not usable)
+            # Nor is it a fault in the minute it takes until the bed counts as empty.
+            waits = dip or (self._bed_window is not None and self._bed_window.leaving)
+            self._health(SOURCE_VITAL_SENSOR, usable or waits, now, pending=waits and not usable)
         if place.engine_id:
             self._check_video_occupancy()
         self._sync_vital_motion(place, now)

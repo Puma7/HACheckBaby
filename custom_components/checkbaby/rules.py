@@ -221,7 +221,11 @@ def evaluate(ctx: RuleContext) -> list[Desired]:
     if signals.internet is False:
         desired.append(Desired(AlertKind.INTERNET_DOWN, AlertLevel.INFO))
 
-    room = climate_level(signals.temperature, settings.temp_min, settings.temp_max)
+    climate = ctx.alerts.active.get(AlertKind.CLIMATE)
+    room = climate_level(
+        signals.temperature, settings.temp_min, settings.temp_max,
+        warned=climate is not None and climate.level >= AlertLevel.WARNING,
+    )
     if signals.temperature_lost:
         desired.extend(without_value(ctx, "climate", AlertKind.CLIMATE))
     elif room_for(ctx, "climate", room is not AlertLevel.NONE) >= CLIMATE_HOLD_S:

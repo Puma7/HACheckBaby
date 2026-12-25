@@ -22,9 +22,9 @@ In automations and dashboards, check the real IDs on the device page before you 
 | Sound level | `sensor.baby_sound_level` | Latest sound level in dBFS. |
 | Learned noise floor | `sensor.baby_learned_noise_floor` | Diagnostic. The learned level of the room in dBFS. |
 | Last movement | `sensor.baby_last_movement` | Time of the last movement reported. |
-| Asleep since | `sensor.baby_asleep_since` | Start of the current sleep. The sleep ends when the state becomes "Awake", "Crying", "Attended" or "Not in bed"; it keeps running while the state is "Unknown", so sleep times include stretches without a usable signal. |
+| Asleep since | `sensor.baby_asleep_since` | Start of the current sleep. The sleep ends when the state becomes "Awake", "Crying", "Attended", "Not in bed" or "Unknown". If the child falls asleep again within 20 minutes, the first start still counts. |
 | Usually tired from | `sensor.baby_usually_tired_from` | While the child is up after a sleep (also out of bed; empty while the state is unknown): the end of that sleep plus the usual wake window for the age (Sleep Foundation: 0–1 month 30–90 min, 1–4 months (until day 152) 1–3 h, 5–7 months 1.5–4.5 h, 7–10 months 1.5–6 h, 10–12 months 3–7.5 h, older 4–6 h). Attribute `window_end`: the end of that window. Wide guidance, not a schedule; every child differs. |
-| Last sleep | `sensor.baby_last_sleep` | Length of the last finished sleep in minutes. |
+| Last sleep | `sensor.baby_last_sleep` | Minutes asleep in the last finished sleep, without short times awake in between. |
 | Sleep today | `sensor.baby_sleep_today` | Hours asleep since midnight. |
 | Crying today | `sensor.baby_crying_today` | Minutes in the state "Crying" since midnight. |
 | Coughing tonight | `sensor.baby_coughing_tonight` | How often Frigate reported coughing since the most recent 18:00 (each change to "on" counts once). Only with `cough` in Frigate's `listen`; never an alert. |
@@ -209,12 +209,12 @@ A voice command "How is the baby?" is not built in. You can call `checkbaby.quic
 | `wakeups` | Number of wake-ups |
 | `coughs` | Number of coughing bouts |
 | `sleep_phases` | Number of separate sleep phases |
-| `longest_stretch_seconds` | Longest sleep phase in seconds |
+| `longest_stretch_seconds` | Longest sleep without a break in seconds |
 | `vital_sources` | How well the vital sources covered the sleep: under `sources`, per source (`radar`, `video`), `watched_seconds` (sleep during which the source was set up), `usable_percent` (share of it with a usable reading), `dropouts` and `longest_dropout_seconds`; plus `breathing_hints` (how often the rule "no breathing movement" held) and `breathing_hints_shadow` (of them only recorded). The sentence in `summary` names these numbers too. |
 | `breath_rate_mean`, `heart_rate_mean` | Average radar breathing and heart rate while asleep this night, or `null` with fewer than 10 minutes of readings |
 | `summary` | One sentence with these numbers |
 
-A new sleep that starts less than 20 minutes after the last one ended counts as a continuation of the same sleep phase.
+A new sleep that starts less than 20 minutes after the last one ended counts as a continuation of the same sleep phase, unless CheckBaby could not see the child in between. The time awake is still not counted as sleep, and the longest sleep ends when the child wakes up.
 
 ### The morning report
 

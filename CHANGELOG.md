@@ -4,6 +4,14 @@
 
 ### Fixed
 
+- **Alerts do not start over for somebody who has answered them.** An airway risk or a newborn on the tummy that two pictures have confirmed stays critical at the next routine check, instead of dropping to a warning and sounding the full alarm again (#169). A thermometer that toggles by 0.1 °C at the limit, and a source that flaps while another minor problem exists, no longer send a message each time (#220). After **Seen** the local alarm waits its full minute again if the alert gets worse (#185).
+- **After "Quiet for 5 min" a warning starts over** (#184): first the phone on duty, and everybody only if nobody reacts again. Until now everybody was woken at the same moment, or, if everybody had already been told before the pause, never again.
+- **Unanswered crying does not end because a source is gone.** That happened when Frigate restarted within seconds (#170), when the crying went on for so long after an outage that it was taken for the sound of the room (#171), and when the source was lost in the last minute of quiet (#172). Crying from before monitoring was switched off no longer raises an alert after it is switched on again (#210).
+- **A radar that waits for its confirmation** no longer turns the child's state into "Unknown" while the camera and the microphone work (#172). Lifting the child out of the bed no longer reports a Seeed MR60BHA2 with its original firmware as broken (#188).
+- After a change of the sleep place, **Seen** from the other bed no longer covers a failure at the new one (#173).
+- Messages that the MQTT broker kept from earlier no longer count as crying, coughing or a pet now (#191).
+- **Time awake is not counted as sleep** when the child falls asleep again within 20 minutes (#221). It is still one sleep phase. "Longest" now means the longest sleep without a break.
+- The audio relay also starts for screaming, and a prone infant no longer costs a second AI look every time (#210). A second look at a possibly covered face is no longer lost when the child wakes up at that moment (#225).
 - **"Pet in bed" stays until somebody answers**, also when Frigate or Home Assistant restarts or the connection is lost (#160). Until now the restart took an unanswered alert off the phones and switched the local alarm off, although the cat could still be there.
 - **Privacy mode deletes the short video of a warning at once**, also while a test or smoke alert goes on, and also if privacy mode was on only for a moment during the recording (#158).
 - **The page for parents hides the camera picture while it is offline** (#159). Until now it went on showing the camera it knew last, although another bed could be active or privacy mode could be on by then.

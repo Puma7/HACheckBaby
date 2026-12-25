@@ -16,7 +16,7 @@ from .ai_schema import Assessment
 from .alerts import AlertManager, AlertTimes, Notification
 from .coverage import Coverage
 from .profiles import AgeProfile
-from .rules import RULE_KINDS, Durations, RuleContext, evaluate
+from .rules import RULE_KINDS, Desired, Durations, RuleContext, evaluate
 from .settings import Settings
 from .signals import Signals
 from .function_test import FunctionTest
@@ -24,10 +24,13 @@ from .sleep_log import SleepLog
 from .night_history import NightHistory
 from .vital_log import VitalLog
 from .state_machine import DEFAULT_TIMES, StateTimes, next_state
-from .types import AI_KINDS, AlertKind, AlertLevel, ChildState
+from .types import AI_KINDS, HOUSE_KINDS, AlertKind, AlertLevel, ChildState
 from .vox import VoxAction, VoxController
 from .watchdog import Watchdog
 
+# Why an assessment is due, the most pressing reason first. Only the first two
+# have a reserve of their own in the budget.
+AI_REASONS = ("no_breathing", "recheck", "state_change", "routine")
 # A warning from the AI is looked at again this soon, with a fresh image.
 RECHECK_AFTER_S = 15.0
 # Restored rule alerts are held this long after startup so initial MQTT and
@@ -143,7 +146,8 @@ class Monitor:
         self.last_motion: float | None = None
         self.events: deque[dict[str, Any]] = deque(maxlen=MAX_EVENTS)
         self._state_times = state_times
-        self._ai_request: str | None = None
+        # Why an assessment is due. One picture answers all of them.
+        self._ai_requests: set[str] = set()
         self._last_ai = now
         self._recheck_at: float | None = None
         self._vox_action: VoxAction | None = None
@@ -237,13 +241,15 @@ class Monitor:
         """A different sleep place is active: forget what the old one reported."""
         self._enter(ChildState.UNKNOWN, now)
         self.vital_log.update(False, {}, now)
-        self._ai_request = None
+        self._ai_requests.clear()
         self._recheck_at = None
         self._awake_note = False
         self.ai_available = None
         self.last_motion = None
-        for kind in AI_KINDS:
+        # What somebody has seen, and what was only just told, was about the other bed.
+        for kind in (AI_KINDS | RULE_KINDS) - HOUSE_KINDS:
             self.alerts.clear(kind, now)
+            self.alerts.forget_cooldown(kind)
         self.signals = Signals()
         self.durations = Durations()
         self.coverage = Coverage()
@@ -303,7 +309,13 @@ class Monitor:
             times=replace(self._state_times, cry_confirm_s=confirm),
         )
         if new_state is not self.state:
+            if self.state is ChildState.CRYING and new_state is ChildState.UNKNOWN and AlertKind.CRYING in self.alerts.active:
+                # The source went away before the quiet had lasted long enough.
+                self._crying_unconfirmed, self._crying_restored = True, False
+                self._quiet_since = None
             self._enter(new_state, now)
+        if not active:
+            self._forget_unconfirmed_crying()
         if self._woke_at is not None and (self.signals.crying.active or self.signals.scream.active):
             # Crying, even before it is confirmed as a state, is not a calm wake-up.
             self._woke_at = None
@@ -331,6 +343,7 @@ class Monitor:
                 crying_held=self._crying_held(now),
             )
         )
+        self.signals.distress_unconfirmed = self._crying_unconfirmed
         wanted = {item.kind for item in desired}
         pet_held = self._pet_held(now)
         if self._restored_rules:
@@ -353,7 +366,7 @@ class Monitor:
             if current is None:
                 self._log("alert", now, kind=item.kind.value, level=int(item.level), shadow=item.shadow, detail=item.detail)
                 if item.kind is AlertKind.NO_BREATHING:
-                    self._ai_request = "no_breathing"
+                    self._ai_requests.add("no_breathing")
                     self.vital_log.hint(now, shadow=item.shadow)
         for kind in RULE_KINDS - wanted:
             if kind is AlertKind.NO_BREATHING and active and settings.breathing_alert:
@@ -416,8 +429,8 @@ class Monitor:
         self.alerts.tick(now)
 
         signals = self.signals
-        noise_for = max(signals.loud.active_for(now), signals.crying.active_for(now))
-        quiet_for = min(signals.loud.inactive_for(now), signals.crying.inactive_for(now))
+        noise_for = max(signals.loud.active_for(now), signals.distress_for(now))
+        quiet_for = min(signals.loud.inactive_for(now), signals.distress_quiet_for(now))
         action = self.vox.update(enabled=active and settings.vox_enabled, noise_for=noise_for, quiet_for=quiet_for, now=now)
         if action is not None:
             self._vox_action = action
@@ -425,11 +438,11 @@ class Monitor:
         if active and settings.ai_enabled and self.state is not ChildState.ATTENDED:
             if self._recheck_at is not None and now >= self._recheck_at:
                 self._recheck_at = None
-                self._ai_request = "recheck"
-            elif self._ai_request is None and now - self._last_ai >= settings.ai_interval_min * 60.0:
-                self._ai_request = "routine"
+                self._ai_requests.add("recheck")
+            elif now - self._last_ai >= settings.ai_interval_min * 60.0:
+                self._ai_requests.add("routine")
         else:
-            self._ai_request = None
+            self._ai_requests.clear()
 
     def _breathing_unjudged(self, now: float) -> bool:
         """True when the breathing-movement alert is on, but could not have been raised for a while.
@@ -496,12 +509,14 @@ class Monitor:
         incident = self.alerts.active.get(AlertKind.CRYING)
         lost = signals.distress_lost()
         unreported = lost or (self._crying_restored and signals.crying.updated is None)
+        heard = signals.crying.active or signals.scream.active
         if (
             (incident is not None and (incident.shadow or incident.acked))
-            or self.state in (ChildState.CRYING, ChildState.ATTENDED)
+            or self.state is ChildState.ATTENDED
+            # The state alone is no report: it stays "crying" for a while without a source.
+            or (self.state is ChildState.CRYING and heard)
         ):
-            self._crying_unconfirmed = False
-            signals.forget_lost_distress()
+            self._forget_unconfirmed_crying()
             return False
         if lost and not self._crying_unconfirmed:
             self._crying_unconfirmed, self._crying_restored = True, False
@@ -509,14 +524,14 @@ class Monitor:
         if not self._crying_unconfirmed:
             return False
         # Once the detector says that the crying ended, loudness alone raises nothing.
-        ended = not (unreported or signals.crying.active or signals.scream.active)
+        ended = not (unreported or heard)
         held = incident is not None or (
             not ended and self.watchdog.usable(now)
             and signals.loud.active_for(now) >= self.settings.cry_warning_delay()
         )
         if (
             not self.watchdog.usable(now)
-            or signals.crying.active or signals.scream.active
+            or heard
             or (unreported and (signals.loud.active or signals.sound_masked(now)))
         ):
             self._quiet_since = None
@@ -525,9 +540,14 @@ class Monitor:
             self._quiet_since = now
         if now - self._quiet_since < self._state_times.crying_calm_s:
             return held
-        self._crying_unconfirmed = False
-        signals.forget_lost_distress()
+        self._forget_unconfirmed_crying()
         return False
+
+    def _forget_unconfirmed_crying(self) -> None:
+        """Somebody answered or came, quiet is confirmed, or nobody wants to be told."""
+        self._crying_unconfirmed = False
+        self._quiet_since = None
+        self.signals.forget_lost_distress()
 
     def _pet_held(self, now: float) -> bool:
         """True while an unanswered pet alert has to stay although its source went away.
@@ -558,32 +578,33 @@ class Monitor:
         self.state_since = now
         self._log("state", now, previous=previous.value, state=new_state.value)
         if new_state in (ChildState.CRYING, ChildState.AWAKE):
-            self._ai_request = "state_change"
+            self._ai_requests.add("state_change")
 
     # -- AI ----------------------------------------------------------------
 
     def peek_ai_request(self) -> str | None:
-        """Return why an assessment is due, without consuming it."""
-        return self._ai_request
+        """Return the most pressing reason why an assessment is due, without consuming it."""
+        return next((reason for reason in AI_REASONS if reason in self._ai_requests), None)
 
     def take_ai_request(self, now: float) -> str | None:
         """Return why an assessment is due, once, or None."""
-        reason, self._ai_request = self._ai_request, None
+        reason = self.peek_ai_request()
+        self._ai_requests.clear()
         if reason is not None:
             self._last_ai = now
         return reason
 
     def discard_ai_request(self, now: float | None = None) -> None:
-        """Record skipped confirmations separately from observed assessments."""
+        """Drop the most pressing reason only; what else was waiting still is."""
         if now is not None:
-            self._log("ai_skipped", now, reason=self._ai_request, cause="priority_budget")
-        self._ai_request = None
+            self._log("ai_skipped", now, reason=self.peek_ai_request(), cause="priority_budget")
+        self._ai_requests.discard(self.peek_ai_request() or "")
 
     def invalidate_assessment(self) -> None:
         """No assessment or scheduled second look crosses a privacy or place boundary."""
         self.assessment = None
         self.ai_available = None
-        self._ai_request = None
+        self._ai_requests.clear()
         self._recheck_at = None
 
     def apply_assessment(
@@ -607,7 +628,7 @@ class Monitor:
             return
         # A repeated blocked view may still warn of a camera problem.
         comparison = previous if changed_frame or not assessment.view_ok else None
-        desired = evaluate_assessment(assessment, comparison, profile)
+        desired = [self._confirmed(item) for item in evaluate_assessment(assessment, comparison, profile)]
         wanted = {item.kind for item in desired}
         unsure = (
             not changed_frame or assessment.confidence < MIN_CONFIDENCE
@@ -641,8 +662,24 @@ class Monitor:
             self.alerts.clear(kind, now)
             self._log("alert_cleared", now, kind=kind.value)
         # One confirming look, never a loop of rechecks.
-        if reason != "recheck" and needs_recheck(desired):
+        if reason != "recheck" and needs_recheck(desired, profile):
             self._recheck_at = now + RECHECK_AFTER_S
+
+    def _confirmed(self, item: Desired) -> Desired:
+        """A danger that two looks have confirmed stays critical for as long as it is seen.
+
+        The look before may be too old to confirm this one, but it is still the
+        same danger. Calling it a warning now would only let the next look raise
+        the same alarm again, also for somebody who has already answered it.
+        """
+        existing = self.alerts.active.get(item.kind)
+        if (
+            item.level is AlertLevel.WARNING
+            and item.kind in (AlertKind.AIRWAY_RISK, AlertKind.PRONE_POSITION)
+            and existing is not None and existing.level is AlertLevel.CRITICAL
+        ):
+            return replace(item, level=AlertLevel.CRITICAL)
+        return item
 
     def ai_failed(self, now: float, error: str) -> None:
         """The AI did not answer usefully. Deterministic alerts are unaffected."""
@@ -871,6 +908,7 @@ class Monitor:
         )
         # The ON behind an unanswered crying alert is not repeated after a restart.
         self._crying_unconfirmed = self._crying_restored = AlertKind.CRYING in self.alerts.active
+        self.signals.distress_unconfirmed = self._crying_unconfirmed
         self.sleep_log.restore(raw.get("sleep_log"))
         self.sleep_log.interrupt(observed, resumed_at=self._last_observation)
         self.vital_log.restore(raw.get("vital_log"), resumed_at=self._last_observation)

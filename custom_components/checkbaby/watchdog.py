@@ -117,10 +117,14 @@ class Watchdog:
         return source is not None and source.minor
 
     def usable(self, now: float) -> bool:
-        """Grace delays warnings, but does not prove that the monitor works."""
+        """True while every core source works, so that the child's state can be told.
+
+        Grace delays warnings, but does not prove that the monitor works. A minor
+        source that waits for its confirmation takes nothing away from the others.
+        """
         return all(
             not source.pending and source.last_seen is not None and not self._is_problem(source, now)
-            for source in self._sources.values() if source.core or source.pending
+            for source in self._sources.values() if source.core
         )
 
     def ready(self, now: float) -> bool:

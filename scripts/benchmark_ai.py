@@ -470,7 +470,7 @@ def evaluate_case(
         actual_alerts=tuple(sorted(actionable)),
         verdict=assessment.verdict,
         first_levels=_levels(observed),
-        recheck="no follow-up image" if needs_recheck(observed) else "not requested",
+        recheck="no follow-up image" if needs_recheck(observed, profile) else "not requested",
     )
 
 
@@ -505,7 +505,7 @@ def _score_observations(
     profile = AgeProfile(str(case.get("profile", "newborn")).lower())
     first_at = entry.get("at_s")
     first = parse_assessment(entry["data"], now=first_at if _timestamp(first_at) else 0.0)
-    if first is None or not needs_recheck(evaluate_assessment(first, None, profile)):
+    if first is None or not needs_recheck(evaluate_assessment(first, None, profile), profile):
         return result
     second_id = case.get("recheck_media_content_id")
     if not second_id:

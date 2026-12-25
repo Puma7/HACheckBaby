@@ -13,11 +13,7 @@ from .vital_log import VitalLog
 
 def night_report(log: SleepLog, since: float, now: float, vitals: VitalLog | None = None) -> dict[str, Any]:
     """Numbers for the time since `since` (usually the evening before)."""
-    stretches = [
-        min(session.end if session.end is not None else now, now) - max(session.start, since)
-        for session in log.sessions
-        if (session.end is None or session.end > since) and session.start < now
-    ]
+    phases = [stretches for session in log.sessions if (stretches := session.stretches(since, now))]
     return {
         "since": since,
         "until": now,
@@ -25,8 +21,8 @@ def night_report(log: SleepLog, since: float, now: float, vitals: VitalLog | Non
         "cried_seconds": round(log.cried_between(since, now)),
         "wakeups": log.wakeups_between(since, now),
         "coughs": log.coughs_between(since, now),
-        "sleep_phases": len(stretches),
-        "longest_stretch_seconds": round(max(stretches, default=0.0)),
+        "sleep_phases": len(phases),
+        "longest_stretch_seconds": round(max((max(stretches) for stretches in phases), default=0.0)),
         "vital_sources": (vitals or VitalLog()).summary(since, now),
     }
 
