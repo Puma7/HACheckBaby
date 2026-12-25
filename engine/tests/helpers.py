@@ -122,6 +122,7 @@ class FakeMqttClient:
     """Records what the publisher does; ``loop_start`` simulates a successful connect."""
 
     connect_on_start: bool = True
+    confirms: bool = True
     messages: list[Message] = field(default_factory=list)
     calls: list[tuple[Any, ...]] = field(default_factory=list)
     will: Message | None = None
@@ -150,6 +151,9 @@ class FakeMqttClient:
 
     def wait_for_publish(self, timeout: float | None = None) -> None:
         self.calls.append(("wait_for_publish", timeout))
+
+    def is_published(self) -> bool:
+        return self.confirms
 
     def disconnect(self) -> None:
         self.calls.append(("disconnect",))

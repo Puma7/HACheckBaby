@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import threading
 from typing import Any, Protocol
 
 from .config import MqttConfig
@@ -83,6 +84,10 @@ class Publisher:
         self._client = client or _paho_client(f"{client_prefix}-{engine_id}")
         self._last_status: Status | None = None
         self._last_publish: float | None = None
+        self._last_observed: float | None = None
+        self._stopping = False
+        # The network thread of paho says "online", the main thread "offline".
+        self._announcing = threading.Lock()
 
     def start(self) -> None:
         """Connect in the background; paho reconnects on its own after a loss."""
@@ -99,7 +104,9 @@ class Publisher:
             _LOGGER.warning("MQTT connection refused: %s", reason_code)
             return
         _LOGGER.info("MQTT connected to %s:%s", self._config.host, self._config.port)
-        self._client.publish(self.availability_topic, ONLINE, qos=1, retain=True)
+        with self._announcing:
+            if not self._stopping:
+                self._client.publish(self.availability_topic, ONLINE, qos=1, retain=True)
 
     def update(self, result: Result, now: float) -> bool:
         """Publish the state if the status changed or the interval has passed."""
@@ -108,18 +115,30 @@ class Publisher:
         due = self._last_publish is None or not 0 <= now - self._last_publish < self._config.publish_interval_s
         if not (changed or due):
             return False
+        if not changed and result.observed_at is not None and result.observed_at == self._last_observed:
+            # No new frame since: the same observation twice would look like a replay.
+            return False
         ts = result.observed_at if result.observed_at is not None else now
         payload = state_payload(result, ts, synthetic=self._synthetic)
         self._client.publish(self.state_topic, payload, qos=0, retain=False)
-        self._last_status, self._last_publish = result.status, now
+        self._last_status, self._last_publish, self._last_observed = result.status, now, result.observed_at
         return True
 
     def stop(self) -> None:
-        """Announce ``offline`` (a clean disconnect does not trigger the last will)."""
-        info = self._client.publish(self.availability_topic, OFFLINE, qos=1, retain=True)
+        """Announce ``offline``, as the last thing the process does.
+
+        A clean disconnect discards the last will, so it only follows once the
+        broker has confirmed. Otherwise the connection breaks off with the process,
+        and the will speaks. Paho's thread would wait for the confirmation for ever.
+        """
+        with self._announcing:
+            self._stopping = True
+            info = self._client.publish(self.availability_topic, OFFLINE, qos=1, retain=True)
         try:
             info.wait_for_publish(timeout=2.0)
+            confirmed = bool(info.is_published())
         except (RuntimeError, ValueError):
-            pass  # not connected: the broker's last will has already said offline
-        self._client.disconnect()
-        self._client.loop_stop()
+            confirmed = False  # not connected
+        if confirmed:
+            self._client.disconnect()
+            self._client.loop_stop()

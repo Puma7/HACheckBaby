@@ -8,10 +8,12 @@ the prefix ``CHECKBABY_`` and win over the file.
 from __future__ import annotations
 
 import dataclasses
+import ipaddress
 import json
 import math
 import os
 import re
+import socket
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,7 +31,8 @@ _ADDRESS = re.compile(
     r"(?P<scheme>[a-z][a-z0-9+.-]*://)(?:(?P<user>[^/?#]*)@)?(?P<host>(?:[\w.-]+|\[[0-9a-f:.]+\])(?::[0-9]+)?)(?=[/?#]|$)",
     re.IGNORECASE,
 )
-_LOOPBACK = re.compile(r"(127\.[0-9.]+|localhost|\[::1\])(:|$)", re.IGNORECASE)
+# What the reader is made for, and the test pattern. FFmpeg would open files and more.
+_SOURCES = ("rtsp://", "rtsps://", "http://", "https://", "synthetic://")
 _SIGNAL_KEYS = tuple(f.name for f in dataclasses.fields(SignalConfig))
 
 DEFAULTS: dict[str, str | int | float] = {
@@ -121,9 +124,14 @@ def redact(text: str, url: str) -> str:
     """
     text = text.replace(url, mask_url(url))
     found = _ADDRESS.match(url)
-    secrets = [url.partition("://")[2]]
-    if found is not None:
+    rest = url.partition("://")[2]
+    secrets = [rest]
+    if found is not None and "@" not in url[found.end() :]:
         secrets = [found["user"] or "", url[found.end() :]]
+    # Whatever may be the password as a whole: a camera quotes it as it is, with
+    # the separators in it. Where it ends is not clear with more than one "@".
+    secrets += [rest[: at.start()].partition(":")[2] for at in re.finditer("@", rest)]
+    secrets += [part for secret in secrets for part in re.split(r"[/?&;#=:@]", secret)]
     secrets += [unquote(secret) for secret in secrets]
     secrets += [part for secret in secrets for part in re.split(r"[/?&;#=:@]", secret)]
     secrets += [part for secret in secrets for part in secret.split("_")]
@@ -154,7 +162,7 @@ def load_config(path: str | None = None, env: Mapping[str, str] | None = None) -
     values = {key: _coerce(key, raw[key]) for key in DEFAULTS}
     signal = SignalConfig(**{key: values[key] for key in _SIGNAL_KEYS})  # type: ignore[arg-type]
     config = Config(
-        rtsp_url=str(values["rtsp_url"]),
+        rtsp_url=str(values["rtsp_url"]).strip(),
         engine_id=str(values["engine_id"]),
         roi=Roi(*(float(values[key]) for key in ("roi_x", "roi_y", "roi_w", "roi_h"))),
         fps=float(values["fps"]),
@@ -172,9 +180,24 @@ def load_config(path: str | None = None, env: Mapping[str, str] | None = None) -
     )
     _validate(config)
     address = _ADDRESS.match(config.rtsp_url)
-    if file_path == str(ADDON_OPTIONS) and address and _LOOPBACK.match(address["host"]):
+    if file_path == str(ADDON_OPTIONS) and address and _is_this_machine(address["host"]):
         raise ConfigError("rtsp_url: inside the add-on, 127.0.0.1 is the add-on itself; use the host of the camera stream")
     return config
+
+
+def _is_this_machine(host: str) -> bool:
+    """Whether a host, with or without a port, is the one the engine runs on, however it is written."""
+    name = host[1 : host.index("]")] if host.startswith("[") else host.partition(":")[0]
+    if name.rstrip(".").lower() == "localhost":
+        return True
+    try:
+        # The system also takes 0x7f000001, 2130706433 and 127.1 for an address.
+        found = ipaddress.ip_address(name if ":" in name else socket.inet_aton(name))
+    except (OSError, ValueError):
+        return False
+    if isinstance(found, ipaddress.IPv6Address) and found.ipv4_mapped is not None:
+        found = found.ipv4_mapped
+    return found.is_loopback or found.is_unspecified
 
 
 def drop_root(env: Mapping[str, str] | None = None) -> None:
@@ -186,7 +209,8 @@ def drop_root(env: Mapping[str, str] | None = None) -> None:
     value = (os.environ if env is None else env).get(RUN_AS_UID)
     if value is None or 0 not in os.getresuid():
         return
-    if not (value.isascii() and value.isdigit() and int(value) > 0):
+    # The highest 32-bit number stands for "no change" in the system calls.
+    if re.fullmatch(r"[0-9]{1,10}", value) is None or not 0 < int(value) < 2**32 - 1:
         raise ConfigError(f"{RUN_AS_UID} must be the number of a user other than root")
     uid = int(value)
     try:
@@ -249,6 +273,7 @@ def _validate(config: Config) -> None:
 
     roi, mqtt, signal = config.roi, config.mqtt, config.signal
     require(bool(config.rtsp_url), "rtsp_url is required: the camera sub-stream, e.g. rtsp://HOST:8554/nursery_sub")
+    require(config.rtsp_url.lower().startswith(_SOURCES), f"rtsp_url must begin with {', '.join(_SOURCES)}")
     require(
         re.fullmatch(r"[A-Za-z0-9_-]{1,64}", config.engine_id) is not None,
         "engine_id may only contain letters, digits, '_' and '-'",

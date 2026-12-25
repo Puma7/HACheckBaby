@@ -7,7 +7,7 @@ import math
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -15,10 +15,18 @@ import numpy as np
 import numpy.typing as npt
 
 from .config import Roi, mask_url, redact
+from .signal import MIN_SIDE
 
 _LOGGER = logging.getLogger(__name__)
 
 Image = npt.NDArray[np.float32]
+
+# A stream that brings no video for this long is opened anew.
+VIDEO_TIMEOUT_S = 5.0
+# How far the first frames may have come late before the times they got count as wrong ...
+BURST_S = 0.25
+# ... if that shows within this time. Two clocks that merely run apart need longer.
+BURST_WITHIN_S = 2.0
 
 
 @dataclass(frozen=True)
@@ -40,7 +48,8 @@ class FrameSource(Protocol):
 def crop_and_downsize(gray: npt.NDArray[Any], roi: Roi, width: int) -> Image:
     """Cut the ROI (fractions of the picture) and shrink it by averaging whole pixels.
 
-    The shrink factor is an integer, so the result is at least ``width`` wide.
+    The shrink factor is an integer, so the result is at least ``width`` wide,
+    and at least MIN_SIDE high if the ROI is.
     Averaging keeps the sub-pixel brightness changes the analysis lives on.
     """
     height_px, width_px = gray.shape
@@ -49,7 +58,7 @@ def crop_and_downsize(gray: npt.NDArray[Any], roi: Roi, width: int) -> Image:
     x1 = max(x0 + 1, min(width_px, round((roi.x + roi.w) * width_px)))
     y1 = max(y0 + 1, min(height_px, round((roi.y + roi.h) * height_px)))
     crop = gray[y0:y1, x0:x1]
-    k = max(1, min(crop.shape[1] // max(1, width), crop.shape[0]))
+    k = max(1, min(crop.shape[1] // max(1, width), crop.shape[0] // MIN_SIDE))
     rows, cols = crop.shape[0] // k, crop.shape[1] // k
     blocks = crop[: rows * k, : cols * k].reshape(rows, k, cols, k)
     return np.asarray(blocks.mean(axis=(1, 3), dtype=np.float32), dtype=np.float32)
@@ -58,9 +67,12 @@ def crop_and_downsize(gray: npt.NDArray[Any], roi: Roi, width: int) -> Image:
 def _open_av(url: str) -> Any:
     import av  # imported here so that tests and the synthetic source need no PyAV
 
-    options = {"rtsp_transport": "tcp"} if url.startswith(("rtsp://", "rtsps://")) else {}
+    options = {}
+    if url.lower().startswith(("rtsp://", "rtsps://")):
+        # Sound is not asked for at all: its packets would hide that the video has stopped.
+        options = {"rtsp_transport": "tcp", "allowed_media_types": "video"}
     # (open timeout, read timeout) in seconds; a stalled stream raises instead of hanging.
-    return av.open(url, options=options, timeout=(10.0, 5.0))
+    return av.open(url, options=options, timeout=(10.0, VIDEO_TIMEOUT_S))
 
 
 class RtspSource:
@@ -104,6 +116,7 @@ class RtspSource:
         self._last_kept: float | None = None
         self._reset_pending = True
         self._backlog_since: float | None = None
+        self._burst: tuple[float, float] | None = None  # (since when, anchor then)
 
     def read(self, timeout: float) -> Frame | None:
         if self._thread is None:
@@ -131,9 +144,7 @@ class RtspSource:
                     self._previous_pts = self._last_kept = None
                     self._reset_pending = True
                     self._backlog_since = None
-                    for av_frame in container.decode(video=0):
-                        if self._stop.is_set():
-                            return
+                    for av_frame in self._decoded(container):
                         delay = self._backoff_s[0]
                         self._handle(av_frame)
                         # A slow camera clock and accumulating delivery lag cannot
@@ -150,6 +161,26 @@ class RtspSource:
             if self._backoff_wait(delay):
                 return
             delay = min(delay * 2.0, self._backoff_s[1])
+
+    def _decoded(self, container: Any) -> Iterator[Any]:
+        """The frames of the first video stream, until it ends, stalls or the reader is closed.
+
+        Reading packet by packet, because sound that goes on keeps the read timeout
+        from ever passing, and so would the wait for the next picture.
+        """
+        video = container.streams.video[0]
+        heard = self._monotonic()
+        for packet in container.demux():
+            if self._stop.is_set():
+                return
+            if packet.stream.index == video.index:
+                heard = self._monotonic()
+                for av_frame in packet.decode():
+                    if self._stop.is_set():
+                        return
+                    yield av_frame
+            elif self._monotonic() - heard > VIDEO_TIMEOUT_S:
+                raise TimeoutError("the video has stopped, other tracks go on")
 
     def _backlog_timed_out(self) -> bool:
         since = self._backlog_since
@@ -200,11 +231,18 @@ class RtspSource:
         if self._anchor is None or (previous is not None and media_time < previous):
             # A new stream or a backwards media-clock jump starts a new epoch.
             self._anchor = offset
+            self._burst = arrival, offset
             self._reset_pending = True
             self._backlog_since = None
         if offset < self._anchor:
-            if self._anchor - offset > 1.0:
+            # This frame shows that all earlier ones came late, by at least as much.
+            # After connecting, the seconds that a server has kept come within
+            # milliseconds: their times lie much too close together.
+            if self._burst is None or arrival - self._burst[0] > BURST_WITHIN_S:
+                self._burst = arrival, self._anchor
+            if self._burst[1] - offset > BURST_S:
                 self._reset_pending = True
+                self._burst = arrival, offset
             self._anchor = offset
         delay = offset - self._anchor
         if delay > self._stale_after_s and self._backlog_since is None:

@@ -255,13 +255,14 @@ def test_main_runs_until_stop_and_logs_no_credentials(
     assert "not a medical monitor" in caplog.text
 
 
+@pytest.mark.parametrize("rate", ["fast", "nan", "inf", "-40"])
 def test_main_reports_a_bad_configuration_without_starting(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], rate: str
 ) -> None:
     for key in [k for k in os.environ if k.startswith("CHECKBABY_")]:
         monkeypatch.delenv(key)
     assert cli.main([]) == 2
     assert "rtsp_url is required" in capsys.readouterr().err
-    monkeypatch.setenv("CHECKBABY_RTSP_URL", "synthetic://fast")
+    monkeypatch.setenv("CHECKBABY_RTSP_URL", f"synthetic://{rate}")
     assert cli.main([]) == 2
     assert "synthetic://" in capsys.readouterr().err
