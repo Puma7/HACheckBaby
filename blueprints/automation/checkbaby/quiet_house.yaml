@@ -29,11 +29,12 @@ blueprint:
     are safe to repeat.
 
 
-    The end actions also run when "Quiet time" comes back "off" after a
-    restart of Home Assistant or a reload of CheckBaby, even if quiet time had
-    not been on before. Otherwise a doorbell muted before the restart would
-    stay muted until the next quiet time ends. Choose end actions that are
-    safe to repeat, too.
+    The start actions also run when "Quiet time" comes back "on" after a
+    restart of Home Assistant or a reload of CheckBaby. The end actions also
+    run when it comes back "off", and after a reload of the automations while
+    it is off, even if quiet time had not been on before. Otherwise a doorbell
+    muted before would stay muted until the next quiet time ends. Choose end
+    actions that are safe to repeat, too.
 
 
     This blueprint has not run on a real installation. CheckBaby is not a
@@ -84,7 +85,8 @@ mode: restart
 triggers:
   - trigger: state
     entity_id: !input quiet_time
-    from: "off"
+    # Also after a restart or reload: the child may have fallen asleep meanwhile.
+    from: ["off", "unavailable", "unknown"]
     to: "on"
     id: start
   # An end after a restart or reload counts too (unavailable -> off): the
@@ -99,6 +101,23 @@ triggers:
   - trigger: homeassistant
     event: start
     id: started
+  # A reload throws away a delay that is still running.
+  - trigger: event
+    event_type: automation_reloaded
+    id: started
+
+# Checked before a running sequence is stopped (mode restart): a reload during
+# quiet time must not cut the start actions short.
+conditions:
+  - condition: or
+    conditions:
+      - condition: not
+        conditions:
+          - condition: trigger
+            id: started
+      - condition: state
+        entity_id: !input quiet_time
+        state: "off"
 
 actions:
   - choose:
@@ -114,10 +133,7 @@ actions:
           - condition: trigger
             id: started
         sequence:
-          # Off at start and off without a break for the whole delay.
-          - condition: state
-            entity_id: !input quiet_time
-            state: "off"
+          # Off without a break for the whole delay.
           - wait_for_trigger:
               - trigger: state
                 entity_id: !input quiet_time

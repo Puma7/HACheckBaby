@@ -181,17 +181,21 @@ class ModelSummary:
     p95_latency_ms: float | None
 
 
-def build_instructions(language: str, profile: AgeProfile, reason: str = "routine") -> str:
-    """Build the same prompt CheckBaby's coordinator sends to ai_task.generate_data."""
-    lang = LANGUAGE_NAMES.get(language.split("-")[0].lower(), language)
-    context = f"age profile {profile.value}, monitor state 'asleep', trigger '{reason}'"
+def _context(profile: AgeProfile, reason: str) -> str:
+    """What CheckBaby's coordinator tells every kind of model about the situation."""
     extra = ""
     if reason == "no_breathing":
         extra = (
             " Priority check: a vital sensor reports no breathing movement. Check carefully whether the child is "
             "still in bed and whether the face and airways are completely clear."
         )
-    return INSTRUCTIONS.format(language=lang) + f" Context: {context}.{extra}"
+    return f"Context: age profile {profile.value}, monitor state 'asleep', trigger '{reason}'.{extra}"
+
+
+def build_instructions(language: str, profile: AgeProfile, reason: str = "routine") -> str:
+    """Build the same prompt CheckBaby's coordinator sends to ai_task.generate_data."""
+    lang = LANGUAGE_NAMES.get(language.split("-")[0].lower(), language)
+    return f"{INSTRUCTIONS.format(language=lang)} {_context(profile, reason)}"
 
 
 def infer_mime_type(media_content_id: str, explicit: str | None = None) -> str:
@@ -375,8 +379,7 @@ def call_decisions(
         return None, 0.0, "decision models need local pictures (--folder)"
     path = Path(case["file"])
     profile = AgeProfile(str(case.get("profile", "newborn")).lower())
-    context = f"Context: age profile {profile.value}, monitor state 'asleep', trigger '{reason}'."
-    body = build_request(path.read_bytes(), PICTURES[path.suffix.lower()], context, model)
+    body = build_request(path.read_bytes(), PICTURES[path.suffix.lower()], _context(profile, reason), model)
     req = url_request.Request(
         DECISIONS_URL,
         data=json.dumps(body).encode("utf-8"),

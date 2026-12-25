@@ -97,7 +97,9 @@ def prepare_config(config_dir: Path) -> None:
         sys.path.insert(0, str(config_dir))
 
 
-async def boot(config_dir: Path, http_port: int, *, frontend: bool = False) -> Any:
+async def boot(
+    config_dir: Path, http_port: int, *, frontend: bool = False, time_zone: str = "Europe/Berlin"
+) -> Any:
     """Start a real Home Assistant on the config directory and return it."""
     from homeassistant import bootstrap, core, loader  # noqa: PLC0415 - only with the lab environment
 
@@ -111,7 +113,7 @@ async def boot(config_dir: Path, http_port: int, *, frontend: bool = False) -> A
         "http": {"server_host": "127.0.0.1", "server_port": http_port},
         "homeassistant": {
             "name": "CheckBaby Lab",
-            "time_zone": "Europe/Berlin",
+            "time_zone": time_zone,
             "latitude": 52.52,
             "longitude": 13.405,
             "elevation": 35,
