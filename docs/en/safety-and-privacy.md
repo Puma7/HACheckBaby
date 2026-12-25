@@ -74,7 +74,7 @@ CheckBaby sends nothing to the project or to third parties, and it contacts a se
 
 If the sleep place has a camera entity, each alert notification carries a current picture by default. The phone loads it from your Home Assistant; away from home this needs your external address. The picture can appear on the lock screen. To leave pictures out of push notifications while keeping the camera entity for live view and AI assessment, turn off **Show camera snapshot in push notifications** under **Configure → Who is told**.
 
-**A short video** can follow each warning if you tick **Add a short video to warnings** on the same page. About 15 seconds after the warning a silent second message replaces it and brings 10 seconds of video. It needs a camera that can stream in Home Assistant. Critical alerts come without one: they are there to make somebody go. In privacy mode nothing is recorded.
+**A short video** can follow each warning if you tick **Add a short video to warnings** on the same page. About 15 seconds after the warning a silent second message replaces it and brings 10 seconds of video. It needs a camera that can stream in Home Assistant. Critical alerts come without one: they are there to make somebody go. The video is deleted once no warning waits for an answer any more. In privacy mode nothing is recorded.
 
 Push notifications normally travel through Apple's or Google's servers.
 

@@ -139,11 +139,11 @@ def _child(hass: HomeAssistant, entry: CheckBabyConfigEntry, language: str) -> d
         "camera": None,
         "talk": None,
     }
-    if entry.state is not ConfigEntryState.LOADED:
+    coordinator = entry.runtime_data.coordinator if entry.state is ConfigEntryState.LOADED else None
+    if coordinator is None or coordinator.stalled:
         # Its entities do nothing now; a switch that only looks alive would mislead.
         child["entities"] = {"state": child["entities"]["state"]}
         return {**child, **stopped_overview(language, entry.title)}
-    coordinator = entry.runtime_data.coordinator
     # Only what has an effect: times without a schedule or a choice of one place would just confuse.
     hidden = set[str]()
     if len(coordinator.places) < 2:

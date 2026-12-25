@@ -1,4 +1,4 @@
-"""A few seconds of video for a warning. Kept only while an alert is active."""
+"""A few seconds of video for a warning. Kept only while a warning waits for an answer."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ class AlertClips:
     file carries no video ending while it is written: Home Assistant neither
     lists nor hands out such a file. The finished clip moves to a folder of
     its own, and ClipView gives it only to those who may see the child. There
-    is at most one per child, and it goes when the last alert has ended.
+    is at most one per child, and it goes when no warning waits for an answer any more.
     """
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
@@ -79,7 +79,7 @@ class AlertClips:
             await self.async_discard()
             discards, there = self._discards, False
             try:
-                await self._hass.async_add_executor_job(lambda: folder.mkdir(parents=True))
+                await self._hass.async_add_executor_job(lambda: folder.mkdir(parents=True, exist_ok=True))
                 async with asyncio.timeout(_RECORD_TIMEOUT_S):
                     await self._hass.services.async_call(
                         "camera",
@@ -90,7 +90,8 @@ class AlertClips:
                 there = await self._hass.async_add_executor_job(keep)
             except Exception as err:  # noqa: BLE001 - the alert itself has long been sent
                 _LOGGER.warning("No clip from %s: %s", camera_entity, err or type(err).__name__)
-            if discards != self._discards:
+            if discards != self._discards or not there:
+                # Not wanted any more, or cut short: nothing of it stays.
                 await self.async_discard()
                 there = False
         finally:

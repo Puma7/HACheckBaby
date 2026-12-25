@@ -32,6 +32,8 @@ _LOGGER = logging.getLogger(__name__)
 MAX_SECONDS = 20
 MAX_BYTES = 2_000_000
 KEEP_SECONDS = 60.0
+# More than one child, or two sentences in a row. The oldest makes room.
+MAX_KEPT = 4
 _PLAY_TIMEOUT_S = 15.0
 _RECORDINGS = f"{DOMAIN}_talk"
 
@@ -64,13 +66,21 @@ class TalkView(HomeAssistantView):
             return web.Response(status=HTTPStatus.FORBIDDEN)
         if (request.content_length or 0) > MAX_BYTES:
             return web.Response(status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-        data = await request.read()
-        if len(data) > MAX_BYTES or not usable_recording(data):
+        # A chunked upload does not tell its size: stop reading once it is too much.
+        body = bytearray()
+        async for chunk in request.content.iter_any():
+            body += chunk
+            if len(body) > MAX_BYTES:
+                return web.Response(status=HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        data = bytes(body)
+        if not usable_recording(data):
             return web.Response(status=HTTPStatus.BAD_REQUEST)
+        name = _keep(hass, data)
         try:
-            await _async_play(hass, player, _keep(hass, data), Context(user_id=user.id))
+            await _async_play(hass, player, f"/api/{DOMAIN}/recording/{name}", Context(user_id=user.id))
         except Exception:  # noqa: BLE001 - whatever the speaker's integration raises, the parents must know
             _LOGGER.exception("Talking through %s failed", player)
+            _recordings(hass).pop(name, None)
             return web.Response(status=HTTPStatus.BAD_GATEWAY)
         return web.Response(status=HTTPStatus.NO_CONTENT)
 
@@ -83,26 +93,37 @@ class RecordingView(HomeAssistantView):
 
     async def get(self, request: web.Request, name: str) -> web.Response:
         """Return the sound while it is kept."""
-        recordings: dict[str, bytes] = request.app[KEY_HASS].data.get(_RECORDINGS, {})
-        data = recordings.get(name)
+        data = _recordings(request.app[KEY_HASS]).get(name)
         if data is None:
             return web.Response(status=HTTPStatus.NOT_FOUND)
         return web.Response(body=data, content_type="audio/wav", headers={"Cache-Control": "no-store"})
 
+    async def head(self, request: web.Request, name: str) -> web.Response:
+        """Tell type and length only. Some speakers (DLNA) ask for them before they fetch the sound."""
+        return await self.get(request, name)
+
+
+@callback
+def _recordings(hass: HomeAssistant) -> dict[str, bytes]:
+    recordings: dict[str, bytes] = hass.data.setdefault(_RECORDINGS, {})
+    return recordings
+
 
 @callback
 def _keep(hass: HomeAssistant, data: bytes) -> str:
-    """Hold the recording for as long as a speaker may need to fetch it; return its path."""
-    recordings: dict[str, bytes] = hass.data.setdefault(_RECORDINGS, {})
+    """Hold the recording for as long as a speaker may need to fetch it; return its name."""
+    recordings = _recordings(hass)
+    while len(recordings) >= MAX_KEPT:
+        del recordings[next(iter(recordings))]
     name = f"{secrets.token_urlsafe(24)}.wav"
     recordings[name] = data
 
     @callback
     def forget(_: datetime) -> None:
-        del recordings[name]
+        recordings.pop(name, None)
 
     async_call_later(hass, KEEP_SECONDS, HassJob(forget, cancel_on_shutdown=True))
-    return f"/api/{DOMAIN}/recording/{name}"
+    return name
 
 
 async def _async_play(hass: HomeAssistant, player: str, path: str, context: Context) -> None:

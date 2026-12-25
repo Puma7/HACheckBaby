@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
 from datetime import timedelta
 import io
 from typing import Any
@@ -21,7 +22,7 @@ from pytest_homeassistant_custom_component.common import (
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator, WebSocketGenerator
 
 from custom_components.checkbaby import talk
-from custom_components.checkbaby.const import CONF_CRY_ENTITY, CONF_TALK_ENTITY
+from custom_components.checkbaby.const import CONF_CRY_ENTITY, CONF_TALK_ENTITY, DOMAIN
 
 from .conftest import make_entry, setup
 
@@ -70,10 +71,15 @@ async def test_the_speaker_plays_what_was_said(
     fetched = await speaker.get(path)
     assert (fetched.status, await fetched.read()) == (200, said)
     assert (await speaker.get(path.split("?")[0])).status == 401
+    # Some speakers ask for type and length first (#223).
+    asked = await speaker.head(path)
+    assert (asked.status, asked.content_type, asked.content_length) == (200, "audio/wav", len(said))
+    assert (await speaker.head(path.split("?")[0])).status == 401
     # A minute later it is gone.
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=talk.KEEP_SECONDS + 1))
     await hass.async_block_till_done()
     assert (await (await hass_client()).get(path.split("?")[0])).status == 404
+    assert (await speaker.head(path)).status == 404
 
 
 async def test_a_speaker_that_cannot_announce(
@@ -92,6 +98,37 @@ async def test_a_speaker_that_cannot_announce(
     hass.states.async_remove(SPEAKER)
     assert (await browser.post(url, data=_sound())).status == 502
     assert len(calls) == 1
+    # What could not be played is not kept (#213): only the first recording is.
+    assert len(hass.data[f"{DOMAIN}_talk"]) == 1
+
+
+async def test_only_the_last_recordings_are_kept(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, pushes: Any
+) -> None:
+    entry = await _start(hass)
+    calls = async_mock_service(hass, "media_player", "play_media")
+    browser = await hass_client()
+    for _ in range(talk.MAX_KEPT + 2):
+        assert (await browser.post(f"/api/checkbaby/talk/{entry.entry_id}", data=_sound())).status == 204
+    kept = hass.data[f"{DOMAIN}_talk"]
+    assert len(kept) == talk.MAX_KEPT
+    assert all(any(name in call.data["media_content_id"] for call in calls[2:]) for name in kept)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=talk.KEEP_SECONDS + 1))
+    await hass.async_block_till_done()
+    assert not kept
+
+
+async def test_an_upload_without_a_length_is_cut_off(
+    hass: HomeAssistant, hass_client: ClientSessionGenerator, pushes: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await _start(hass)
+
+    async def chunks() -> AsyncGenerator[bytes]:
+        yield _sound()
+
+    monkeypatch.setattr(talk, "MAX_BYTES", 100)
+    browser = await hass_client()
+    assert (await browser.post(f"/api/checkbaby/talk/{entry.entry_id}", data=chunks())).status == 413
 
 
 @pytest.mark.parametrize("data", [b"", b"RIFF", _sound(0), _sound(talk.MAX_SECONDS + 1), _sound(width=1)])

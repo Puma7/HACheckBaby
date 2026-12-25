@@ -406,7 +406,7 @@ async def test_privacy_invalidates_inflight_assessment(hass, outcome, pushes):
             await c.async_set_setting("privacy", False)
             return SimpleNamespace(content=b"preview")
 
-        with patch("custom_components.checkbaby.coordinator.camera.async_get_image", change_privacy):
+        with patch("homeassistant.components.camera.async_get_image", change_privacy):
             assert await c.async_assess("manual", manual=True) is None
         assert not calls
     else:
