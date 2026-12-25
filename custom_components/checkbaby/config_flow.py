@@ -204,13 +204,20 @@ def validate_ai(user_input: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
+def cleaned_ai(user_input: dict[str, Any]) -> dict[str, Any]:
+    """The answers without spaces around the key; a key of nothing but spaces is none."""
+    rest = {key: value for key, value in user_input.items() if key != CONF_DECISION_KEY}
+    key = str(user_input.get(CONF_DECISION_KEY) or "").strip()
+    return {**rest, CONF_DECISION_KEY: key} if key else rest
+
+
 async def async_validate_ai(hass: HomeAssistant, user_input: dict[str, Any]) -> dict[str, str]:
     """Also ask OpenRouter about the key; no picture is sent for that.
 
     Only a clear no is an error: without internet the setup still has to work.
     """
     errors = validate_ai(user_input)
-    key = str(user_input.get(CONF_DECISION_KEY) or "").strip()
+    key = user_input.get(CONF_DECISION_KEY)
     if errors or not key:
         return errors
     return {CONF_DECISION_KEY: "openrouter_key_refused"} if await async_key_refused(hass, key) else {}
@@ -386,6 +393,7 @@ class CheckBabyConfigFlow(ConfigFlow, domain=DOMAIN):
         """Offer the AI assessment. Leaving the page empty skips it."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            user_input = cleaned_ai(user_input)
             errors = await async_validate_ai(self.hass, user_input)
             if not errors:
                 self._options.update(user_input)
@@ -435,7 +443,10 @@ class CheckBabyOptionsFlow(OptionsFlow):
 
     async def async_step_ai(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """The AI assessment."""
-        errors = {} if user_input is None else await async_validate_ai(self.hass, user_input)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            user_input = cleaned_ai(user_input)
+            errors = await async_validate_ai(self.hass, user_input)
         return self._section("ai", user_input, lambda _: errors)
 
     async def async_step_devices(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

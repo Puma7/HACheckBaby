@@ -12,6 +12,17 @@
 - Messages that the MQTT broker kept from earlier no longer count as crying, coughing or a pet now (#191).
 - **Time awake is not counted as sleep** when the child falls asleep again within 20 minutes (#221). It is still one sleep phase. "Longest" now means the longest sleep without a break.
 - The audio relay also starts for screaming, and a prone infant no longer costs a second AI look every time (#210). A second look at a possibly covered face is no longer lost when the child wakes up at that moment (#225).
+- **Seen also switches off a siren that has not reported "on" yet** (#174). A slow Zigbee or Wi-Fi siren could start after the alert was answered and then sound without end. A siren that a disabled or failed child left on is switched off when that child is deleted, and its last video is deleted too (#190).
+- **Settings survive a reload.** A notification that was cut short by a reload could write the old state back 15 seconds later, for example with privacy mode off, or bring back the stored data of a deleted child (#175).
+- **Audio relay** (#176, #189): a speaker that Home Assistant cannot reach is no longer taken for stopped or playing. It is stopped as soon as it is back, for up to ten minutes. No speaker starts any more while CheckBaby stops, a relay without a speaker or address is shown as "off", and after another speaker was chosen the old one is stopped first.
+- **The short video of a warning** is deleted once no warning waits for an answer any more (#186). Until now a hint such as "dry air" could keep it all night.
+- **Choosing the sleep place that is already active** changes nothing (#222). An automation that does so every evening made CheckBaby forget the sleep and what the sensors had seen.
+- **While CheckBaby stands still**, the page for parents no longer shows monitoring and privacy mode as switches that are off (#194).
+- Talking to the child works with speakers that first ask for the type of the recording, such as some DLNA speakers (#223). A recording that could not be played is not kept, and only the last few are (#213).
+- **Sensor "State"** no longer reports a change every two seconds, because its attribute `since` moved by a microsecond (#224). This made the database of Home Assistant grow.
+- An AI check that is overtaken by privacy mode or another sleep place says so, instead of repeating an old error, and a key of only spaces counts as no key (#212).
+- The automatic "when in bed" rests at a sleep place without a bed sensor, a function test that ran out of time is shown at once, a setup that fails leaves nothing running, and a subscription that the MQTT broker refuses is tried again (#211).
+- CheckBaby starts without Home Assistant's camera component and its image library (#214).
 - **"Pet in bed" stays until somebody answers**, also when Frigate or Home Assistant restarts or the connection is lost (#160). Until now the restart took an unanswered alert off the phones and switched the local alarm off, although the cat could still be there.
 - **Privacy mode deletes the short video of a warning at once**, also while a test or smoke alert goes on, and also if privacy mode was on only for a moment during the recording (#158).
 - **The page for parents hides the camera picture while it is offline** (#159). Until now it went on showing the camera it knew last, although another bed could be active or privacy mode could be on by then.

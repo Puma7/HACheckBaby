@@ -15,6 +15,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator, WebSocketGenerator
 
+from custom_components.checkbaby import panel
 from custom_components.checkbaby.const import (
     CONF_CAMERA_ENTITY,
     CONF_CHILD_NAME,
@@ -159,6 +160,10 @@ async def test_a_standing_clock_is_not_a_quiet_night(
     assert coordinator.overview("en")["headline"] != "CheckBaby is not running for Testkind"
     freezer.tick(200)  # nobody evaluates anything meanwhile
     assert coordinator.overview("en")["headline"] == "CheckBaby is not running for Testkind"
+    # Nor does the page show switches that would look switched off (#194).
+    child = panel._child(hass, entry, "en")
+    assert list(child["entities"]) == ["state"] and child["settings"] == []
+    assert child["camera"] is None and child["talk"] is None
 
 
 async def test_only_children_the_user_may_see(

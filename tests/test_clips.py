@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 import mimetypes
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
@@ -15,8 +16,9 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
+from custom_components.checkbaby.alerts import Alert
 from custom_components.checkbaby.const import CONF_CAMERA_ENTITY, CONF_CRY_ENTITY, CONF_NOTIFY_SERVICES, CONF_PUSH_CLIP
-from custom_components.checkbaby.types import AlertLevel
+from custom_components.checkbaby.types import AlertKind, AlertLevel
 
 from .conftest import PARENT_A, make_entry, setup, turn_on
 
@@ -203,3 +205,40 @@ async def test_a_camera_that_writes_nothing(hass: HomeAssistant, camera: Camera,
     hass.services.async_register("camera", "record", lambda call: None)
     await _warn(hass, entry)
     assert len(pushes[PARENT_A]) == 1
+
+
+async def test_a_hint_does_not_keep_the_clip(
+    hass: HomeAssistant, camera: Camera, pushes: Any, tmp_path: Path
+) -> None:
+    """Hints and recorded-only alerts stay all night; the video of an answered warning must not (#186)."""
+    entry = await _start(hass)
+    coordinator = entry.runtime_data.coordinator
+    alerts = coordinator.monitor.alerts
+    now = coordinator.runtime_now()
+    await _warn(hass, entry)
+    assert _files(tmp_path)
+    alerts.active[AlertKind.HUMIDITY] = Alert(AlertKind.HUMIDITY, AlertLevel.INFO, {}, now, now)
+    alerts.active[AlertKind.NO_BREATHING] = Alert(AlertKind.NO_BREATHING, AlertLevel.CRITICAL, {}, now, now, shadow=True)
+    assert alerts.acknowledge(now, only=AlertKind.TEST) == 1
+    await coordinator.notifier._async_discard_clip()  # noqa: SLF001
+    assert _files(tmp_path) == []
+
+
+async def test_nothing_stays_of_a_recording_that_was_cut_short(
+    hass: HomeAssistant, camera: Camera, pushes: Any, tmp_path: Path
+) -> None:
+    entry = await _start(hass)
+
+    def half() -> None:
+        Path(camera.calls[-1]["filename"]).write_bytes(b"half")
+
+    camera.during, camera.fails = half, True
+    await _warn(hass, entry)
+    assert camera.calls and _files(tmp_path) == []
+    # A folder that could not be deleted does not stop the next recording.
+    camera.during, camera.fails = lambda: None, False
+    folder = tmp_path / "media" / "checkbaby" / entry.entry_id
+    folder.mkdir(parents=True)
+    with patch("custom_components.checkbaby.clips.shutil.rmtree"):
+        await _warn(hass, entry)
+    assert len(_files(tmp_path)) == 1

@@ -34,6 +34,12 @@ def stored_stream(stored: Any) -> str | None:
     return stream if isinstance(stream, str) else None
 
 
+def _reachable(hass: HomeAssistant, player: str) -> bool:
+    """False if Home Assistant would drop an action for this speaker and still report success."""
+    state = hass.states.get(player)
+    return state is not None and state.state != STATE_UNAVAILABLE
+
+
 def _showing(hass: HomeAssistant, player: str) -> Any:
     state = hass.states.get(player)
     return state.attributes.get("media_content_id") if state is not None else None
@@ -52,6 +58,8 @@ async def async_stop_player(hass: HomeAssistant, player: str, stream: str | None
     if stream is not None and showing and showing != stream:
         _LOGGER.debug("%s plays something else by now and is left alone", player)
         return True
+    if not _reachable(hass, player):
+        return False
     try:
         async with asyncio.timeout(_CALL_SECONDS):
             await hass.services.async_call("media_player", "media_stop", {"entity_id": player}, blocking=True)
@@ -97,6 +105,8 @@ class AudioRelay:
         async with self._lock:
             if self._closed or request != self._request:
                 return True  # no longer wanted, so nothing failed
+            if not _reachable(self._hass, player):
+                return False
             if self.player not in (None, player):
                 # Only one speaker is remembered, so the old one has to be silent first.
                 # Until it is, `due` keeps trying to stop it.
@@ -104,7 +114,7 @@ class AudioRelay:
                     return False
                 self.player = self._stop_since = None
                 self._changed()
-                if request != self._request:
+                if self._closed or request != self._request:
                     return True
             before = self.player, self.stream, self._url, self._started_at
             self.player, self.stream, self._stop_since = player, None, None
@@ -132,7 +142,9 @@ class AudioRelay:
     def request_stop(self) -> None:
         """The relay is no longer wanted; `due` says when to act on it."""
         self._request += 1
-        if self.player is not None:
+        # One that already waits keeps its time: a start that fails again and again must
+        # not postpone the moment at which a speaker that stays away is given up.
+        if self.player is not None and self._stop_since is None:
             self._stop_since, self._retry_at = time.monotonic(), 0.0
 
     def due(self) -> Coroutine[Any, Any, None] | None:
@@ -154,11 +166,10 @@ class AudioRelay:
             self.player = self._stop_since = None
             self._changed()
             return None
-        state = self._hass.states.get(self.player)
         if (
             now < self._retry_at
             or not self._hass.services.has_service("media_player", "media_stop")
-            or (state is not None and state.state == STATE_UNAVAILABLE)
+            or not _reachable(self._hass, self.player)
         ):
             return None
         self._retry_at = now + _RETRY_SECONDS

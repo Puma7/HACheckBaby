@@ -37,6 +37,7 @@ from .test_monitoring import _sound, _start
 type Pushes = dict[str, list[ServiceCall]]
 
 PLAYER = "media_player.bedroom"
+pytestmark = pytest.mark.usefixtures("speakers")
 URL = "http://go2rtc.local/stream.mp3"
 
 

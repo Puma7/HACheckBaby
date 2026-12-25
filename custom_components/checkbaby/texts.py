@@ -97,6 +97,7 @@ _EN: dict[str, str] = {
     "ai_off_privacy": "No AI check: privacy mode is on, so no picture leaves the house.",
     "ai_off_camera": "No AI check: the active sleep place has no camera entity.",
     "ai_off_busy": "An AI check is already running.",
+    "ai_dropped": "The AI check was dropped, because the sleep place or a setting was changed meanwhile.",
     "ai_failed": "The AI gave no usable answer: {error}",
     # What a decision model found, one sentence each.
     "openrouter_401": "OpenRouter does not accept the key. Enter it again in the options, “AI assessment”.",
@@ -261,6 +262,7 @@ _DE: dict[str, str] = {
     "ai_off_privacy": "Kein KI-Check: Der Privatmodus ist an, deshalb verlässt kein Bild das Haus.",
     "ai_off_camera": "Kein KI-Check: Der aktive Schlafplatz hat keine Kamera-Entität.",
     "ai_off_busy": "Es läuft bereits ein KI-Check.",
+    "ai_dropped": "Der KI-Check wurde abgebrochen, weil inzwischen der Schlafplatz oder eine Einstellung geändert wurde.",
     "ai_failed": "Die KI hat keine brauchbare Antwort gegeben: {error}",
     # What a decision model found, one sentence each.
     "openrouter_401": "OpenRouter nimmt den Schlüssel nicht an. Trag ihn in den Optionen unter „KI-Bewertung“ neu ein.",

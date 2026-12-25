@@ -6,6 +6,7 @@ from collections.abc import Generator
 from typing import Any
 from unittest.mock import patch
 
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.camera import Image
 from homeassistant.core import HomeAssistant
 import pytest
@@ -29,7 +30,7 @@ ONLY_KEY = {**AI_OPTIONS, CONF_AI_ENTITIES: [], CONF_DECISION_KEY: f" {KEY} "}
 def picture() -> Generator[Any]:
     """The camera delivers a picture; the browser's version of it is not needed."""
     with patch(
-        "custom_components.checkbaby.coordinator.camera.async_get_image", return_value=Image("image/jpeg", b"jpeg")
+        "homeassistant.components.camera.async_get_image", return_value=Image("image/jpeg", b"jpeg")
     ) as mock:
         yield mock
 
@@ -144,3 +145,44 @@ async def test_the_options_explain_a_wrong_key(
     result = await options.async_configure(result["flow_id"], {CONF_DECISION_KEY: KEY, CONF_AI_CONSENT: True})
     await hass.async_block_till_done()  # saving reloads the entry
     assert entry.options[CONF_DECISION_KEY] == KEY
+
+
+async def test_a_key_of_spaces_is_no_key(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, pushes: Any
+) -> None:
+    """It used to cost a picture and a check of the hourly budget each time (#212)."""
+    entry = make_entry(place=ENTITY_PLACE, options={**ONLY_KEY, CONF_DECISION_KEY: "   "})
+    await setup(hass, entry)
+    assert (await _press(hass, entry)).startswith("No AI check: no AI is set up.")
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {"next_step_id": "ai"})
+    done = await hass.config_entries.options.async_configure(
+        flow["flow_id"], {CONF_DECISION_KEY: "   ", CONF_AI_CONSENT: False}
+    )
+    assert done["type"] == "create_entry" and CONF_DECISION_KEY not in done["data"]
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("case", ["privacy", "place", "stop"])
+async def test_a_check_that_no_longer_fits_is_no_failure(hass: HomeAssistant, pushes: Any, case: str) -> None:
+    entry = make_entry(place=ENTITY_PLACE, options=ONLY_KEY)
+    await setup(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+    coordinator.ai_error = "an error from hours ago"
+
+    async def ask(*_: Any) -> None:
+        if case == "privacy":
+            await coordinator.async_set_setting("privacy", True)
+        elif case == "place":
+            coordinator._forget_context()
+        else:
+            await coordinator.async_stop()
+
+    with patch.object(coordinator, "_async_ask_decisions", ask):
+        assert await coordinator.async_assess_and_tell() is None
+    said = notices(hass).get("ai_check")
+    if case == "stop":
+        assert said is None
+    else:
+        assert said is not None
+        assert said.startswith("No AI check: privacy" if case == "privacy" else "The AI check was dropped")

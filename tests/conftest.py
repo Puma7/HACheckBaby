@@ -104,6 +104,13 @@ def notices(hass: HomeAssistant) -> dict[str, str]:
     }
 
 
+@pytest.fixture
+def speakers(hass: HomeAssistant) -> None:
+    """Home Assistant drops an action for a speaker it does not know, and reports success."""
+    for name in ("bedroom", "kitchen"):
+        hass.states.async_set(f"media_player.{name}", "idle")
+
+
 async def setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     """Add and set up an entry; the camera and the siren it refers to exist."""
     hass.states.async_set("camera.nursery", "idle")

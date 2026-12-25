@@ -11,9 +11,9 @@ import hashlib
 import time
 import logging
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from homeassistant.components import camera, persistent_notification
+from homeassistant.components import persistent_notification
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     EVENT_HOMEASSISTANT_STOP,
@@ -83,7 +83,7 @@ from .const import (
 from .models import CheckBabyConfigEntry, SleepPlace
 from .monitor import Monitor, Snapshot
 from .night_history import NightHistory
-from .notifier import Notifier
+from .notifier import Notifier, settings_tag
 from .nights import Night
 from .openrouter import DecisionError, async_decide
 from .overview import ViewInput, overview, stopped_overview
@@ -110,6 +110,10 @@ from .wake_window import wake_window_s
 from .types import AlertKind, AlertLevel, Audience, AutoArmMode, ChildState, Mode, Stage
 from .relay import AudioRelay
 from .vox import VoxAction
+
+if TYPE_CHECKING:
+    # Loads an image library that a Home Assistant without cameras may not have.
+    from homeassistant.components.camera import Image
 
 _LOGGER = logging.getLogger(__name__)
 _SETTING_KEYS = frozenset(item.name for item in fields(Settings))
@@ -142,6 +146,8 @@ _PRIORITY_AI_REASONS = frozenset({"recheck", "no_breathing"})
 _LANGUAGE_NAMES = {"de": "German", "en": "English"}
 # MQTT topics whose last message still holds when it is delivered late (retained).
 _LASTING_TOPICS = ("/available", "/availability", "/status/audio", "/audio/state", "/state")
+# A smaller difference between the clocks is reading time and drift, not a step.
+_CLOCK_STEP_S = 0.5
 # A legacy distance sensor may only report occasionally. It cannot refresh a vital.
 _DISTANCE_MAX_AGE = 120.0
 _BED_SYNC_S = 4.0
@@ -243,7 +249,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._source_unsubs: list[CALLBACK_TYPE] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._mqtt_expected = False
-        self._mqtt_subscribed = False
+        self._mqtt_subscribed = self._mqtt_subscribing = False
         # The last value of each Frigate scream label and bed-zone animal, so a
         # lost connection can forget them together with the flags they feed.
         self._screams: dict[str, bool] = {}
@@ -261,6 +267,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self._heartbeat_notices: set[str] = set()
         self._last_refresh = 0.0
         self._stopping = False
+        self._offset = 0.0
 
     # -- small helpers -----------------------------------------------------
 
@@ -274,7 +281,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         correction, a resumed VM). Deadlines keep the runtime clock; anything
         compared with the calendar or shown converts with this.
         """
-        return dt_util.utcnow().timestamp() - self._now()
+        offset = dt_util.utcnow().timestamp() - self._now()
+        # The two clocks are read one after the other. Without this a time that is shown
+        # would differ by a microsecond each time, and count as a change of its entity.
+        if abs(offset - self._offset) > _CLOCK_STEP_S:
+            self._offset = offset
+        return self._offset
 
     def runtime_now(self) -> float:
         """The clock deadlines and logs use, for readers outside the coordinator."""
@@ -341,6 +353,10 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             self.notifier.restore_outputs(stored)
             # Playing until the monitor says otherwise, which it does at once in a quiet room.
             self.monitor.vox.playing = self.relay.restore(stored)
+            if self.relay.player not in (None, self._options(CONF_VOX_PLAYER)):
+                # Another speaker was chosen meanwhile. The old one must not go on playing the room.
+                self.relay.request_stop()
+                self.monitor.vox.playing = False
         if self.settings.active_place is None:
             self.settings.active_place = next(iter(self.places), None)
         elif self.active_place is None and len(self.places) == 1:
@@ -368,13 +384,15 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         self.notifier.detach()
         self.async_refresh_now()
 
-    async def async_stop(self) -> None:
+    async def async_stop(self, *, save: bool = True) -> None:
         """Unsubscribe everything, switch off this child's local alarm and save.
 
         A reload switches the alarm on again if the restored alerts still want it.
         """
         self._stopping = True
         self._context += 1
+        # A subscription that is still under way ends itself.
+        self._subscribe_generation += 1
         self.notifier.heartbeat_targets(self.settings.armed, False)
         for notice in self._heartbeat_notices:
             persistent_notification.async_dismiss(self.hass, notice)
@@ -385,7 +403,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         await asyncio.gather(
             self.notifier.async_release(), self.relay.async_release(), self.notifier.clips.async_discard()
         )
-        await self._store.async_save(self._data_to_save())
+        if save:
+            await self._store.async_save(self._data_to_save())
 
     def _data_to_save(self) -> dict[str, Any]:
         self._save_scheduled = False
@@ -405,7 +424,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     def _notify_settings_review(self) -> None:
         """Only show known setting names. Keep the reminder separate for each entry."""
         entry_id = self.config_entry.entry_id
-        tag = f"{DOMAIN}_settings_{entry_id}"
+        tag = settings_tag(entry_id)
         if not self._settings_review:
             persistent_notification.async_dismiss(self.hass, tag)
             return
@@ -419,7 +438,9 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     def _schedule_save(self) -> None:
         """Save soon. A pending save is left alone: rescheduling it on every tick would postpone it forever."""
-        if not self._save_scheduled:
+        # What a cut short notification has to say after the stop is in that last save. A later
+        # one would undo what the next run has stored, or bring a deleted child back.
+        if not (self._save_scheduled or self._stopping):
             self._save_scheduled = True
             self._store.async_delay_save(self._data_to_save, _SAVE_DELAY_SECONDS)
 
@@ -494,7 +515,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if self._options(CONF_INTERNET_ENTITY):
             watchdog.expect(SOURCE_INTERNET, minor=True)
         self._mqtt_expected = False
-        self._mqtt_subscribed = False
+        self._mqtt_subscribed = self._mqtt_subscribing = False
         self._screams.clear()
         self._pets.clear()
         place = self.active_place
@@ -573,14 +594,23 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         from homeassistant.components import mqtt  # noqa: PLC0415 - only needed with MQTT sources
 
         generation = self._subscribe_generation
+        self._mqtt_subscribing = True
         for topic, handler in self._mqtt_topics(place).items():
-            unsub = await mqtt.async_subscribe(self.hass, topic, self._mqtt_callback(handler))
+            try:
+                unsub = await mqtt.async_subscribe(self.hass, topic, self._mqtt_callback(handler))
+            except HomeAssistantError as err:
+                # Asked again at the next tick. Until then the sources count as missing.
+                _LOGGER.warning("Could not subscribe to %s: %s", topic, err)
+                if generation == self._subscribe_generation:
+                    self._mqtt_subscribing = False
+                return
             if generation != self._subscribe_generation:
-                # A newer (re)subscription started while this one waited: drop the old place's topics.
+                # A newer (re)subscription started while this one waited, or this child stops:
+                # drop the old place's topics.
                 unsub()
                 return
             self._source_unsubs.append(unsub)
-        self._mqtt_subscribed = True
+        self._mqtt_subscribed, self._mqtt_subscribing = True, False
 
     def _mqtt_callback(self, handler: Callable[[str, float], None]) -> Callable[[Any], None]:
         generation = self._subscribe_generation
@@ -1288,9 +1318,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if self._stopping:
             return
         now = self._now()
-        if self._mqtt_expected and not self._mqtt_subscribed and self._mqtt_available():
-            # MQTT came up after this entry started: subscribe now.
-            self._mqtt_subscribed = True
+        if (
+            self._mqtt_expected and not (self._mqtt_subscribed or self._mqtt_subscribing) and self._mqtt_available()
+        ):
+            # MQTT came up after this entry started, or did not take the subscription: subscribe now.
+            self._mqtt_subscribing = True
             self.config_entry.async_create_background_task(
                 self.hass, self._async_subscribe_sources(), f"{DOMAIN} subscribe"
             )
@@ -1361,8 +1393,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         snapshot = self.monitor.snapshot(now, *self._day_and_night_start())
         self._update_nights(snapshot, now)
         self._gentle_notes(now)
-        changed = switched or snapshot != self.data or self.heart_rate != self._shown_heart_rate
-        # The heart rate is not part of the snapshot; its entity follows it all the same.
+        changed = (
+            switched or test_result is not None
+            or snapshot != self.data or self.heart_rate != self._shown_heart_rate
+        )
+        # Neither the function test nor the heart rate is part of the snapshot; their entities follow all the same.
         if changed or now - self._last_refresh >= _REFRESH_SECONDS:
             self._last_refresh = now
             self._shown_heart_rate = self.heart_rate
@@ -1383,8 +1418,11 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
     def _auto_arm(self, now: float) -> bool:
         """Switch Monitoring by schedule or bed; True if it was switched."""
         settings = self.settings
+        # The mode may have been chosen for a sleep place with a bed sensor. Without one there is
+        # nothing to go by, and nothing broken either.
+        blindly = settings.auto_arm is AutoArmMode.IN_BED and not self.bed_known
         action = self.auto_arm.update(
-            settings.auto_arm,
+            AutoArmMode.OFF if blindly else settings.auto_arm,
             armed=settings.armed,
             window=window_id(dt_util.now(), settings.auto_arm_from, settings.auto_arm_to),
             in_bed=self.monitor.signals.presence,
@@ -1564,6 +1602,8 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             place = self.active_place
             if player and place is not None and place.audio_url:
                 return self._async_start_relay(player, place.audio_url)
+            # Nothing to play, or nothing to play it on: shown as off.
+            self.monitor.vox.start_failed(self._now())
         return self.relay.due()
 
     async def _async_start_relay(self, player: str, url: str) -> None:
@@ -1614,10 +1654,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
 
     # -- AI ----------------------------------------------------------------
 
+    @property
+    def _decision_key(self) -> str:
+        return str(self._options(CONF_DECISION_KEY) or "").strip()
+
     def _ai_blocker(self) -> str | None:
         """Why no AI check can run, as the key of a text; None if one can."""
         place = self.active_place
-        if not (self._options(CONF_AI_ENTITIES) or self._options(CONF_DECISION_KEY)):
+        if not (self._options(CONF_AI_ENTITIES) or self._decision_key):
             return "ai_off_none"
         if not self._options(CONF_AI_CONSENT, False):
             return "ai_off_consent"
@@ -1638,8 +1682,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if blocker is not None:
             message = text(self.language, blocker)
         else:
+            context = self._context
             assessment = await self.async_assess("manual", manual=True)
-            if assessment is None:
+            if self._stopping:
+                return None
+            if assessment is None and context != self._context:
+                # Nothing failed: the check no longer fitted, for example because of privacy mode.
+                message = text(self.language, self._ai_blocker() or "ai_dropped")
+            elif assessment is None:
                 message = text(self.language, "ai_failed", error=self.ai_error)
             else:
                 message = assessment_text(self.language, assessment.verdict, assessment.confidence, assessment.reason)
@@ -1685,12 +1735,14 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             )
         instructions = INSTRUCTIONS.format(language=lang) + f" Context: {', '.join(context)}.{extra}"
         error = "no AI task configured"
+        from homeassistant.components import camera  # noqa: PLC0415 - only needed with a camera
+
         try:
             # The AI service resolves its own attachment and exposes no frame ID.
             # A separate local sample can veto confirmation on a frozen camera.
             # Different bytes alone cannot prove freshness of the delivered JPEG.
             fingerprint = None
-            image: camera.Image | None = None
+            image: Image | None = None
             try:
                 async with asyncio.timeout(3):
                     image = await camera.async_get_image(self.hass, place.camera_entity, timeout=3)
@@ -1698,7 +1750,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             except Exception:  # noqa: BLE001 - the provider may still return a first warning
                 _LOGGER.debug("No comparison image available for the AI check")
             providers: list[tuple[str, Callable[[], Awaitable[Any]]]] = []
-            if key := str(self._options(CONF_DECISION_KEY) or "").strip():
+            if key := self._decision_key:
                 # Asked first: its probabilities are what the guard rails work with.
                 context_text = f"Context: {', '.join(context)}.{extra}"
                 providers.append((DECISION_MODEL, partial(self._async_ask_decisions, key, image, context_text)))
@@ -1767,7 +1819,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         )
         return response.get("data") if isinstance(response, dict) else None
 
-    async def _async_ask_decisions(self, key: str, image: camera.Image | None, context: str) -> Any:
+    async def _async_ask_decisions(self, key: str, image: Image | None, context: str) -> Any:
         """Ask the decision model about the very picture that was just taken."""
         if image is None or not image.content:
             raise DecisionError("no picture from the camera")
@@ -1784,6 +1836,12 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             raise HomeAssistantError(text(self.language, "setting_rejected")) from err
         if name == "auto_arm" and value is AutoArmMode.IN_BED and not self.bed_known:
             raise HomeAssistantError(text(self.language, "auto_arm_no_bed_sensor"))
+        if name == "active_place" and self.active_place is not None and value == self.settings.active_place:
+            # An automation that chooses the crib every evening changes nothing: what is
+            # known about the child stays, and so does an alert that nobody has answered.
+            self._confirm_setting(name)
+            self._schedule_save()
+            return
         # Without an active place nothing is monitored; an unanswered alert must not keep it that way.
         if name == "active_place" and (
             value not in self.places or (self.active_place is not None and self.monitor.alerts.needs_attention())
@@ -1794,10 +1852,7 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         if name == "armed":
             self.auto_arm.by_hand()
         setattr(self.settings, name, value)
-        if name in self._settings_review or "snooze_until" in self._settings_review:
-            # A discarded transient snooze has no editable entity of its own.
-            self._settings_review.difference_update((name, "snooze_until"))
-            self._notify_settings_review()
+        self._confirm_setting(name)
         if name == "active_place":
             self.heart_rate = None
             self._batteries_at = None
@@ -1811,6 +1866,13 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
         # Settings are not part of the snapshot: whoever shows them has to hear of the change anyway.
         self.async_update_listeners()
         self._schedule_save()
+
+    def _confirm_setting(self, name: str) -> None:
+        """Somebody chose this setting, so it needs no review any more."""
+        if name in self._settings_review or "snooze_until" in self._settings_review:
+            # A discarded transient snooze has no editable entity of its own.
+            self._settings_review.difference_update((name, "snooze_until"))
+            self._notify_settings_review()
 
     def _leave_place(self, now: float) -> None:
         """Another sleep place is active: forget the old one, and stop the speaker that plays its room."""
@@ -1878,12 +1940,16 @@ class CheckBabyCoordinator(DataUpdateCoordinator[Snapshot]):
             "summary": quick_check_text(self.language, self.child_name, snapshot, now),
         }
 
+    @property
+    def stalled(self) -> bool:
+        """True if the clock that evaluates everything stands still: the last state proves nothing."""
+        return self._now() - self._last_refresh > _VIEW_STALE_S
+
     def overview(self, language: str) -> dict[str, Any]:
         """The parents' view of this child, in the language of who is looking."""
-        now = self._now()
-        if now - self._last_refresh > _VIEW_STALE_S:
-            # The clock that evaluates everything stands still: the last state proves nothing.
+        if self.stalled:
             return stopped_overview(language, self.child_name)
+        now = self._now()
         settings, place = self.settings, self.active_place
         return overview(
             language,

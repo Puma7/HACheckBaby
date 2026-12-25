@@ -39,6 +39,7 @@ CRY = "binary_sensor.cry"
 OTHER_CRY = "binary_sensor.other_cry"
 PLACE = {CONF_CRY_ENTITY: CRY, CONF_CAMERA_ENTITY: "camera.nursery"}
 PLAYER = "media_player.bedroom"
+pytestmark = pytest.mark.usefixtures("speakers")
 
 
 @pytest.fixture(autouse=True)

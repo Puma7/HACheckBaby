@@ -409,6 +409,7 @@ async def test_smoke_is_passed_through_even_when_monitoring_is_off(
     assert len(local_alarm["on"]) == 1
 
 
+@pytest.mark.usefixtures("speakers")
 async def test_audio_relay_heartbeat_and_stop_message(
     hass: HomeAssistant, mqtt_mock: MqttMockHAClient, freezer: FrozenDateTimeFactory, pushes: Pushes
 ) -> None:

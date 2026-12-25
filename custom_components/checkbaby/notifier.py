@@ -86,10 +86,16 @@ def _delivery_tag(entry_id: str) -> str:
     return f"{notification_tag(entry_id, AlertKind.TEST)}_delivery"
 
 
+def settings_tag(entry_id: str) -> str:
+    """The reminder to look at settings that could not be restored."""
+    return f"{DOMAIN}_settings_{entry_id}"
+
+
 async def async_forget_alerts(hass: HomeAssistant, entry_id: str, reached: Any) -> None:
     """The child was deleted: take its alerts off the phones and out of Home Assistant."""
     calls = []
     persistent_notification.async_dismiss(hass, _delivery_tag(entry_id))
+    persistent_notification.async_dismiss(hass, settings_tag(entry_id))
     for kind in AlertKind:
         persistent_notification.async_dismiss(hass, notification_tag(entry_id, kind))
         services = reached.get(kind.value) if isinstance(reached, dict) else None
@@ -231,23 +237,26 @@ class Notifier:
         if not self._options.get(CONF_PUSH_CLIP) or place is None or not place.camera_entity or coordinator.settings.privacy:
             return
         clip = await self.clips.async_record(place.camera_entity)
+        if clip is None:
+            return
         active = coordinator.monitor.alerts.active.get(note.kind)
-        if active is None or coordinator.settings.privacy:
-            # It ended while the camera was recording; its clear came too early for this file.
-            # In privacy mode nothing of the room is kept, whatever is still active.
-            await self.clips.async_discard()
-        elif (
-            clip is not None
+        if (
+            active is not None
+            and not coordinator.settings.privacy
             and active.action_id == note.action_id
             and active.level is AlertLevel.WARNING
             and not active.acked
             and coordinator.active_place == place
         ):
             await self._async_push(note, clip=clip)
+        else:
+            # It ended, was answered or got worse while the camera was recording. Nobody gets
+            # to see this clip, and nothing of the room is kept for nobody.
+            await self.clips.async_discard()
 
     async def _async_discard_clip(self) -> None:
-        """The video goes with the last alert."""
-        if not self._coordinator.monitor.alerts.active:
+        """The video goes with the last alert that waits for an answer; a hint has none."""
+        if not self._coordinator.monitor.alerts.needs_attention():
             await self.clips.async_discard()
 
     async def _async_clear(self, kind: AlertKind) -> None:
@@ -492,10 +501,9 @@ class Notifier:
                 if isinstance(services, list)
             }
         configured = as_list(self._options.get(CONF_LOCAL_ALARM))
-        managed = saved.get("pending_outputs", configured if saved.get("local_alarm_on") is True else [])
-        for entity in managed if isinstance(managed, list) else ():
-            if isinstance(entity, str) and valid_entity_id(entity):
-                self._bus.channels.setdefault(entity, _Channel()).managed = True
+        restore_channels(
+            self._hass, saved.get("pending_outputs", configured if saved.get("local_alarm_on") is True else [])
+        )
 
     def local_change(self, wanted: bool) -> Coroutine[Any, Any, None] | None:
         """Register demand synchronously even while a previous command is in flight."""
@@ -522,7 +530,7 @@ class Notifier:
                     # A lamp somebody had on already stays theirs: it must not go dark with "Seen".
                     continue
                 channel.managed = True
-            if self._confirmed(entity, on) and not channel.lock.locked():
+            if _settled(self._hass, channel, entity, on) and not channel.lock.locked():
                 channel.failed = False
                 channel.managed = on
                 channel.delay = 1.0
@@ -571,6 +579,22 @@ def _confirmed(hass: HomeAssistant, entity: str, on: bool) -> bool:
     return state is not None and state.state == ("on" if on else "off")
 
 
+def _settled(hass: HomeAssistant, channel: _Channel, entity: str, on: bool) -> bool:
+    """True if the device needs no command.
+
+    "off" does not settle a switch-on that was never confirmed: it may still take effect.
+    """
+    return _confirmed(hass, entity, on) and (on or not channel.failed)
+
+
+def restore_channels(hass: HomeAssistant, saved: Any) -> None:
+    """Look after the local alarms again that an earlier run left to be switched off."""
+    bus: _Outputs = hass.data.setdefault(f"{DOMAIN}_outputs", _Outputs())
+    for entity in saved if isinstance(saved, list) else ():
+        if isinstance(entity, str) and valid_entity_id(entity):
+            bus.channels.setdefault(entity, _Channel()).managed = True
+
+
 async def async_switch_off_unwanted(hass: HomeAssistant) -> None:
     """Switch off each alarm CheckBaby switched on and no loaded child wants any more.
 
@@ -595,8 +619,7 @@ async def _switch(hass: HomeAssistant, channel: _Channel, entity: str) -> None:
     """Bring one device to what its owners want, with backoff after a failure."""
     async with channel.lock:
         on = bool(channel.owners)
-        # "off" does not settle a switch-on that was never confirmed: it may still take effect.
-        if _confirmed(hass, entity, on) and (on or not channel.failed):
+        if _settled(hass, channel, entity, on):
             channel.managed, channel.failed = on, False
             return
         if time.monotonic() < channel.retry_at:
