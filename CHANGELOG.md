@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
+
+**In short:** this version repairs what a review of the whole project found. Alerts stay as they are after **Seen**, after a pause and after a restart; nothing goes on sounding or recording that should have stopped; and a camera or radar that cannot judge says so more often. After updating, restart Home Assistant and press **Test alert** once. HACS does not update blueprints: if you use `gentle_soothing.yaml`, `alert_light.yaml` or `quiet_house.yaml`, import them again. If you run the video engine, rebuild it too; its camera address has to begin with `rtsp://`, `rtsps://`, `http://` or `https://`. New in everyday use: the name and the birth date can be corrected (menu of the entry, **Reconfigure**). If you update from 0.0.6, read the sections for 0.2.0, 0.1.0 and 0.0.7 as well. Keep the breathing-movement alert off: these changes were tested only with simulated devices, the radar misses many stops when breathing is irregular (#151), and the video engine misses them at a low bitrate (#152).
 
 ### Fixed
 
