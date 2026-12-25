@@ -47,7 +47,7 @@ Go to **Settings → Devices & services → Add integration** and choose **Check
 | Field | What to enter |
 |---|---|
 | Name of the child | Used for the device, the entity names and the notification texts. Each child is one entry; a second entry with the same name is refused. |
-| Birth date or expected due date | Sets the age profile (newborn until about three months, infant until one year, toddler after that). You can set CheckBaby up before the birth with the due date. |
+| Birth date or expected due date | Sets the age profile (newborn until about three months, infant until one year, toddler after that). You can set CheckBaby up before the birth with the due date and correct it afterwards: Settings > Devices & services > CheckBaby, menu of the entry, **Reconfigure**. The name can be changed there too. |
 
 The age profile decides which alerts apply: how a prone position reported by the AI assessment is treated, and whether a child that leaves the bed on its own raises a warning (toddlers only). It does not change any threshold.
 

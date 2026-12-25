@@ -73,8 +73,12 @@ class OnDutySelect(CheckBabyEntity, SelectEntity):
 
     @property
     def options(self) -> list[str]:
-        """Return "all" and the configured notify services."""
-        return [ON_DUTY_ALL, *self.coordinator.config_entry.options.get(CONF_NOTIFY_SERVICES, [])]
+        """Return "all" and the configured notify services.
+
+        A group with the service notify.all is no choice of its own: "all" includes it.
+        """
+        services = self.coordinator.config_entry.options.get(CONF_NOTIFY_SERVICES, [])
+        return [ON_DUTY_ALL, *(name for name in services if name != ON_DUTY_ALL)]
 
     @property
     def current_option(self) -> str:

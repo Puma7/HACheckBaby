@@ -50,6 +50,7 @@ from .const import (
     CONF_VITAL_STATUS_ENTITY,
     DEFAULT_BED_DISTANCE_MAX,
     DEFAULT_BED_DISTANCE_MIN,
+    DEFAULT_TOPIC_PREFIX,
 )
 from .discovery import Radar, find_radars, frigate_cameras, frigate_present
 from .models import parse_states
@@ -225,9 +226,10 @@ def validate_everything(user_input: Mapping[str, Any]) -> tuple[dict[str, Any], 
 class PlaceWizard:
     """Collects one sleep place over a few short pages."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        """Start with nothing known."""
+    def __init__(self, hass: HomeAssistant, prefix: str = DEFAULT_TOPIC_PREFIX) -> None:
+        """Start with nothing known but where Frigate publishes."""
         self._hass = hass
+        self._prefix = prefix
         self._equipment: list[str] = []
         self._cameras: dict[str, str | None] | None = None
         self._radars: list[Radar] = []
@@ -236,7 +238,7 @@ class PlaceWizard:
     async def async_equipment_schema(self) -> tuple[Any, dict[str, Any]]:
         """Ask what is there, with what was found already ticked."""
         if self._cameras is None:
-            self._cameras = await frigate_cameras(self._hass)
+            self._cameras = await frigate_cameras(self._hass, self._prefix)
         self._radars = find_radars(self._hass)
         found = {FRIGATE: self._cameras or frigate_present(self._hass), RADAR: self._radars}
         chosen = self._equipment or [name for name, present in found.items() if present]

@@ -10,6 +10,7 @@ const STALE_MS = 50_000;
 const RETRY_MS = 10_000;
 const TALK_SECONDS = 15;
 const TALK_RATE = 16_000;
+const CONTEXT_WAIT_MS = 2_000;
 const PICTURE_PAUSE_MS = 1_000;
 const PICTURE_TIMEOUT_MS = 10_000;
 const PICTURE_OLD_MS = 15_000;
@@ -32,6 +33,7 @@ const FACT_ICONS = {
 const FALLBACK = {
   offline: "No connection to Home Assistant",
   offline_detail: "What you see here is no longer up to date.",
+  silent: "CheckBaby does not answer. Is it set up and running?",
   loading: "…",
 };
 
@@ -276,21 +278,40 @@ const wavFile = (chunks, rate) => {
 
 /** Records one sentence. The microphone is on only between start and stop. */
 class Recorder {
-  async start() {
+  /** Call it from the tap itself; `full` is told once TALK_SECONDS are recorded. */
+  async start(full) {
     this.chunks = [];
-    // Missing without https; the caller explains it.
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    this.samples = 0;
     try {
+      // Before any waiting: later a browser may no longer count it as wanted, and leave it suspended.
       // At its own rate: Firefox refuses a microphone that runs at another one.
-      this.context = new AudioContext();
-      await this.context.audioWorklet.addModule(new URL("recorder.js", import.meta.url));
-      const tap = new AudioWorkletNode(this.context, "checkbaby-recorder", { numberOfOutputs: 0 });
-      tap.port.onmessage = (event) => this.chunks.push(event.data);
-      this.context.createMediaStreamSource(this.stream).connect(tap);
+      const context = (this.context = new AudioContext());
+      // Where the browser holds it back, this promise waits instead of failing.
+      context.resume().catch(() => {});
+      // Missing without https; the caller explains it.
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      await context.audioWorklet.addModule(new URL("recorder.js", import.meta.url));
+      const tap = new AudioWorkletNode(context, "checkbaby-recorder", { numberOfOutputs: 0 });
+      tap.port.onmessage = (event) => this.take(event.data, full);
+      context.createMediaStreamSource(this.stream).connect(tap);
+      if (context.state !== "running") {
+        await Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, CONTEXT_WAIT_MS))]);
+      }
+      // Without a running clock nothing would ever be recorded.
+      if (context.state !== "running") throw new Error(context.state);
     } catch (error) {
       this.stop();
       throw error;
     }
+  }
+
+  /** Counted in samples: in a tab in the background the clock of the page stands still, the microphone does not. */
+  take(chunk, full) {
+    const most = TALK_SECONDS * (this.context?.sampleRate ?? 0);
+    if (this.samples >= most) return;
+    this.chunks.push(chunk);
+    this.samples += chunk.length;
+    if (this.samples >= most) full();
   }
 
   stop() {
@@ -329,7 +350,7 @@ class Talk {
     const recorder = (this.recorder = new Recorder());
     this.node.replaceChildren(el("p", { role: "status" }, labels.loading));
     try {
-      await recorder.start();
+      await recorder.start(() => this.recorder === recorder && this.send());
     } catch (error) {
       // Without https the browser has no microphone to ask for.
       const denied = !navigator.mediaDevices || ["NotAllowedError", "SecurityError"].includes(error.name);
@@ -341,15 +362,15 @@ class Talk {
       recorder.stop();
       return;
     }
-    let left = TALK_SECONDS;
+    const started = Date.now();
     const text = el("p", { role: "status" });
-    const tell = () => { text.textContent = labels.talk_recording.replace("{seconds}", left); };
-    tell();
-    this.timer = setInterval(() => {
-      left -= 1;
-      if (left > 0) tell();
+    const tell = () => {
+      const left = TALK_SECONDS - Math.round((Date.now() - started) / 1_000);
+      if (left > 0) text.textContent = labels.talk_recording.replace("{seconds}", left);
       else this.send();
-    }, 1_000);
+    };
+    tell();
+    this.timer = setInterval(tell, 1_000);
     this.node.replaceChildren(text, el("div", { class: "buttons" },
       el("button", { class: "small", type: "button", onclick: () => this.send() }, icon("mdi:send"), labels.talk_send),
       el("button", { class: "small plain", type: "button", onclick: () => this.cancel() }, labels.talk_cancel)));
@@ -454,15 +475,19 @@ class Nights {
         // Opened before waiting: afterwards the browser would take it for an advertisement.
         const page = name.endsWith(".html") ? window.open("", "_blank") : null;
         button.disabled = true;
+        this.error?.remove();
         try {
           const path = `/api/checkbaby/nights/${this.view.entry_id}/${name}?language=${encodeURIComponent(hass.language ?? "en")}`;
           const signed = await hass.callWS({ type: "auth/sign_path", path });
           const url = hass.hassUrl(signed.path);
           if (page) page.location.replace(url);
-          else el("a", { href: url, target: "_blank", ...(name.endsWith(".csv") ? { download: name } : {}) }).click();
+          // In this tab: a new one would be blocked here, and the browser only saves the file.
+          else el("a", { href: url, download: name }).click();
         } catch (_) {
           page?.close();
-          this.body.append(el("p", { class: "error", role: "alert" }, this.card.labels.failed));
+          this.error?.remove();
+          this.error = el("p", { class: "error", role: "alert" }, this.card.labels.failed);
+          this.body.append(this.error);
         } finally {
           button.disabled = false;
         }
@@ -669,7 +694,7 @@ class CheckBabyView extends HTMLElement {
     clearInterval(this.watch);
     this.leave();
     // Whatever happens from now on goes unnoticed, so nothing of this may be shown again.
-    this.views = this.heard = undefined;
+    this.views = this.heard = this.waiting = undefined;
     for (const child of this.children_.values()) child.stop();
     this.children_.clear();
     this.list.replaceChildren();
@@ -678,6 +703,7 @@ class CheckBabyView extends HTMLElement {
   /** Stay with the connection of Home Assistant, through its restarts. */
   follow() {
     this.leave();
+    this.waiting ??= Date.now();
     this.connection = this._hass.connection;
     this.connection.addEventListener("ready", this.subscribe);
     this.connection.addEventListener("disconnected", this.lost);
@@ -734,7 +760,7 @@ class CheckBabyView extends HTMLElement {
 
   /** Nothing new for too long, or no connection: what is shown proves nothing. */
   get offline() {
-    return this._hass?.connected === false || (this.heard !== undefined && Date.now() - this.heard > STALE_MS);
+    return this._hass?.connected === false || Date.now() - (this.heard ?? this.waiting ?? Infinity) > STALE_MS;
   }
 
   check() {
@@ -759,7 +785,9 @@ class CheckBabyView extends HTMLElement {
       }
     }
     if (!views.length) {
-      this.message.firstChild.textContent = this.offline ? this.labels.offline : (this.views ? this.labels.none : this.labels.loading);
+      const { offline, silent, none, loading } = this.labels;
+      const gone = this._hass?.connected === false || this.views ? offline : silent;
+      this.message.firstChild.textContent = this.offline ? gone : (this.views ? none : loading);
       this.list.replaceChildren(this.message);
       return;
     }
@@ -840,7 +868,22 @@ class CheckBabyPanel extends CheckBabyView {
   }
 
   set narrow(narrow) {
-    this.menu.hidden = !narrow;
+    this._narrow = narrow;
+    this.drawMenu();
+  }
+
+  get hass() {
+    return super.hass;
+  }
+
+  set hass(hass) {
+    super.hass = hass;
+    this.drawMenu();
+  }
+
+  /** Whoever hides the sidebar for good has no other way to it. */
+  drawMenu() {
+    this.menu.hidden = this._narrow === false && this.hass?.dockedSidebar !== "always_hidden";
   }
 }
 

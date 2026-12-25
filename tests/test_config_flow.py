@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from homeassistant.config_entries import SOURCE_RECONFIGURE, SOURCE_USER
@@ -44,7 +46,7 @@ from custom_components.checkbaby.const import (
     SUBENTRY_PLACE,
 )
 
-from .conftest import PARENT_A, PARENT_B, make_entry, setup
+from .conftest import PARENT_A, PARENT_B, entity_id, make_entry, setup
 
 Pushes = dict[str, list[ServiceCall]]
 
@@ -423,3 +425,50 @@ async def test_topic_prefix_must_be_a_plain_topic(
     result = await hass.config_entries.options.async_configure(result["flow_id"], {CONF_TOPIC_PREFIX: " /home/frigate/ "})
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def _correct(hass: HomeAssistant, entry: MockConfigEntry, name: str, born: str) -> Any:
+    result = await entry.start_reconfigure_flow(hass)
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "reconfigure")
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_CHILD_NAME: name, CONF_BIRTH_DATE: born}
+    )
+
+
+async def test_the_due_date_becomes_the_birth_date(
+    hass: HomeAssistant, config_entry: MockConfigEntry, pushes: Pushes
+) -> None:
+    await setup(hass, config_entry)
+    before = config_entry.runtime_data.coordinator
+    result = await _correct(hass, config_entry, " Mia ", "2027-02-03")
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
+    await hass.async_block_till_done()
+    now = config_entry.runtime_data.coordinator
+    assert now is not before
+    assert (now.child_name, now.birth_date.isoformat()) == ("Mia", "2027-02-03")
+    assert (config_entry.title, config_entry.unique_id, config_entry.data[CONF_CHILD_NAME]) == ("Mia", "mia", "Mia")
+    assert len(now.places) == 1
+
+
+async def test_a_child_cannot_take_the_name_of_another(
+    hass: HomeAssistant, config_entry: MockConfigEntry, pushes: Pushes
+) -> None:
+    await setup(hass, config_entry)
+    MockConfigEntry(domain=DOMAIN, title="Ben", unique_id="ben").add_to_hass(hass)
+    for name, error in (("Ben", "name_taken"), (" ", "name_required")):
+        assert (await _correct(hass, config_entry, name, "2027-02-03"))["errors"] == {CONF_CHILD_NAME: error}
+    assert config_entry.title == "Testkind"
+
+
+async def test_a_group_called_all_is_offered_once(hass: HomeAssistant, pushes: Pushes) -> None:
+    hass.services.async_register("notify", "all", lambda _: None)
+    entry = make_entry(options={CONF_NOTIFY_SERVICES: ["all", PARENT_A]})
+    await setup(hass, entry)
+    state = hass.states.get(entity_id(hass, entry, "select", "on_duty"))
+    assert state is not None and state.attributes["options"] == ["all", PARENT_A]
+
+
+def test_saving_who_is_told_promises_no_test() -> None:
+    texts = json.loads((Path("custom_components/checkbaby") / "strings.json").read_text(encoding="utf-8"))
+    assert "next page" in texts["config"]["step"]["notify"]["description"]
+    assert "next page" not in texts["options"]["step"]["notify"]["description"]

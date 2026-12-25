@@ -117,7 +117,9 @@ async def frigate_cameras(hass: HomeAssistant, prefix: str = DEFAULT_TOPIC_PREFI
         await asyncio.sleep(MQTT_WAIT_S)
     finally:
         unsub()
-    return {name: f"camera.{name}" if hass.states.get(f"camera.{name}") else None for name in sorted(names)}
+    # Home Assistant writes the name of an entity its own way: camera.baby_room for "Baby-Room".
+    entities = {name: f"camera.{slugify(name)}" for name in sorted(names)}
+    return {name: entity_id if hass.states.get(entity_id) else None for name, entity_id in entities.items()}
 
 
 @callback
